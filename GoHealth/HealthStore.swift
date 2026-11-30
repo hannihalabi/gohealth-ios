@@ -266,6 +266,7 @@ final class HealthStore: ObservableObject {
             return
         }
         isLoading = true
+        startObservation()
         message = "Uppdaterar mätningar…"
         defer { isLoading = false }
         await readPendingChanges()
@@ -498,7 +499,11 @@ final class HealthStore: ObservableObject {
         }
     }
 
-    private func dailyHistory(type: HKQuantityType, unit: HKUnit, end: Date) async throws -> [StepDay] {
+    func portalStepHistory(end: Date, calendar: Calendar) async throws -> [StepDay] {
+        try await dailyHistory(type: HKQuantityType(.stepCount), unit: .count(), end: end, calendar: calendar)
+    }
+
+    private func dailyHistory(type: HKQuantityType, unit: HKUnit, end: Date, calendar: Calendar = .current) async throws -> [StepDay] {
         try await withCheckedThrowingContinuation { continuation in
                 let predicate = HKQuery.predicateForSamples(withStart: nil, end: end)
                 let first = HKSampleQuery(sampleType: type, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, error in
@@ -511,9 +516,9 @@ final class HealthStore: ObservableObject {
                         continuation.resume(returning: [] as [StepDay])
                         return
                     }
-                    let calendar = Calendar.current
                     let start = calendar.startOfDay(for: earliest.startDate)
-                    let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: HKQuery.predicateForSamples(withStart: nil, end: end), options: .cumulativeSum, anchorDate: calendar.startOfDay(for: end), intervalComponents: DateComponents(day: 1))
+                    let interval = DateComponents(calendar: calendar, timeZone: calendar.timeZone, day: 1)
+                    let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: HKQuery.predicateForSamples(withStart: nil, end: end), options: .cumulativeSum, anchorDate: calendar.startOfDay(for: end), intervalComponents: interval)
                     query.initialResultsHandler = { _, collection, error in
                         if let error { continuation.resume(throwing: error); return }
                         var days: [StepDay] = []

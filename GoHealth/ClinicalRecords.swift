@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HealthKit
 import SwiftUI
@@ -90,6 +91,7 @@ struct ClinicalPortalMetadata: Encodable {
     let device_id: String?
     let user_entered: Bool
     let sample_class: String
+    var observed_at: String? = nil
     var category_value: Int? = nil
     var workout_activity: UInt? = nil
 }
@@ -116,6 +118,7 @@ final class ClinicalStore: ObservableObject {
     private let health = HKHealthStore()
     private weak var source: HealthStore?
     private var outbox: ClinicalSyncOutbox?
+    private var uploadedDailySteps: [Date: Double] = [:]
     private var syncPending = false
     private var retry: Task<Void, Never>?
 
@@ -160,6 +163,13 @@ final class ClinicalStore: ObservableObject {
             if outbox == nil { outbox = try ClinicalSyncOutbox(accountID: accountID) }
             repeat {
                 syncPending = false
+                do {
+                    try await syncDailySteps(from: source)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    failures.append("steps-daily")
+                }
                 try enqueueDisplayValues(source)
                 try await flushDisplayValues()
                 var pending = source.portalSampleTypes
@@ -207,6 +217,57 @@ final class ClinicalStore: ObservableObject {
             }
         }
     }
+
+    private func syncDailySteps(from source: HealthStore) async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Stockholm")!
+        let observedAt = Date()
+        let days = try await source.portalStepHistory(end: observedAt, calendar: calendar)
+        let timestamp = ISO8601DateFormatter()
+        timestamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.calendar = calendar
+        dayFormatter.timeZone = calendar.timeZone
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+        let metadata = ClinicalPortalMetadata(
+            title: "Steg per dag", display_unit: "steg", healthkit_type: HKQuantityType(.stepCount).identifier,
+            source_bundle: "com.apple.HealthKit", source_version: nil, device_id: nil, user_entered: false,
+            sample_class: "HKStatisticsCollection", observed_at: timestamp.string(from: observedAt)
+        )
+        let changes = days.compactMap { day -> (Date, Double, ClinicalVitalSample)? in
+            let total = day.count.rounded()
+            guard (0..<1_000_000).contains(total), uploadedDailySteps[day.date] != total,
+                  let nextDay = calendar.date(byAdding: .day, value: 1, to: day.date) else { return nil }
+            // Keep the endpoint inside the Swedish date used by the portal's daily rollup.
+            let end = min(observedAt, nextDay.addingTimeInterval(-1))
+            guard end > day.date else { return nil }
+            return (day.date, total, ClinicalVitalSample(
+                source_id: Self.stepDayID(dayFormatter.string(from: day.date)), kind: "steps", value: total, unit: "count",
+                start_at: timestamp.string(from: day.date), end_at: timestamp.string(from: end),
+                source: "Apple Hälsa", definition: "steps-daily", metadata: metadata
+            ))
+        }
+
+        for start in stride(from: 0, to: changes.count, by: 100) {
+            let page = changes[start..<min(start + 100, changes.count)]
+            try Task.checkCancellation()
+            try await upload(ClinicalVitalsBatch(p_samples: page.map { $0.2 }))
+            for (date, total, _) in page { uploadedDailySteps[date] = total }
+            try await Task.sleep(for: .milliseconds(800))
+        }
+    }
+
+    // The ID matches previously shared steps and stays the same if HealthKit corrects the day.
+    nonisolated private static func stepDayID(_ day: String) -> UUID {
+        let key = "gohealth.steps-daily.\(day)"
+        var bytes = Array(SHA256.hash(data: Data(key.utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
     private func enqueueDisplayValues(_ source: HealthStore) throws {
         let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; let now = formatter.string(from: Date())
         var values = source.readings.map { reading in
