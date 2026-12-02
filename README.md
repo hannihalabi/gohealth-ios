@@ -14,10 +14,10 @@ Ett SwiftUI-projekt för iOS 17 eller senare med mätvärden från HealthKit och
 
 - Senaste läsbara pulsmätning med källa och mättid. Tryck på **Senaste puls** för hela pulshistoriken från alla läsbara källor i Apple Hälsa, utan datumgräns. Dra ned för att uppdatera. Detta är inte vilopuls.
 - Vilopuls med hela historiken via ett tryck på **Vilopuls**, från alla läsbara källor utan datumgräns.
-- Steg idag via HealthKits statistikfråga.
+- Steg per dag via HealthKits statistikfråga. Dagar med Garmin-steg räknas om så att klockan går före telefonen när den bärs (`GarminSteps.swift`); övriga källor fyller i när den är av.
 - Registrerad sömn senaste 24 timmarna. Överlappande sömnintervall slås ihop; vaken tid och tid i säng räknas inte som sömn.
 
-Apple Hälsa kan innehålla flera källor. Denna första version filtrerar inte allt till Garmin. Saknade data visas som ett streck, inte som noll. HealthKit avslöjar inte om läsbehörighet nekats; en slutförd behörighetsdialog innebär inte att alla värden är åtkomliga.
+Apple Hälsa kan innehålla flera källor. Endast steg prioriterar Garmin; övriga mått följer Apple Hälsas källordning. Saknade data visas som ett streck, inte som noll. HealthKit avslöjar inte om läsbehörighet nekats; en slutförd behörighetsdialog innebär inte att alla värden är åtkomliga.
 
 ## Betaprofil för UI och UX
 

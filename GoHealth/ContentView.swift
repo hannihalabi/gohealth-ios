@@ -2472,7 +2472,7 @@ struct StepHistoryView: View {
     var body: some View {
         List {
             Section {
-                Text("Alla tillgängliga dagar från Apple Hälsa, med senaste dagen först. Dagar utan läsbara mätningar visas inte som noll steg.")
+                Text("Alla tillgängliga dagar från Apple Hälsa, med senaste dagen först. Dagar utan läsbara mätningar visas inte som noll steg. Har du en Garmin-klocka räknas klockans steg när du bär den, och telefonens när den är av.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let first = health.stepHistory.last, let last = health.stepHistory.first {
                     Text("\(first.date.formatted(date: .abbreviated, time: .omitted)) – \(last.date.formatted(date: .abbreviated, time: .omitted))")

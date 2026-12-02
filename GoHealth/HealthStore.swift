@@ -492,7 +492,7 @@ final class HealthStore: ObservableObject {
     private func readStepHistory(end: Date) async {
         stepHistoryError = nil
         do {
-            stepHistory = try await dailyHistory(type: HKQuantityType(.stepCount), unit: .count(), end: end)
+            stepHistory = try await stepDays(end: end, calendar: .current)
         } catch {
             stepHistory = []
             stepHistoryError = "Steghistoriken kunde inte läsas: \(error.localizedDescription)"
@@ -500,7 +500,65 @@ final class HealthStore: ObservableObject {
     }
 
     func portalStepHistory(end: Date, calendar: Calendar) async throws -> [StepDay] {
-        try await dailyHistory(type: HKQuantityType(.stepCount), unit: .count(), end: end, calendar: calendar)
+        try await stepDays(end: end, calendar: calendar)
+    }
+
+    /// Apple Hälsa's daily totals, with Garmin's steps first on the days a Garmin watch was used.
+    private func stepDays(end: Date, calendar: Calendar) async throws -> [StepDay] {
+        let steps = HKQuantityType(.stepCount)
+        let days = try await dailyHistory(type: steps, unit: .count(), end: end, calendar: calendar)
+        let garmin = try await garminSources(steps)
+        guard !garmin.isEmpty, let first = try await firstSampleDate(type: steps, sources: garmin) else { return days }
+        let start = calendar.startOfDay(for: first), fromGarmin = HKQuery.predicateForObjects(from: garmin)
+        let watch = try await quarters(type: steps, predicate: fromGarmin, unit: .count(), options: .cumulativeSum, start: start, end: end)
+        let others = try await quarters(type: steps, predicate: NSCompoundPredicate(notPredicateWithSubpredicate: fromGarmin),
+                                        unit: .count(), options: .cumulativeSum, start: start, end: end)
+        // The pulse shows when the watch is worn without steps. It is empty if GoHealth may not read it.
+        let heartRate = HKQuantityType(.heartRate), pulseSources = try await garminSources(heartRate)
+        let pulse = pulseSources.isEmpty ? [:] : try await quarters(
+            type: heartRate, predicate: HKQuery.predicateForObjects(from: pulseSources),
+            unit: .count().unitDivided(by: .minute()), options: .discreteAverage, start: start, end: end)
+        let totals = GarminSteps.totals(garmin: watch, others: others, garminPulse: Set(pulse.keys), calendar: calendar)
+        return days.map { StepDay(date: $0.date, count: totals[$0.date] ?? $0.count) }
+    }
+
+    private func garminSources(_ type: HKSampleType) async throws -> Set<HKSource> {
+        try await withCheckedThrowingContinuation { continuation in
+            store.execute(HKSourceQuery(sampleType: type, samplePredicate: nil) { _, sources, error in
+                if let error, !self.isNoData(error) { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: (sources ?? []).filter { $0.bundleIdentifier.hasPrefix("com.garmin.connect") }) }
+            })
+        }
+    }
+
+    private func firstSampleDate(type: HKSampleType, sources: Set<HKSource>) async throws -> Date? {
+        try await withCheckedThrowingContinuation { continuation in
+            store.execute(HKSampleQuery(sampleType: type, predicate: HKQuery.predicateForObjects(from: sources), limit: 1,
+                                        sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, error in
+                if let error, !self.isNoData(error) { continuation.resume(throwing: error) }
+                else { continuation.resume(returning: samples?.first?.startDate) }
+            })
+        }
+    }
+
+    /// One value per quarter of an hour that has data.
+    private func quarters(type: HKQuantityType, predicate: NSPredicate, unit: HKUnit, options: HKStatisticsOptions,
+                          start: Date, end: Date) async throws -> [Date: Double] {
+        let period = HKQuery.predicateForSamples(withStart: start, end: end)
+        return try await withCheckedThrowingContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: type, quantitySamplePredicate: NSCompoundPredicate(andPredicateWithSubpredicates: [predicate, period]),
+                options: options, anchorDate: start, intervalComponents: DateComponents(second: Int(GarminSteps.slot)))
+            query.initialResultsHandler = { _, collection, error in
+                if let error, !self.isNoData(error) { continuation.resume(throwing: error); return }
+                var values: [Date: Double] = [:]
+                for part in collection?.statistics() ?? [] where part.startDate >= start {
+                    if let quantity = part.sumQuantity() ?? part.averageQuantity() { values[part.startDate] = quantity.doubleValue(for: unit) }
+                }
+                continuation.resume(returning: values)
+            }
+            store.execute(query)
+        }
     }
 
     private func dailyHistory(type: HKQuantityType, unit: HKUnit, end: Date, calendar: Calendar = .current) async throws -> [StepDay] {
