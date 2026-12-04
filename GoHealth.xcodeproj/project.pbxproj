@@ -35,6 +35,8 @@
 		EBFF01000000000000000001 /* Spirometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF01000000000000000002 /* Spirometry.swift */; };
 		EBFF02000000000000000001 /* GarminSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF02000000000000000002 /* GarminSteps.swift */; };
 		EBFF03000000000000000001 /* SleepNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF03000000000000000002 /* SleepNights.swift */; };
+		EBFF04000000000000000001 /* AppVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF04000000000000000002 /* AppVersions.swift */; };
+		EBFF05000000000000000001 /* AppVersionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF05000000000000000002 /* AppVersionViews.swift */; };
 		AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
@@ -70,6 +72,8 @@
 		EBFF01000000000000000002 /* Spirometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spirometry.swift; sourceTree = "<group>"; };
 		EBFF02000000000000000002 /* GarminSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminSteps.swift; sourceTree = "<group>"; };
 		EBFF03000000000000000002 /* SleepNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNights.swift; sourceTree = "<group>"; };
+		EBFF04000000000000000002 /* AppVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersions.swift; sourceTree = "<group>"; };
+		EBFF05000000000000000002 /* AppVersionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionViews.swift; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000107 /* GoHealth-Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "GoHealth-Release.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -131,6 +135,8 @@
 				EBFF01000000000000000002 /* Spirometry.swift */,
 				EBFF02000000000000000002 /* GarminSteps.swift */,
 				EBFF03000000000000000002 /* SleepNights.swift */,
+				EBFF04000000000000000002 /* AppVersions.swift */,
+				EBFF05000000000000000002 /* AppVersionViews.swift */,
 				AABBCCDDEE00000000000002 /* RecoveryDemoView.swift */,
 				AABBCCDDEE00000000000004 /* RecoveryDemo */,
 				9AC3B5AD93CBC0305C62F78F /* Info.plist */,
@@ -268,6 +274,8 @@
 				EBFF01000000000000000001 /* Spirometry.swift in Sources */,
 				EBFF02000000000000000001 /* GarminSteps.swift in Sources */,
 				EBFF03000000000000000001 /* SleepNights.swift in Sources */,
+				EBFF04000000000000000001 /* AppVersions.swift in Sources */,
+				EBFF05000000000000000001 /* AppVersionViews.swift in Sources */,
 				EBCC01000000000000000001 /* ClinicalRecords.swift in Sources */,
 				EBCC04000000000000000001 /* ClinicalSyncOutbox.swift in Sources */,
 				EBCC02000000000000000001 /* ClinicalImageArchive.swift in Sources */,
@@ -331,7 +339,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -406,7 +414,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

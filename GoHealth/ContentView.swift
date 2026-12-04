@@ -1696,6 +1696,7 @@ struct ContentView: View {
                 } label: {
                     moreTile("Inställningar", symbol: "gearshape")
                 }
+                aboutApp
             }
             .buttonStyle(.plain)
             .padding(20)
@@ -1710,7 +1711,29 @@ struct ContentView: View {
         }
     }
 
-    private func moreTile(_ title: String, symbol: String) -> some View {
+    /// The installed version, which opens every version and what changed, and how long a test version has left.
+    private var aboutApp: some View {
+        let installed = AppVersions.installed()
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Om appen")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            NavigationLink {
+                VersionHistoryView(background: pageBackground)
+            } label: {
+                moreTile("Version \(installed.version)" + (installed.build.map { " (bygg \($0))" } ?? ""),
+                         symbol: "info.circle", subtitle: "Nyheter och tidigare versioner")
+            }
+            if let period = TestPeriod.current {
+                TestPeriodCard(period: period, accent: accent)
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func moreTile(_ title: String, symbol: String, subtitle: String? = nil) -> some View {
         HStack(spacing: 14) {
             Image(systemName: symbol)
                 .font(.title3.weight(.semibold))
@@ -1718,8 +1741,15 @@ struct ContentView: View {
                 .frame(width: 44, height: 44)
                 .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
                 .font(.subheadline.weight(.semibold))

@@ -1,0 +1,151 @@
+import Foundation
+
+/// One version of the app as the patient sees it: its build number, the day it came and what changed, in plain Swedish.
+struct AppRelease: Identifiable, Equatable {
+    let build: Int
+    /// yyyy-MM-dd
+    let date: String
+    let title: String
+    let changes: [String]
+    var id: Int { build }
+}
+
+/// The app's versions, newest first. For every new version, add it on top here and raise CURRENT_PROJECT_VERSION in
+/// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
+enum AppVersions {
+    static let releases: [AppRelease] = [
+        AppRelease(build: 7, date: "2026-12-04", title: "Version och testperiod", changes: [
+            "Under Mer ser du vilken version du har och vad som är nytt i varje version.",
+            "En testversion visar hur många dagar som är kvar innan appen behöver installeras om.",
+        ]),
+        AppRelease(build: 6, date: "2026-12-04", title: "Sömn per natt", changes: [
+            "Sömnen räknas per natt, med samma regel som i vårdportalen.",
+            "Varje natt visas med båda dagarna, till exempel tors–fre, i stället för ”i natt”.",
+        ]),
+        AppRelease(build: 5, date: "2026-12-04", title: "Synk i bakgrunden", changes: [
+            "Dina mätningar skickas till vårdteamet automatiskt, även när appen inte är öppen.",
+            "De senaste mätningarna skickas först när du öppnar appen.",
+            "Steghistoriken fortsätter där den slutade utan att skicka samma dygn två gånger.",
+        ]),
+        AppRelease(build: 4, date: "2026-12-02", title: "Steg från Garmin", changes: [
+            "När du bär din Garmin-klocka räknas klockans steg före telefonens.",
+        ]),
+        AppRelease(build: 3, date: "2026-11-30", title: "Steg per dygn", changes: [
+            "Dina steg skickas som en summa per dygn från Apple Hälsa.",
+        ]),
+        AppRelease(build: 2, date: "2026-11-25", title: "Hälsobetyg och chatt", changes: [
+            "Hälsobetyg A–E, med val av period och en genomgång av kroppen.",
+            "Chatta med vårdteamet och boka eller avboka en tid.",
+            "Logga in med en kod via e-post eller med lösenord.",
+            "Röntgensvar och vaccinationer från vårdteamet.",
+        ]),
+        AppRelease(build: 1, date: "2026-11-21", title: "Första testversionen", changes: [
+            "Mätvärden och historik från Apple Hälsa.",
+            "Dela dina dagliga steg med vårdteamet om du vill.",
+            "Mätningarna skickas till vårdteamet och skickas igen om nätet var borta.",
+        ]),
+    ]
+
+    /// The installed app's version and build, "1.0.0" and 7.
+    static func installed(_ bundle: Bundle = .main) -> (version: String, build: Int?) {
+        let info = bundle.infoDictionary ?? [:]
+        return (info["CFBundleShortVersionString"] as? String ?? "–", (info["CFBundleVersion"] as? String).flatMap { Int($0) })
+    }
+
+    static func release(build: Int?) -> AppRelease? {
+        releases.first { $0.build == build }
+    }
+
+    /// "4 dec 2026"
+    static func dayName(_ date: String, calendar: Calendar = .current) -> String {
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        else { return date }
+        return SwedishDate(calendar: calendar).text(day, "d MMM yyyy")
+    }
+}
+
+/// How long Apple lets this test version run. An app installed from Xcode carries the provisioning profile that allows
+/// it on this phone, and it stops opening when the profile expires: 7 days with a free developer account, a year with
+/// a paid one. An App Store or TestFlight version has no such profile, and then there is no test period to show.
+struct TestPeriod: Equatable {
+    let created: Date
+    let expires: Date
+
+    /// The test period of the installed app, nil outside a test version.
+    static let current: TestPeriod? = {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return parse(profile: data)
+    }()
+
+    /// The profile is a signed envelope around a property list; the dates are read from the list inside it.
+    static func parse(profile data: Data) -> TestPeriod? {
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let list = try? PropertyListSerialization.propertyList(from: data.subdata(in: start.lowerBound..<end.upperBound), format: nil),
+              let profile = list as? [String: Any],
+              let created = profile["CreationDate"] as? Date,
+              let expires = profile["ExpirationDate"] as? Date,
+              expires > created else { return nil }
+        return TestPeriod(created: created, expires: expires)
+    }
+
+    /// Calendar days until the day it stops, 0 on its last day and below 0 after it.
+    func daysLeft(now: Date, calendar: Calendar) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: expires)).day ?? 0
+    }
+
+    /// The share of the period left, from 1 when installed to 0 when it stops.
+    func remaining(now: Date) -> Double {
+        min(max(expires.timeIntervalSince(now) / expires.timeIntervalSince(created), 0), 1)
+    }
+
+    /// Its last two days, when the patient should get a new version installed.
+    func isEndingSoon(now: Date, calendar: Calendar) -> Bool {
+        daysLeft(now: now, calendar: calendar) <= 1
+    }
+
+    /// "3 dagar kvar", "1 dag kvar", "Sista dagen" or "Testperioden har gått ut".
+    func headline(now: Date, calendar: Calendar) -> String {
+        if now >= expires { return "Testperioden har gått ut" }
+        switch daysLeft(now: now, calendar: calendar) {
+        case ...0: return "Sista dagen"
+        case 1: return "1 dag kvar"
+        case let days: return "\(days) dagar kvar"
+        }
+    }
+
+    /// "Slutar mån 7 dec kl. 13:25", or "i dag kl. 13:25" and "i morgon kl. 13:25" when it is that close.
+    func ending(now: Date, calendar: Calendar) -> String {
+        let format = SwedishDate(calendar: calendar)
+        let time = "kl. " + format.text(expires, "HH:mm")
+        if now >= expires { return "Slutade \(format.day(expires)) \(time)" }
+        switch daysLeft(now: now, calendar: calendar) {
+        case ...0: return "Slutar i dag \(time)"
+        case 1: return "Slutar i morgon \(time)"
+        default: return "Slutar \(format.day(expires)) \(time)"
+        }
+    }
+
+    /// "7 dagar", or "ett år" with a paid developer account.
+    var length: String {
+        let days = Int((expires.timeIntervalSince(created) / 86_400).rounded())
+        return days >= 360 ? "ett år" : days == 1 ? "1 dag" : "\(days) dagar"
+    }
+}
+
+/// Swedish dates whatever the phone's language: the app is in Swedish.
+private struct SwedishDate {
+    let calendar: Calendar
+    func text(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "sv_SE")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = pattern
+        return formatter.string(from: date).replacingOccurrences(of: ".", with: "")
+    }
+    /// "mån 7 dec"
+    func day(_ date: Date) -> String { text(date, "EEE d MMM") }
+}
