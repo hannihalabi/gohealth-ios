@@ -20,6 +20,32 @@ import Foundation
   try recovered.enqueue([a,b]);let total=recovered.pendingCount;try recovered.enqueue([a,b]);precondition(recovered.pendingCount==total,"same-time source histories stay distinct without endless duplicates")
   try Data("corrupt".utf8).write(to:directory.appendingPathComponent(other.uuidString+".json"))
   do { _=try ClinicalSyncOutbox(accountID:other,directory:directory);fatalError("corruption silently discarded") } catch {}
+  testBackgroundQueue(account: account, other: other)
   print("Outbox tests passed: exact retries, restarts, acknowledgements, deduplication, recurrent values, source histories and account isolation.")
+ }
+
+ static func testBackgroundQueue(account: UUID, other: UUID) {
+     let suite = "ClinicalSyncQueueTests.\(UUID().uuidString)"
+     let preferences = UserDefaults(suiteName: suite)!
+     defer { preferences.removePersistentDomain(forName: suite) }
+     let queue = ClinicalSyncQueue(accountID: account, preferences: preferences)
+     queue.enqueue(["steps", "sleep"])
+     let first = queue.pending
+
+     let reloaded = ClinicalSyncQueue(accountID: account, preferences: UserDefaults(suiteName: suite)!)
+     precondition(reloaded.pending == first, "A relaunch must retain unprocessed measurements")
+     precondition(ClinicalSyncQueue(accountID: other, preferences: preferences).pending.isEmpty, "Background work must be account-specific")
+
+     reloaded.enqueue(["steps"])
+     reloaded.acknowledge("steps", generation: first["steps"]!)
+     reloaded.acknowledge(ClinicalSyncQueue.completion, generation: first[ClinicalSyncQueue.completion]!)
+     precondition(reloaded.pending["steps"] != nil, "An older upload cannot clear a concurrent step notification")
+     precondition(reloaded.pending[ClinicalSyncQueue.completion] != nil, "An older status upload cannot clear newer work")
+     reloaded.acknowledge("sleep", generation: first["sleep"]!)
+     precondition(reloaded.pending["sleep"] == nil, "Only the acknowledged generation is cleared")
+
+     for (identifier, generation) in reloaded.pending { reloaded.acknowledge(identifier, generation: generation) }
+     precondition(reloaded.pending.isEmpty)
+     print("Background queue tests passed: account isolation, relaunch, and notifications during upload.")
  }
 }

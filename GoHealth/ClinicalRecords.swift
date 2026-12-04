@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import HealthKit
@@ -109,14 +110,16 @@ final class ClinicalStore: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var syncMessage: String?
     @Published private(set) var isSyncing = false
-    private let accountID: UUID
+    let accountID: UUID
     private let isBeta: Bool
     private let preferences = UserDefaults.standard
     private let fetch: () async throws -> ClinicalEnvelope
     private let upload: (ClinicalVitalsBatch) async throws -> Void
     let downloadArchive: (ClinicalArchiveAttachment) async throws -> Data
     private let health = HKHealthStore()
+    private let backgroundQueue: ClinicalSyncQueue
     private weak var source: HealthStore?
+    let healthDataChanged = PassthroughSubject<Void, Never>()
     private var outbox: ClinicalSyncOutbox?
     private var uploadedDailySteps: [Date: Double] = [:]
     private var syncPending = false
@@ -127,9 +130,16 @@ final class ClinicalStore: ObservableObject {
          downloadArchive: @escaping (ClinicalArchiveAttachment) async throws -> Data) {
         self.accountID = accountID; self.isBeta = isBeta; self.fetch = fetch; self.upload = upload
         self.downloadArchive = downloadArchive
+        self.backgroundQueue = ClinicalSyncQueue(accountID: accountID)
     }
     deinit { retry?.cancel() }
     var imageRecords: [ClinicalRecord] { records.filter { $0.imageArchive != nil } }
+    var hasPendingBackgroundSync: Bool { !backgroundQueue.pending.isEmpty }
+
+    func queueBackgroundSync(_ identifiers: [String]) {
+        backgroundQueue.enqueue(identifiers)
+    }
+
     func attach(to source: HealthStore) {
         guard !isBeta, !source.isBeta else { return }
         self.source = source
@@ -149,15 +159,65 @@ final class ClinicalStore: ObservableObject {
             if !Task.isCancelled { self.error = "Svar kunde inte hämtas. Kontrollera din kontokoppling och försök igen." }
         }
     }
+
+    func syncInBackground(from source: HealthStore, deadline: ContinuousClock.Instant) async -> Bool {
+        guard !isBeta, !source.isBeta, HKHealthStore.isHealthDataAvailable(), !isSyncing else { return false }
+        let queued = backgroundQueue.pending
+        guard !queued.isEmpty else { return true }
+        isSyncing = true
+        defer { finishSync() }
+
+        let steps = HKQuantityType(.stepCount).identifier
+        let sleep = HKCategoryType(.sleepAnalysis).identifier
+        let heart = HKQuantityType(.heartRate).identifier
+        let spirometry = [HKQuantityType(.forcedExpiratoryVolume1).identifier, HKQuantityType(.forcedVitalCapacity).identifier]
+        let priorities = [steps, sleep, heart]
+        let types = Dictionary(source.portalSampleTypes.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        let descriptors = Self.descriptors(from: source)
+        let recent = Self.recentStepsStart()
+
+        let remainingTypes = queued.keys.filter { !priorities.contains($0) && $0 != ClinicalSyncQueue.completion }.sorted()
+        for identifier in priorities + remainingTypes {
+            guard let generation = queued[identifier] else { continue }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+            do {
+                if let type = types[identifier] {
+                    if identifier == steps || (identifier == heart && queued[steps] == nil) {
+                        try await syncDailySteps(from: source, start: recent)
+                    }
+                    let hasMore = try await syncPage(type: type, descriptors: descriptors) { samples, deleted in
+                        if spirometry.contains(identifier) {
+                            try await self.syncSpirometry(from: source, deadline: deadline)
+                        }
+                        try await self.reconcileHistoricalSteps(from: source, type: type, samples: samples, deleted: deleted, before: recent)
+                    }
+                    if hasMore { continue }
+                }
+                try Task.checkCancellation()
+                backgroundQueue.acknowledge(identifier, generation: generation)
+            } catch is CancellationError {
+                return false
+            } catch {
+                if (error as? HKError)?.code == .errorDatabaseInaccessible { return false }
+            }
+        }
+        guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+        let pending = backgroundQueue.pending
+        if pending.count == 1, let generation = pending[ClinicalSyncQueue.completion] {
+            do {
+                try await upload(ClinicalVitalsBatch(p_state: "complete"))
+                backgroundQueue.acknowledge(ClinicalSyncQueue.completion, generation: generation)
+            } catch { return false }
+        }
+        return !hasPendingBackgroundSync
+    }
+
     func sync() async {
         guard !isBeta, let source, !source.isBeta, HKHealthStore.isHealthDataAvailable() else { return }
         if isSyncing { syncPending = true; return }
         retry?.cancel(); retry = nil
         isSyncing = true
-        defer {
-            isSyncing = false
-            if syncPending && !Task.isCancelled { Task { [weak self] in await self?.sync() } }
-        }
+        defer { finishSync() }
         var failures: [String] = []
         do {
             if outbox == nil { outbox = try ClinicalSyncOutbox(accountID: accountID) }
@@ -173,30 +233,18 @@ final class ClinicalStore: ObservableObject {
                 try enqueueDisplayValues(source)
                 try await flushDisplayValues()
                 var pending = source.portalSampleTypes
-                let descriptors = Dictionary(source.portalQuantityDefinitions.map { ($0.type.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+                let descriptors = Self.descriptors(from: source)
                 while !pending.isEmpty {
                     var remaining: [HKSampleType] = []
                     for type in pending {
                         try Task.checkCancellation()
                         do {
-                            let key = "clinicalAutomaticAnchor.v3.\(accountID).\(type.identifier)"
-                            let anchor = try preferences.data(forKey: key).flatMap { try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
-                            let page = try await readPage(type: type, anchor: anchor)
-                            let fallbackUnits: [HKQuantityType: HKUnit]
-                            if let quantity = type as? HKQuantityType, descriptors[type.identifier] == nil {
-                                fallbackUnits = try await health.preferredUnits(for: Set([quantity]))
-                            } else { fallbackUnits = [:] }
-                            let samples = try page.0.map { try Self.convert($0, descriptor: descriptors[$0.sampleType.identifier], fallbackUnits: fallbackUnits) }
-                            try Task.checkCancellation()
-                            try await upload(ClinicalVitalsBatch(p_samples: samples, p_deleted: page.1.map(\.uuid)))
-                            if let next = page.2 {
-                                preferences.set(try NSKeyedArchiver.archivedData(withRootObject: next, requiringSecureCoding: true), forKey: key)
+                            let hasMore = try await syncPage(type: type, descriptors: descriptors) { samples, deleted in
+                                try await self.reconcileHistoricalSteps(from: source, type: type, samples: samples, deleted: deleted, before: Self.recentStepsStart())
                             }
-                            if page.0.count + page.1.count >= 500 { remaining.append(type) }
+                            if hasMore { remaining.append(type) }
                         } catch is CancellationError { throw CancellationError() }
                         catch { failures.append(type.identifier) }
-                        // Below the shared account request limit. No age restriction.
-                        try await Task.sleep(for: .milliseconds(800))
                     }
                     pending = remaining
                     try enqueueDisplayValues(source)
@@ -218,11 +266,75 @@ final class ClinicalStore: ObservableObject {
         }
     }
 
-    private func syncDailySteps(from source: HealthStore) async throws {
+    private func finishSync() {
+        isSyncing = false
+        if syncPending && !Task.isCancelled { Task { [weak self] in await self?.sync() } }
+    }
+
+    private static func descriptors(from source: HealthStore) -> [String: PortalQuantityDefinition] {
+        Dictionary(source.portalQuantityDefinitions.map { ($0.type.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func syncPage(type: HKSampleType, descriptors: [String: PortalQuantityDefinition],
+                          beforeAcknowledging: (([HKSample], [HKDeletedObject]) async throws -> Void)? = nil) async throws -> Bool {
+        let key = "clinicalAutomaticAnchor.v3.\(accountID).\(type.identifier)"
+        let anchor = try preferences.data(forKey: key).flatMap { try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+        let (samples, deleted, next) = try await readPage(type: type, anchor: anchor)
+        try Task.checkCancellation()
+        if !samples.isEmpty || !deleted.isEmpty {
+            let descriptor = descriptors[type.identifier]
+            let fallbackUnits: [HKQuantityType: HKUnit]
+            if !samples.isEmpty, let quantity = type as? HKQuantityType, descriptor == nil {
+                fallbackUnits = try await health.preferredUnits(for: [quantity])
+            } else { fallbackUnits = [:] }
+            let values = try samples.map { try Self.convert($0, descriptor: descriptor, fallbackUnits: fallbackUnits) }
+            try await beforeAcknowledging?(samples, deleted)
+            try Task.checkCancellation()
+            try await upload(ClinicalVitalsBatch(p_samples: values, p_deleted: deleted.map(\.uuid)))
+        }
+        if let next {
+            preferences.set(try NSKeyedArchiver.archivedData(withRootObject: next, requiringSecureCoding: true), forKey: key)
+        }
+        if !samples.isEmpty || !deleted.isEmpty {
+            // Stay below the shared account upload limit.
+            try await Task.sleep(for: .milliseconds(800))
+        }
+        return samples.count + deleted.count >= 500
+    }
+
+    private static var portalCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Stockholm")!
+        return calendar
+    }
+
+    private static func recentStepsStart() -> Date {
+        let calendar = portalCalendar
+        return calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: Date()))!
+    }
+
+    private func reconcileHistoricalSteps(from source: HealthStore, type: HKSampleType, samples: [HKSample],
+                                          deleted: [HKDeletedObject], before recent: Date) async throws {
+        let isSteps = type == HKQuantityType(.stepCount)
+        guard isSteps || type == HKQuantityType(.heartRate) else { return }
+        // A deletion carries its ID without a date. Re-read totals to catch any affected day.
+        if isSteps && !deleted.isEmpty {
+            try await syncDailySteps(from: source)
+            return
+        }
+        let oldSteps = samples.filter {
+            $0.startDate < recent && (isSteps || $0.sourceRevision.source.bundleIdentifier.hasPrefix("com.garmin.connect"))
+        }
+        let calendar = Self.portalCalendar
+        guard let first = oldSteps.map(\.startDate).min(), let last = oldSteps.map(\.endDate).max(),
+              let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) else { return }
+        try await syncDailySteps(from: source, start: calendar.startOfDay(for: first), through: min(end, recent))
+    }
+
+    private func syncDailySteps(from source: HealthStore, start: Date? = nil, through end: Date? = nil) async throws {
+        let calendar = Self.portalCalendar
         let observedAt = Date()
-        let days = try await source.portalStepHistory(end: observedAt, calendar: calendar)
+        let days = try await source.portalStepHistory(start: start, end: end ?? observedAt, calendar: calendar)
         let timestamp = ISO8601DateFormatter()
         timestamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let dayFormatter = DateFormatter()
@@ -237,7 +349,8 @@ final class ClinicalStore: ObservableObject {
         )
         let changes = days.compactMap { day -> (Date, Double, ClinicalVitalSample)? in
             let total = day.count.rounded()
-            guard (0..<1_000_000).contains(total), uploadedDailySteps[day.date] != total,
+            guard end.map({ day.date < $0 }) ?? true,
+                  (0..<1_000_000).contains(total), uploadedDailySteps[day.date] != total,
                   let nextDay = calendar.date(byAdding: .day, value: 1, to: day.date) else { return nil }
             // Keep the endpoint inside the Swedish date used by the portal's daily rollup.
             let end = min(observedAt, nextDay.addingTimeInterval(-1))
@@ -288,9 +401,31 @@ final class ClinicalStore: ObservableObject {
         }
         try outbox?.enqueue(values)
     }
-    private func flushDisplayValues() async throws {
+
+    private func syncSpirometry(from source: HealthStore, deadline: ContinuousClock.Instant) async throws {
+        let entries = try await source.portalSpirometryHistory()
+        if outbox == nil { outbox = try ClinicalSyncOutbox(accountID: accountID) }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = formatter.string(from: Date())
+        var values = entries.map {
+            ClinicalDisplayValue(event_id: UUID(), key: "fev1-fvc", display_kind: "history", title: "FEV₁/FVC",
+                section: "Lungfunktion", value: $0.value, unit: "%", source: $0.detail,
+                measured_at: formatter.string(from: $0.date), observed_at: now, record_id: $0.id)
+        }
+        let latest = entries.first
+        values.append(ClinicalDisplayValue(event_id: UUID(), key: "fev1-fvc", display_kind: "current", title: "FEV₁/FVC",
+            section: "Lungfunktion", value: latest?.value ?? "—", unit: "%",
+            source: latest.map { "\($0.detail) · \($0.date.formatted(date: .abbreviated, time: .shortened)) · Visa historik" } ??
+                "Kräver matchande FEV₁ och FVC · Visa historik", measured_at: nil, observed_at: now))
+        try outbox?.enqueue(values)
+        try await flushDisplayValues(deadline: deadline)
+    }
+
+    private func flushDisplayValues(deadline: ContinuousClock.Instant? = nil) async throws {
         while let page = outbox?.page(), !page.isEmpty {
             try Task.checkCancellation()
+            if let deadline, ContinuousClock.now >= deadline { throw CancellationError() }
             try await upload(ClinicalVitalsBatch(p_display: page))
             try outbox?.acknowledge(page)
             try await Task.sleep(for: .milliseconds(800))

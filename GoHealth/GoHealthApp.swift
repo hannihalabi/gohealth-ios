@@ -1,71 +1,229 @@
 import AuthenticationServices
+import BackgroundTasks
 import CryptoKit
+import HealthKit
+import OSLog
 import Supabase
 import SwiftUI
+import UIKit
 
 @main
 struct GoHealthApp: App {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var account = GoHealthAccount()
-    @State private var hasShownSignInIntro = false
+    @UIApplicationDelegateAdaptor(GoHealthAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
-            ZStack {
-                if Self.runsRecoveryDemo {
-                    NavigationStack {
-                        RecoveryDemoView(health: HealthStore(), scope: .demo)
-                            .navigationTitle("Återhämtning · Demo")
-                    }
-                } else if let accountID = account.activeAccountID {
-                    ContentView(
-                        accountID: accountID,
-                        email: account.email,
-                        displayName: account.displayName,
-                        givenName: account.givenName,
-                        updateDisplayName: account.updateDisplayName,
-                        signOut: account.signOut,
-                        deleteAccount: account.deleteAccount,
-                        setPassword: account.setPassword,
-                        betaPreferences: account.betaPreferences,
-                        imagingAccessToken: { try await account.imagingAccessToken(for: accountID) },
-                        messaging: CareMessaging(
-                            fetch: { try await account.careInbox(for: accountID) },
-                            send: { try await account.sendCareMessage($0, for: accountID) },
-                            markRead: { try await account.markCareMessagesRead(for: accountID) },
-                            slots: { try await account.careBookingSlots($0, for: accountID) },
-                            book: { try await account.bookCareTime($0, slot: $1, for: accountID) },
-                            unbook: { try await account.unbookCareTime($0, for: accountID) }
-                        ),
-                        fetchClinicalRecords: { try await account.clinicalRecords(for: accountID) },
-                        uploadClinicalVitals: { try await account.uploadVitals($0, for: accountID) },
-                        downloadClinicalArchive: { try await account.clinicalArchive($0, for: accountID) }
-                    )
-                    .id(accountID)
-                    .transition(.opacity)
-                    .zIndex(1)
-                } else {
-                    GoHealthSignInView(account: account, hasShownIntro: $hasShownSignInIntro)
-                        .transition(.opacity)
-                }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: account.activeAccountID)
-            .preferredColorScheme(.light)
-            .task {
-                if !Self.runsRecoveryDemo { await account.observeSession() }
-            }
-            .onOpenURL { url in
-                Task { await account.finishEmailSignIn(url) }
-            }
-        }
+        WindowGroup { GoHealthRoot(appDelegate: appDelegate, account: appDelegate.account) }
     }
 
-    private static var runsRecoveryDemo: Bool {
+    fileprivate static var runsRecoveryDemo: Bool {
         #if DEBUG && targetEnvironment(simulator)
         ProcessInfo.processInfo.arguments.contains("--recovery-demo")
         #else
         false
         #endif
+    }
+}
+
+private struct GoHealthRoot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let appDelegate: GoHealthAppDelegate
+    @ObservedObject var account: GoHealthAccount
+    @State private var hasShownSignInIntro = false
+
+    var body: some View {
+        ZStack {
+            if GoHealthApp.runsRecoveryDemo {
+                NavigationStack {
+                    RecoveryDemoView(health: HealthStore(), scope: .demo)
+                        .navigationTitle("Återhämtning · Demo")
+                }
+            } else if let accountID = account.activeAccountID {
+                ContentView(
+                    accountID: accountID,
+                    email: account.email,
+                    displayName: account.displayName,
+                    givenName: account.givenName,
+                    updateDisplayName: account.updateDisplayName,
+                    signOut: account.signOut,
+                    deleteAccount: account.deleteAccount,
+                    setPassword: account.setPassword,
+                    betaPreferences: account.betaPreferences,
+                    imagingAccessToken: { try await account.imagingAccessToken(for: accountID) },
+                    messaging: CareMessaging(
+                        fetch: { try await account.careInbox(for: accountID) },
+                        send: { try await account.sendCareMessage($0, for: accountID) },
+                        markRead: { try await account.markCareMessagesRead(for: accountID) },
+                        slots: { try await account.careBookingSlots($0, for: accountID) },
+                        book: { try await account.bookCareTime($0, slot: $1, for: accountID) },
+                        unbook: { try await account.unbookCareTime($0, for: accountID) }
+                    ),
+                    clinicalStore: account.clinicalStore(for: accountID, isBeta: account.betaPreferences != nil),
+                    didConnectHealth: appDelegate.didConnectHealth
+                )
+                .id(accountID)
+                .transition(.opacity)
+                .zIndex(1)
+            } else {
+                GoHealthSignInView(account: account, hasShownIntro: $hasShownSignInIntro)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: account.activeAccountID)
+        .preferredColorScheme(.light)
+        .onOpenURL { url in
+            Task { await account.finishEmailSignIn(url) }
+        }
+    }
+}
+
+@MainActor
+private final class GoHealthAppDelegate: NSObject, UIApplicationDelegate {
+    private static let refreshID = "se.hemlakare.gohealth.clinical-refresh"
+    private let logger = Logger(subsystem: "se.hemlakare.gohealth", category: "ClinicalSync")
+    let account = GoHealthAccount()
+    private let health = HKHealthStore()
+    private let source = HealthStore()
+    private var queries: [HKObserverQuery] = []
+    private var requestedDelivery: Set<String> = []
+    private var scheduledDelay: TimeInterval?
+    private var nextSweepAt: Date?
+    private var isDraining = false
+    private var drainAgain = false
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        guard !GoHealthApp.runsRecoveryDemo else { return true }
+        if HKHealthStore.isHealthDataAvailable() {
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshID, using: .main) { [weak self] task in
+                Task { @MainActor in
+                    guard let self else { task.setTaskCompleted(success: false); return }
+                    self.handleRefresh(task)
+                }
+            }
+            registerQueries()
+        }
+        Task { [weak self, account] in
+            await account.observeSession { [weak self] in self?.accountChanged() }
+        }
+        return true
+    }
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        guard !GoHealthApp.runsRecoveryDemo, let store = account.linkedClinicalStore,
+              store.hasPendingBackgroundSync else { return }
+        Task { await runPendingSync() }
+    }
+
+    func didConnectHealth() {
+        guard account.linkedClinicalStore != nil, HKHealthStore.isHealthDataAvailable() else { return }
+        if requestedDelivery.isEmpty { registerQueries() }
+        enableDelivery()
+    }
+
+    private func registerQueries() {
+        for query in queries { health.stop(query) }
+        queries = source.portalSampleTypes.map { type in
+            let identifier = type.identifier
+            let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, error in
+                Task { @MainActor in
+                    defer { completion() }
+                    guard let self, let store = self.account.linkedClinicalStore else { return }
+                    store.queueBackgroundSync([identifier])
+                    self.scheduleRefresh(after: 60)
+                    guard error == nil else { return }
+                    store.healthDataChanged.send()
+                    await self.runPendingSync()
+                }
+            }
+            health.execute(query)
+            return query
+        }
+    }
+
+    private func accountChanged() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard let store = account.linkedClinicalStore else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+            scheduledDelay = nil
+            nextSweepAt = nil
+            return
+        }
+        enableDelivery()
+        // Cover changes from when the app was stopped or the session was still restoring.
+        store.queueBackgroundSync(source.portalSampleTypes.map(\.identifier))
+        scheduleRefresh(after: 60)
+        Task { await runPendingSync() }
+    }
+
+    private func enableDelivery() {
+        for type in source.portalSampleTypes {
+            let identifier = type.identifier
+            guard requestedDelivery.insert(identifier).inserted else { continue }
+            health.enableBackgroundDelivery(for: type, frequency: .immediate) { [weak self, logger] success, error in
+                guard !success else { return }
+                logger.error("Could not enable HealthKit background delivery, error code: \((error as NSError?)?.code ?? -1)")
+                Task { @MainActor in self?.requestedDelivery.remove(identifier) }
+            }
+        }
+    }
+
+    private func scheduleRefresh(after delay: TimeInterval) {
+        if let scheduledDelay, scheduledDelay <= delay { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = Date().addingTimeInterval(delay)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+            scheduledDelay = delay
+        } catch {
+            logger.error("Could not schedule clinical sync retry, error code: \((error as NSError).code)")
+        }
+    }
+
+    private func handleRefresh(_ task: BGTask) {
+        scheduledDelay = nil
+        let work = Task {
+            if account.isRestoring { await account.waitForInitialSession() }
+            if let clinical = account.linkedClinicalStore,
+               !clinical.hasPendingBackgroundSync || (nextSweepAt.map { $0 <= Date() } ?? false) {
+                clinical.queueBackgroundSync(source.portalSampleTypes.map(\.identifier))
+                nextSweepAt = nil
+            } else if account.isRestoring {
+                scheduleRefresh(after: 60)
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let completed = await runPendingSync()
+            task.setTaskCompleted(success: completed && !Task.isCancelled)
+        }
+        task.expirationHandler = { work.cancel() }
+    }
+
+    @discardableResult
+    private func runPendingSync() async -> Bool {
+        guard let clinical = account.linkedClinicalStore else { return true }
+        guard clinical.hasPendingBackgroundSync else { return true }
+        scheduleRefresh(after: 60)
+        guard UIApplication.shared.isProtectedDataAvailable, !Task.isCancelled else { return false }
+        if isDraining { drainAgain = true; return false }
+
+        isDraining = true
+        defer { isDraining = false }
+        let deadline = ContinuousClock.now + .seconds(18)
+        var completed = false
+        repeat {
+            drainAgain = false
+            completed = await clinical.syncInBackground(from: source, deadline: deadline)
+        } while drainAgain && !Task.isCancelled && ContinuousClock.now < deadline &&
+                account.linkedClinicalStore === clinical && !clinical.isSyncing && clinical.hasPendingBackgroundSync
+
+        if completed && account.linkedClinicalStore === clinical {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+            scheduledDelay = nil
+            // HealthKit notifications are the primary trigger. A scheduled sweep catches missed notifications.
+            let sweepAt = nextSweepAt ?? Date().addingTimeInterval(12 * 60 * 60)
+            nextSweepAt = sweepAt
+            scheduleRefresh(after: max(0, sweepAt.timeIntervalSinceNow))
+        }
+        return completed
     }
 }
 
@@ -75,6 +233,7 @@ private final class GoHealthAccount: ObservableObject {
     @Published private(set) var isRestoring = true
     @Published private(set) var isBusy = false
     @Published private(set) var errorMessage: String?
+    private var clinical: ClinicalStore?
 
     #if DEBUG
     private struct BetaSession {
@@ -105,6 +264,33 @@ private final class GoHealthAccount: ObservableObject {
         if let betaSession { return betaSession.id }
         #endif
         return user?.id
+    }
+
+    var linkedClinicalStore: ClinicalStore? {
+        guard betaPreferences == nil, let id = user?.id,
+              UserDefaults.standard.bool(forKey: "healthLinked.\(id.uuidString)") else { return nil }
+        return clinicalStore(for: id, isBeta: false)
+    }
+
+    func clinicalStore(for accountID: UUID, isBeta: Bool) -> ClinicalStore {
+        if let clinical, clinical.accountID == accountID { return clinical }
+        let store = ClinicalStore(
+            accountID: accountID, isBeta: isBeta,
+            fetch: { [weak self] in
+                guard let self else { throw URLError(.userAuthenticationRequired) }
+                return try await self.clinicalRecords(for: accountID)
+            },
+            upload: { [weak self] batch in
+                guard let self else { throw URLError(.userAuthenticationRequired) }
+                try await self.uploadVitals(batch, for: accountID)
+            },
+            downloadArchive: { [weak self] archive in
+                guard let self else { throw URLError(.userAuthenticationRequired) }
+                return try await self.clinicalArchive(archive, for: accountID)
+            }
+        )
+        clinical = store
+        return store
     }
 
     var betaPreferences: UserDefaults? {
@@ -148,8 +334,12 @@ private final class GoHealthAccount: ObservableObject {
 
     func uploadVitals(_ batch: ClinicalVitalsBatch, for accountID: UUID) async throws {
         try Task.checkCancellation()
-        _ = try await imagingAccessToken(for: accountID)
-        try await client.rpc("gohealth_sync_health_v3", params: batch).execute()
+        let token = try await imagingAccessToken(for: accountID)
+        try Task.checkCancellation()
+        // Keep the verified account on this batch even if Supabase's active session changes while sending.
+        try await clinicalWrites.rpc("gohealth_sync_health_v3", params: batch)
+            .setHeader(name: "Authorization", value: "Bearer \(token)")
+            .execute()
         guard user?.id == accountID else { throw URLError(.userAuthenticationRequired) }
     }
 
@@ -206,14 +396,23 @@ private final class GoHealthAccount: ObservableObject {
     }
 
     private static let callbackURL = URL(string: "gohealth://auth/callback")!
+    private static let backendURL = URL(string: "https://eobycmemrstuivpchqcu.supabase.co")!
+    private static let publishableKey = "sb_publishable_99qA4y2mnlVBwLXKb5NTHQ_rMozPk-1"
+    private static let network = URLSession(configuration: .ephemeral)
     private let client = SupabaseClient(
-        supabaseURL: URL(string: "https://eobycmemrstuivpchqcu.supabase.co")!,
-        supabaseKey: "sb_publishable_99qA4y2mnlVBwLXKb5NTHQ_rMozPk-1",
+        supabaseURL: backendURL,
+        supabaseKey: publishableKey,
         options: .init(
             auth: .init(redirectToURL: callbackURL, flowType: .pkce),
-            global: .init(session: URLSession(configuration: .ephemeral))
+            global: .init(session: network)
         )
     )
+    private let clinicalWrites = PostgrestClient(configuration: .init(
+        url: backendURL.appendingPathComponent("rest/v1"),
+        headers: ["apikey": publishableKey],
+        logger: nil,
+        fetch: { try await network.data(for: $0) }
+    ))
 
     var displayName: String? {
         #if DEBUG
@@ -259,10 +458,21 @@ private final class GoHealthAccount: ObservableObject {
         }
     }
 
-    func observeSession() async {
+    func observeSession(onAccountChanged: () -> Void) async {
         for await (_, session) in client.auth.authStateChanges {
+            let previous = user?.id
             user = session?.user
             isRestoring = false
+            if previous != user?.id {
+                clinical = nil
+                onAccountChanged()
+            }
+        }
+    }
+
+    func waitForInitialSession() async {
+        for _ in 0..<20 where isRestoring {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
         }
     }
 

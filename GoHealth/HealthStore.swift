@@ -72,7 +72,6 @@ final class HealthStore: ObservableObject {
     private let store = HKHealthStore()
     private let sleepType = HKCategoryType(.sleepAnalysis)
     private let workoutType = HKWorkoutType.workoutType()
-    private var observationQueries: [HKObserverQuery] = []
     private var refreshPending = false
 
     init(isBeta: Bool = false) {
@@ -248,14 +247,13 @@ final class HealthStore: ObservableObject {
                 dashboardReadTypes.insert(biologicalSex)
             }
             try await store.requestAuthorization(toShare: [], read: dashboardReadTypes)
-            startObservation()
-            await readPendingChanges()
+            await readPendingChanges(publishChanges: false)
         } catch {
             message = "Apple Hälsa kunde inte anslutas: " + error.localizedDescription
         }
     }
 
-    func refresh() async {
+    func refresh(publishChanges: Bool = true) async {
         if isBeta {
             loadBetaData()
             return
@@ -266,35 +264,17 @@ final class HealthStore: ObservableObject {
             return
         }
         isLoading = true
-        startObservation()
         message = "Uppdaterar mätningar…"
         defer { isLoading = false }
-        await readPendingChanges()
+        await readPendingChanges(publishChanges: publishChanges)
     }
 
-    private func readPendingChanges() async {
+    private func readPendingChanges(publishChanges: Bool) async {
         repeat {
             refreshPending = false
             await readAll()
-            onMeasurementsChanged?()
+            if publishChanges { onMeasurementsChanged?() }
         } while refreshPending
-    }
-
-    private func startObservation() {
-        guard observationQueries.isEmpty else { return }
-        observationQueries = readTypes.compactMap { type in
-            guard let sampleType = type as? HKSampleType else { return nil }
-            let query = HKObserverQuery(sampleType: sampleType, predicate: nil) { [weak self] _, completion, error in
-                Task { @MainActor in
-                    defer { completion() }
-                    guard error == nil else { return }
-                    await self?.refresh()
-                }
-            }
-            store.execute(query)
-            store.enableBackgroundDelivery(for: sampleType, frequency: .immediate) { _, _ in }
-            return query
-        }
     }
 
     func observeRecoveryChanges(onChange: @escaping @MainActor () -> Void) -> [HKQuery] {
@@ -499,17 +479,19 @@ final class HealthStore: ObservableObject {
         }
     }
 
-    func portalStepHistory(end: Date, calendar: Calendar) async throws -> [StepDay] {
-        try await stepDays(end: end, calendar: calendar)
+    func portalStepHistory(start: Date? = nil, end: Date, calendar: Calendar) async throws -> [StepDay] {
+        try await stepDays(start: start, end: end, calendar: calendar)
     }
 
     /// Apple Hälsa's daily totals, with Garmin's steps first on the days a Garmin watch was used.
-    private func stepDays(end: Date, calendar: Calendar) async throws -> [StepDay] {
+    private func stepDays(start: Date? = nil, end: Date, calendar: Calendar) async throws -> [StepDay] {
         let steps = HKQuantityType(.stepCount)
-        let days = try await dailyHistory(type: steps, unit: .count(), end: end, calendar: calendar)
+        let days = try await dailyHistory(type: steps, unit: .count(), start: start, end: end, calendar: calendar)
         let garmin = try await garminSources(steps)
         guard !garmin.isEmpty, let first = try await firstSampleDate(type: steps, sources: garmin) else { return days }
-        let start = calendar.startOfDay(for: first), fromGarmin = HKQuery.predicateForObjects(from: garmin)
+        let start = max(start ?? .distantPast, calendar.startOfDay(for: first))
+        guard start < end else { return days }
+        let fromGarmin = HKQuery.predicateForObjects(from: garmin)
         let watch = try await quarters(type: steps, predicate: fromGarmin, unit: .count(), options: .cumulativeSum, start: start, end: end)
         let others = try await quarters(type: steps, predicate: NSCompoundPredicate(notPredicateWithSubpredicate: fromGarmin),
                                         unit: .count(), options: .cumulativeSum, start: start, end: end)
@@ -561,9 +543,9 @@ final class HealthStore: ObservableObject {
         }
     }
 
-    private func dailyHistory(type: HKQuantityType, unit: HKUnit, end: Date, calendar: Calendar = .current) async throws -> [StepDay] {
+    private func dailyHistory(type: HKQuantityType, unit: HKUnit, start: Date? = nil, end: Date, calendar: Calendar = .current) async throws -> [StepDay] {
         try await withCheckedThrowingContinuation { continuation in
-                let predicate = HKQuery.predicateForSamples(withStart: nil, end: end)
+                let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
                 let first = HKSampleQuery(sampleType: type, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, error in
                     if let error {
                         if self.isNoData(error) { continuation.resume(returning: [] as [StepDay]) }
@@ -574,13 +556,15 @@ final class HealthStore: ObservableObject {
                         continuation.resume(returning: [] as [StepDay])
                         return
                     }
-                    let start = calendar.startOfDay(for: earliest.startDate)
+                    let firstDay = max(start ?? .distantPast, calendar.startOfDay(for: earliest.startDate))
                     let interval = DateComponents(calendar: calendar, timeZone: calendar.timeZone, day: 1)
-                    let query = HKStatisticsCollectionQuery(quantityType: type, quantitySamplePredicate: HKQuery.predicateForSamples(withStart: nil, end: end), options: .cumulativeSum, anchorDate: calendar.startOfDay(for: end), intervalComponents: interval)
+                    let query = HKStatisticsCollectionQuery(quantityType: type,
+                        quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: end),
+                        options: .cumulativeSum, anchorDate: calendar.startOfDay(for: end), intervalComponents: interval)
                     query.initialResultsHandler = { _, collection, error in
                         if let error { continuation.resume(throwing: error); return }
                         var days: [StepDay] = []
-                        collection?.enumerateStatistics(from: start, to: end) { statistics, _ in
+                        collection?.enumerateStatistics(from: firstDay, to: end) { statistics, _ in
                             if let sum = statistics.sumQuantity() {
                                 days.append(StepDay(date: statistics.startDate, count: sum.doubleValue(for: unit)))
                             }
@@ -619,7 +603,18 @@ final class HealthStore: ObservableObject {
         }
     }
 
+    func portalSpirometryHistory() async throws -> [MetricHistoryEntry] {
+        let end = Date()
+        let fev1 = try await allSamples(type: HKQuantityType(.forcedExpiratoryVolume1), end: end)
+        let fvc = try await allSamples(type: HKQuantityType(.forcedVitalCapacity), end: end)
+        return spirometryRatio(fev1: fev1.compactMap { $0 as? HKQuantitySample }, fvc: fvc.compactMap { $0 as? HKQuantitySample })
+    }
+
     private func readSpirometryRatio(fev1: [HKQuantitySample], fvc: [HKQuantitySample]) {
+        metricHistory["fev1-fvc"] = spirometryRatio(fev1: fev1, fvc: fvc)
+    }
+
+    private func spirometryRatio(fev1: [HKQuantitySample], fvc: [HKQuantitySample]) -> [MetricHistoryEntry] {
         func measurement(_ sample: HKQuantitySample) -> SpirometrySample {
             let revision = sample.sourceRevision
             let os = revision.operatingSystemVersion
@@ -635,7 +630,7 @@ final class HealthStore: ObservableObject {
                 sourceName: revision.source.name, liters: sample.quantity.doubleValue(for: .liter()))
         }
         metricHistoryErrors["fev1-fvc"] = metricHistoryErrors["fev1"] ?? metricHistoryErrors["fvc"]
-        metricHistory["fev1-fvc"] = SpirometryRatio.history(fev1: fev1.map(measurement), fvc: fvc.map(measurement)).map {
+        return SpirometryRatio.history(fev1: fev1.map(measurement), fvc: fvc.map(measurement)).map {
             MetricHistoryEntry(id: $0.id, date: $0.date, value: oneDecimal($0.percent),
                                detail: "\($0.sourceName) · Beräknad FEV₁/FVC", numericValue: $0.percent)
         }

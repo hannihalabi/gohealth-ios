@@ -1,6 +1,36 @@
 import Foundation
 import CryptoKit
 
+/// Only type identifiers and work generations are persisted here. Measurements stay in HealthKit or the protected outbox.
+struct ClinicalSyncQueue {
+    static let completion = "status.complete"
+    private let preferences: UserDefaults
+    private let key: String
+
+    init(accountID: UUID, preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        key = "clinicalBackgroundQueue.\(accountID.uuidString)"
+    }
+
+    var pending: [String: String] {
+        preferences.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    func enqueue(_ identifiers: [String]) {
+        var changes = pending
+        let generation = UUID().uuidString
+        for identifier in identifiers + [Self.completion] { changes[identifier] = generation }
+        preferences.set(changes, forKey: key)
+    }
+
+    func acknowledge(_ identifier: String, generation: String) {
+        var changes = pending
+        guard changes[identifier] == generation else { return }
+        changes.removeValue(forKey: identifier)
+        preferences.set(changes, forKey: key)
+    }
+}
+
 struct ClinicalDisplayValue: Codable, Equatable {
     let event_id: UUID
     let key: String

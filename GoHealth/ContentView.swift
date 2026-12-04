@@ -301,6 +301,7 @@ struct ContentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var health: HealthStore
     @StateObject private var clinical: ClinicalStore
+    private let didConnectHealth: () -> Void
     @AppStorage private var profilePhotoData: Data?
     @AppStorage private var chosenDoctorID: String
     @State private var showsDoctorProfile = false
@@ -388,9 +389,8 @@ struct ContentView: View {
         betaPreferences: UserDefaults? = nil,
         imagingAccessToken: @escaping () async throws -> String = { throw URLError(.userAuthenticationRequired) },
         messaging: CareMessaging = .unavailable,
-        fetchClinicalRecords: @escaping () async throws -> ClinicalEnvelope = { ClinicalEnvelope(records: []) },
-        uploadClinicalVitals: @escaping (ClinicalVitalsBatch) async throws -> Void = { _ in throw URLError(.userAuthenticationRequired) },
-        downloadClinicalArchive: @escaping (ClinicalArchiveAttachment) async throws -> Data = { _ in throw URLError(.userAuthenticationRequired) }
+        clinicalStore: ClinicalStore? = nil,
+        didConnectHealth: @escaping () -> Void = {}
     ) {
         self.accountID = accountID
         self.email = email
@@ -403,9 +403,13 @@ struct ContentView: View {
         self.imagingAccessToken = imagingAccessToken
         let isBeta = betaPreferences != nil
         self.isBeta = isBeta
+        self.didConnectHealth = didConnectHealth
         _health = StateObject(wrappedValue: HealthStore(isBeta: isBeta))
-        _clinical = StateObject(wrappedValue: ClinicalStore(accountID: accountID, isBeta: isBeta, fetch: fetchClinicalRecords,
-                                                            upload: uploadClinicalVitals, downloadArchive: downloadClinicalArchive))
+        _clinical = StateObject(wrappedValue: clinicalStore ?? ClinicalStore(
+            accountID: accountID, isBeta: isBeta, fetch: { ClinicalEnvelope(records: []) },
+            upload: { _ in throw URLError(.userAuthenticationRequired) },
+            downloadArchive: { _ in throw URLError(.userAuthenticationRequired) }
+        ))
         _vaccinations = StateObject(wrappedValue: VaccinationStore(accountID: accountID, isBeta: isBeta))
         _messages = StateObject(wrappedValue: CareMessageStore(
             accountID: accountID, betaPreferences: betaPreferences, messaging: messaging
@@ -700,6 +704,10 @@ struct ContentView: View {
             await clinical.refresh()
             if healthLinked { clinical.attach(to: health); await clinical.sync() }
         }
+        .onReceive(clinical.healthDataChanged.debounce(for: .seconds(2), scheduler: RunLoop.main)) { _ in
+            guard scenePhase == .active, healthLinked, !health.isLoading else { return }
+            Task { await health.refresh(publishChanges: false) }
+        }
         .onReceive(clinical.$records) { vaccinations.setCareTeam($0) }
         .onPreferenceChange(HomePanelFramePreference.self) { frames in
             if homePanel == nil {
@@ -741,6 +749,7 @@ struct ContentView: View {
         guard healthLinked, !health.isLoading else { return }
         clinical.attach(to: health)
         await health.connect()
+        if !isBeta { didConnectHealth() }
         await clinical.sync()
         refreshBodyAppearance()
     }
