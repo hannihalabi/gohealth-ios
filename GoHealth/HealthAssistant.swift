@@ -406,11 +406,11 @@ struct HealthGradeReveal: View {
     let positiveGrade: Bool
     let findings: [HealthRevealFinding]
     let isExample: Bool
-    /// "1 år"
+    /// "Hittills i år"
     let periodTitle: String
-    /// "ett år"
+    /// "Jag har gått igenom din hälsa hittills i år": "hittills i år" or "den senaste veckan".
     let periodSpan: String
-    /// Under the start of each trend: "För ett år sedan".
+    /// Under the start of each trend: "1 januari".
     let trendStart: String
     let sources: [String]
     let dataPoints: Int
@@ -446,7 +446,7 @@ struct HealthGradeReveal: View {
         let name = firstName.map { " \($0)" } ?? ""
         switch step {
         case 0:
-            return "Hej\(name)! Jag har gått igenom \(periodSpan) av din hälsa: sömn, puls, andning, aktivitet, blodprover och journalen."
+            return "Hej\(name)! Jag har gått igenom din hälsa \(periodSpan): sömn, puls, andning, aktivitet, blodprover och journalen."
                 + (isExample ? " Det här är exempeldata." : "")
         case 1:
             return "Ditt hälsobetyg blev \(grade). \(gradeTitle)."

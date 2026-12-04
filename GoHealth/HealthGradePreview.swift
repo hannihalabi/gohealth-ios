@@ -76,50 +76,45 @@ private enum HealthGrade: String, CaseIterable {
     var isTop: Bool { self == .a }
 }
 
+/// What the results show. The scan always reads everything; afterwards the patient picks the period to look at.
 private enum HealthGradePeriod: String, CaseIterable, Identifiable {
-    case week, month, year
+    case week, month, yearToDate
 
     var id: Self { self }
+
+    /// The results open on this year so far. Early in January the year is only days old, so then on the last month.
+    static func standard(now: Date = .now, calendar: Calendar = .current) -> HealthGradePeriod {
+        daysThisYear(now: now, calendar: calendar) < 30 ? .month : .yearToDate
+    }
+
+    /// Days of this year so far, today included.
+    static func daysThisYear(now: Date = .now, calendar: Calendar = .current) -> Int {
+        calendar.ordinality(of: .day, in: .year, for: now) ?? 1
+    }
 
     var title: String {
         switch self {
         case .week: "1 vecka"
         case .month: "1 månad"
-        case .year: "1 år"
+        case .yearToDate: "Hittills i år"
         }
     }
 
-    /// "Jag har gått igenom ett år av din hälsa."
-    var span: String {
-        switch self {
-        case .week: "en vecka"
-        case .month: "en månad"
-        case .year: "ett år"
-        }
-    }
-
+    /// "Jag har gått igenom din hälsa hittills i år."
     var recent: String {
         switch self {
         case .week: "den senaste veckan"
         case .month: "den senaste månaden"
-        case .year: "det senaste året"
+        case .yearToDate: "hittills i år"
         }
     }
 
-    var label: String {
-        switch self {
-        case .week: "Senaste veckan"
-        case .month: "Senaste månaden"
-        case .year: "Senaste året"
-        }
-    }
-
-    /// The start of the period in a comparison: "fler steg än för ett år sedan".
+    /// The start of the period in a comparison: "fler steg än i början av året".
     var start: String {
         switch self {
         case .week: "i början av veckan"
         case .month: "i början av månaden"
-        case .year: "för ett år sedan"
+        case .yearToDate: "i början av året"
         }
     }
 
@@ -127,7 +122,7 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
         switch self {
         case .week: "under veckan"
         case .month: "under månaden"
-        case .year: "över året"
+        case .yearToDate: "hittills i år"
         }
     }
 
@@ -135,7 +130,7 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
         switch self {
         case .week: "7 dagar sedan"
         case .month: "30 dagar sedan"
-        case .year: "För ett år sedan"
+        case .yearToDate: "1 januari"
         }
     }
 
@@ -143,7 +138,7 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
         switch self {
         case .week: 7
         case .month: 30
-        case .year: 365
+        case .yearToDate: Self.daysThisYear()
         }
     }
 }
@@ -336,14 +331,21 @@ private struct HealthGradeReport {
             recovery = [55, 56, 54, 57, 58, 57, 59, 60, 59, 61]
             values = ("6,9", "60", "15,2", "9 000", "58")
             summary = "I exemplet har rörelsen och återhämtningen ökat under månaden. Sömnen har blivit något kortare."
-        case .year:
-            sleep = [7.3, 7.2, 7.1, 7.4, 7.0, 6.8, 6.9, 6.7, 7.0, 7.1, 6.8, 6.7]
-            pulse = [65, 64, 63, 63, 62, 61, 60, 58, 60, 59, 58, 59]
-            breathing = [15.3, 15.6, 15.4, 15.1, 15.2, 14.9, 15.1, 15.2, 15.2, 14.8, 15.0, 15.3]
-            activity = [6800, 7300, 7400, 7510, 8210, 8310, 8020, 8960, 8810, 9080, 9200, 9280]
-            recovery = [45, 46, 49, 46, 52, 53, 49, 54, 55, 56, 58, 61]
+        case .yearToDate:
+            // One point per month so far this year; in January and February, too few months for a trend, per few days.
+            let months = Calendar.current.component(.month, from: .now)
+            func soFar(_ byMonth: [Double], _ byDays: [Double]) -> [Double] {
+                months >= 3 ? Array(byMonth.prefix(months)) : byDays
+            }
+            sleep = soFar([7.3, 7.2, 7.1, 7.4, 7.0, 6.8, 6.9, 6.7, 7.0, 7.1, 6.8, 6.7], [7.2, 7.0, 7.1, 6.9, 6.8, 7.0, 6.9])
+            pulse = soFar([65, 64, 63, 63, 62, 61, 60, 58, 60, 59, 58, 59], [62, 61, 61, 60, 61, 60, 59])
+            breathing = soFar([15.3, 15.6, 15.4, 15.1, 15.2, 14.9, 15.1, 15.2, 15.2, 14.8, 15.0, 15.3],
+                              [15.1, 15.3, 15.0, 15.2, 15.1, 15.0, 15.2])
+            activity = soFar([6800, 7300, 7400, 7510, 8210, 8310, 8020, 8960, 8810, 9080, 9200, 9280],
+                             [8600, 8900, 8200, 9100, 8800, 9300, 9000])
+            recovery = soFar([45, 46, 49, 46, 52, 53, 49, 54, 55, 56, 58, 61], [55, 56, 54, 57, 58, 57, 59])
             values = ("7,0", "61", "15,2", "8 240", "52")
-            summary = "I exemplet har aktiviteten ökat över året. Sömnen varierar mer mellan månaderna."
+            summary = "I exemplet har aktiviteten ökat hittills i år. Sömnen varierar mer mellan månaderna."
         }
         return HealthGradeReport(
             period: period,
@@ -378,17 +380,26 @@ private func grouped(_ number: Int) -> String {
     number.formatted(.number.locale(Locale(identifier: "sv_SE")))
 }
 
+/// A steady pseudo-random number in 0..<1, the same for the same index and salt, for decorations that should not jump.
+private func noise(_ index: Int, _ salt: Double) -> Double {
+    let value = sin(Double(index) * 12.9898 + salt * 78.233) * 43758.5453
+    return value - floor(value)
+}
+
 // MARK: - The view
 
 /**
- Hälsobetyg: choose a period and start the scan; the tab bar steps aside and a scanner passes over the figure,
- marking each source on the body as it reads it. When the blood tests are read, A unlocks. The assistant then presents
- the grade full screen, and the results stay on the page afterwards.
+ Hälsobetyg: the start page shows the figure and one button. The scan reads everything; the tab bar steps aside and a
+ scanner passes over the figure, marking each source on the body as it reads it. When the blood tests are read, A
+ unlocks. The assistant then presents the grade full screen, and the results stay on the page afterwards, where the
+ patient picks the period to look at.
  */
 struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     var firstName: String? = nil
     /// True while the scan and the assistant fill the screen; the tab bar hides meanwhile.
     var immersive: Binding<Bool> = .constant(false)
+    /// A drawn figure, whose white background can drop out on the start page. A 3D avatar keeps its card.
+    var flatFigure = true
     @ViewBuilder var avatar: () -> Avatar
     @ViewBuilder var measurements: () -> Measurements
 
@@ -399,7 +410,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     @AccessibilityFocusState private var resultFocused: Bool
     @Namespace private var periodSelection
     @State private var phase = Phase.intro
-    @State private var period = HealthGradePeriod.year
+    @State private var period = HealthGradePeriod.standard()
     @State private var run = 0
     /// -1 while the scanner prepares, then the index of the source being read.
     @State private var stepIndex = -1
@@ -420,6 +431,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     private let softPink = GradePalette.softPink
     private let lavender = GradePalette.lavender
     private let gold = GradePalette.gold
+    private let violet = Color(red: 0.56, green: 0.34, blue: 0.82)
 
     var body: some View {
         ZStack {
@@ -440,7 +452,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden(phase == .reveal)
+        // Dark text would vanish in the dark lab, and the reveal fills the screen.
+        .statusBarHidden(phase == .reveal || phase == .intro)
         .sensoryFeedback(.selection, trigger: stepIndex) { previous, current in current > previous && current >= 0 }
         .sensoryFeedback(.success, trigger: topUnlocked) { _, unlocked in unlocked }
         .task(id: run) { await playScan() }
@@ -462,7 +475,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private var scanner: some View {
         let scanning = phase == .scanning
-        return VStack(spacing: 14) {
+        return VStack(spacing: scanning ? 14 : 10) {
             if scanning {
                 scanTopBar
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -490,135 +503,214 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         .background { scannerBackdrop }
     }
 
+    /// Light while scanning; on the start page the dark lab lies over it, and fades as the scan starts.
     private var scannerBackdrop: some View {
         ZStack {
             Color(red: 0.975, green: 0.963, blue: 0.977)
             RadialGradient(colors: [rose.opacity(0.10), .clear], center: .top, startRadius: 0, endRadius: 440)
-            RadialGradient(colors: [Color(red: 0.56, green: 0.34, blue: 0.82).opacity(0.08), .clear],
-                           center: .bottomTrailing, startRadius: 0, endRadius: 400)
+            RadialGradient(colors: [violet.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 400)
+            if phase == .intro {
+                labBackdrop
+                    .transition(.opacity)
+            }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 
+    // MARK: The start page
+
+    /*
+     The start page is a dark lab: the figure stands as a glowing hologram on a grid floor, scan lines running through
+     it and light rising from its platform. Only the title and one button; what the grade means comes after the scan.
+     When the scan starts the lights come on: the lab fades, the hologram becomes the figure on its white card and the
+     scan runs as before.
+     */
+
+    /// The title with the test badge beside it, or under it when large text leaves no room.
     private var introHeader: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Hälsobetyg")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text("Skanna din hälsa och få ett betyg från A till E.")
-                    .font(.subheadline)
-                    .foregroundStyle(plum.opacity(0.8))
-                    .fixedSize(horizontal: false, vertical: true)
+        let title = Text("Hälsobetyg")
+            .font(.largeTitle.bold())
+            .tracking(-0.6)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityAddTraits(.isHeader)
+        let badge = Text("Testdata")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.vertical, 4)
+            .padding(.horizontal, 9)
+            .overlay { Capsule().strokeBorder(.white.opacity(0.28)) }
+            .fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center) {
+                title.fixedSize()
+                Spacer(minLength: 8)
+                badge
             }
-            Spacer(minLength: 8)
-            testBadge
-                .padding(.top, 6)
+            VStack(alignment: .leading, spacing: 6) {
+                title
+                badge
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(ink)
+        .foregroundStyle(.white)
     }
 
     private var introControls: some View {
-        VStack(spacing: 12) {
-            periodPicker
-            gradeScaleCard
-            Button(action: startScan) {
-                HealthPrimaryButtonLabel(title: "Starta scanning", symbol: "viewfinder", onDark: false)
-            }
-            .buttonStyle(HealthPressStyle())
-            .accessibilityHint("Går igenom \(period.recent)")
+        Button(action: startScan) {
+            HealthPrimaryButtonLabel(title: "Starta scanning", symbol: "viewfinder", onDark: true)
         }
+        .buttonStyle(HealthPressStyle())
+        .accessibilityHint("Går igenom all din hälsodata och ger ett betyg från A till E.")
     }
 
-    private var periodPicker: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("Period att analysera")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(plum.opacity(0.7))
-            HStack(spacing: 4) {
-                ForEach(HealthGradePeriod.allCases) { option in
-                    periodButton(option)
+    /// Deep plum, a glow where the figure stands and a few faint stars.
+    private var labBackdrop: some View {
+        ZStack {
+            LinearGradient(stops: [
+                .init(color: Color(red: 0.07, green: 0.03, blue: 0.10), location: 0),
+                .init(color: Color(red: 0.18, green: 0.06, blue: 0.22), location: 0.55),
+                .init(color: Color(red: 0.10, green: 0.04, blue: 0.14), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [rose.opacity(0.32), .clear], center: UnitPoint(x: 0.5, y: 0.45),
+                           startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [violet.opacity(0.22), .clear], center: .bottomLeading, startRadius: 0, endRadius: 420)
+            Canvas { context, size in
+                for index in 0..<70 {
+                    let d = 0.8 + 1.6 * noise(index, 3)
+                    var star = context
+                    star.opacity = 0.15 + 0.45 * noise(index, 4)
+                    star.fill(Path(ellipseIn: CGRect(x: noise(index, 1) * size.width, y: noise(index, 2) * size.height * 0.8,
+                                                     width: d, height: d)), with: .color(.white))
                 }
             }
-            .padding(4)
-            .background(.white, in: Capsule())
-            .overlay { Capsule().strokeBorder(plum.opacity(0.08)) }
-            .shadow(color: plum.opacity(0.06), radius: 10, y: 4)
         }
     }
 
-    private func periodButton(_ option: HealthGradePeriod) -> some View {
-        let selected = option == period
-        return Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) { period = option }
-        } label: {
-            Text(option.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(selected ? Color.white : plum)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(LinearGradient(colors: [rose, plum], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .matchedGeometryEffect(id: "period", in: periodSelection)
-                            .shadow(color: rose.opacity(0.35), radius: 8, y: 3)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var gradeScaleCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(spacing: 6) {
-                ForEach(HealthGrade.allCases, id: \.self) { grade in
-                    scaleChip(grade)
-                }
-            }
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "crown.fill")
-                    .font(.caption)
-                    .foregroundStyle(GradePalette.goldDeep)
-                    .padding(.top, 1)
-                Text(verbatim: "A ges till topp 10 % och kräver blodprover med bra resultat.")
-                    .font(.footnote)
-                    .foregroundStyle(ink.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
+    /// The avatar as a mask: its white background drops out and the figure stays, darker parts more opaque.
+    /// One layer keeps the figure's own shading; more layers make the shape stronger.
+    private func figureMask(_ figure: CGSize, layers: Int = 1) -> some View {
+        ZStack {
+            ForEach(0..<layers, id: \.self) { _ in
+                // The faint tint around the figure is lifted out so no edge of its picture shows.
+                avatar()
+                    .colorInvert()
+                    .brightness(-0.07)
+                    .luminanceToAlpha()
             }
         }
-        .padding(14)
-        .background(.white, in: RoundedRectangle(cornerRadius: 22))
-        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(plum.opacity(0.08)) }
-        .shadow(color: plum.opacity(0.06), radius: 14, y: 6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Betygsskala från A till E. A ges till topp 10 procent och kräver blodprover med bra resultat.")
+        .frame(width: figure.width, height: figure.height)
     }
 
-    private func scaleChip(_ grade: HealthGrade) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 13)
-        return Text(grade.rawValue)
-            .font(.system(size: 20, weight: .bold, design: .rounded))
-            .foregroundStyle(grade.isTop ? ink : plum.opacity(0.4 + 0.6 * grade.position))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if grade.isTop {
-                    shape.fill(GradePalette.goldGradient)
+    /// The hologram: a glow, the figure in light, scan lines running through it, and the floor and platform around it.
+    private func hologram(size: CGSize) -> some View {
+        let figure = CGSize(width: size.width, height: size.height * 0.9)
+        return ZStack(alignment: .top) {
+            labLayer(size, figure: figure, front: false)
+            rose.frame(width: figure.width, height: figure.height)
+                .mask { figureMask(figure, layers: 2) }
+                .blur(radius: 18)
+                .opacity(0.9)
+            LinearGradient(colors: [.white, softPink, rose, violet], startPoint: .top, endPoint: .bottom)
+                .frame(width: figure.width, height: figure.height)
+                .mask { figureMask(figure, layers: 2) }
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                scanLines(time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate)
+            }
+            .frame(width: figure.width, height: figure.height)
+            .mask { figureMask(figure, layers: 2) }
+            .blendMode(.plusLighter)
+            labLayer(size, figure: figure, front: true)
+        }
+        .frame(width: size.width, height: size.height, alignment: .top)
+    }
+
+    private func scanLines(time t: Double) -> some View {
+        Canvas { context, size in
+            let spacing: CGFloat = 4
+            let offset = CGFloat((t * 10).truncatingRemainder(dividingBy: Double(spacing)))
+            var lines = Path()
+            for y in stride(from: offset - spacing, through: size.height, by: spacing) {
+                lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 1))
+            }
+            context.fill(lines, with: .color(.white.opacity(0.24)))
+        }
+    }
+
+    /// The moving parts around the hologram: the floor and platform behind it, rising light in front of it.
+    private func labLayer(_ size: CGSize, figure: CGSize, front: Bool) -> some View {
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            Canvas { gc, _ in
+                let feet = CGPoint(x: size.width / 2, y: figure.height * 0.965)
+                if front {
+                    drawParticles(&gc, from: feet, spread: figure.height * 0.34, rise: figure.height * 0.9, time: t,
+                                  color: softPink, count: 36)
                 } else {
-                    shape.fill(plum.opacity(0.05))
+                    drawFloor(&gc, size: size, horizon: feet.y - figure.height * 0.03)
+                    drawPlatform(&gc, at: feet, width: size.width, color: softPink, time: t)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if grade.isTop {
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(ink.opacity(0.6))
-                        .padding(5)
-                }
-            }
-            .shadow(color: grade.isTop ? gold.opacity(0.55) : .clear, radius: 8, y: 3)
+            .frame(width: size.width, height: size.height)
+        }
+    }
+
+    private func drawPlatform(_ gc: inout GraphicsContext, at feet: CGPoint, width: CGFloat, color: Color, time t: Double) {
+        func ring(_ rx: CGFloat) -> Path {
+            let ry = rx * 0.17
+            return Path(ellipseIn: CGRect(x: feet.x - rx, y: feet.y - ry, width: rx * 2, height: ry * 2))
+        }
+        let outer = width * 0.42
+        gc.fill(ring(outer), with: .radialGradient(Gradient(colors: [color.opacity(0.42), color.opacity(0)]),
+                                                   center: feet, startRadius: 0, endRadius: outer))
+        for (index, fraction) in [0.42, 0.68, 1.0].enumerated() {
+            gc.stroke(ring(outer * fraction), with: .color(color.opacity(0.77 - 0.21 * Double(index))),
+                      lineWidth: index == 0 ? 1.5 : 1)
+        }
+        guard !reduceMotion else { return }
+        let pulse = (t / 2.6).truncatingRemainder(dividingBy: 1)
+        var wave = gc
+        wave.opacity = (1 - pulse) * 0.7
+        wave.stroke(ring(outer * (0.3 + 0.8 * pulse)), with: .color(color), lineWidth: 1.2)
+    }
+
+    /// Light points rising from the platform.
+    private func drawParticles(_ gc: inout GraphicsContext, from feet: CGPoint, spread: CGFloat, rise: CGFloat,
+                               time t: Double, color: Color, count: Int) {
+        guard !reduceMotion else { return }
+        for index in 0..<count {
+            let progress = (t * (0.05 + 0.07 * noise(index, 2)) + noise(index, 3)).truncatingRemainder(dividingBy: 1)
+            let x = feet.x + (noise(index, 1) - 0.5) * spread * (1 - 0.35 * progress)
+            let y = feet.y - progress * rise
+            let d = 1.4 + 2.2 * noise(index, 4)
+            var point = gc
+            point.opacity = sin(.pi * progress) * (0.35 + 0.55 * noise(index, 5))
+            point.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)), with: .color(color))
+        }
+    }
+
+    /// A grid floor in perspective under the hologram, brightest at its feet.
+    private func drawFloor(_ gc: inout GraphicsContext, size: CGSize, horizon: CGFloat) {
+        let bottom = size.height, middle = size.width / 2
+        guard bottom > horizon + 4 else { return }
+        let vanish = horizon - 70
+        var lines = Path()
+        for index in -9...9 {
+            let end = CGPoint(x: middle + CGFloat(index) * size.width / 7, y: bottom)
+            let share = (horizon - vanish) / (bottom - vanish)
+            lines.move(to: CGPoint(x: middle + (end.x - middle) * share, y: horizon))
+            lines.addLine(to: end)
+        }
+        for index in 0..<6 {
+            let y = horizon + (bottom - horizon) * pow(CGFloat(index) / 5, 1.7)
+            lines.move(to: CGPoint(x: 0, y: y))
+            lines.addLine(to: CGPoint(x: size.width, y: y))
+        }
+        gc.stroke(lines, with: .radialGradient(Gradient(colors: [softPink.opacity(0.5), softPink.opacity(0)]),
+                                               center: CGPoint(x: middle, y: horizon + 10), startRadius: 0,
+                                               endRadius: size.width * 0.55),
+                  lineWidth: 0.8)
     }
 
     private var scanTopBar: some View {
@@ -641,7 +733,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(ink)
                     .contentTransition(.opacity)
-                Text("\(period.label) · Testdata")
+                Text("All hälsodata · Testdata")
                     .font(.caption)
                     .foregroundStyle(plum.opacity(0.7))
             }
@@ -658,39 +750,50 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private var stage: some View {
         let shape = RoundedRectangle(cornerRadius: 32)
+        // The scan reads the figure on a white card; the start page shows it free, unless it is a 3D avatar.
+        let card = phase != .intro || !flatFigure
         return GeometryReader { proxy in
             let size = proxy.size
-            avatar()
-                .frame(width: size.width, height: size.height)
-                .background(.white)
-                .overlay { scanGuides(currentTint) }
-                .overlay {
-                    if !reduceMotion && !scanComplete {
-                        TimelineView(.animation) { context in
-                            beam(size: size, now: context.date)
-                        }
-                        .transaction { $0.animation = nil }
-                    }
-                }
-                .overlay {
-                    if scanComplete {
-                        RadialGradient(colors: [rose.opacity(0.14), .clear],
-                                       center: .center, startRadius: 0, endRadius: size.height * 0.58)
-                            .transition(.opacity)
-                    }
-                }
-                .overlay {
-                    if phase == .scanning {
-                        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-                            hud(size: size, now: context.date)
-                        }
+            ZStack {
+                if card {
+                    avatar()
+                        .frame(width: size.width, height: size.height)
+                        .background(.white)
+                        .overlay { scanGuides(currentTint) }
                         .transition(.opacity)
-                    }
+                } else {
+                    hologram(size: size)
+                        .transition(.opacity)
                 }
+            }
+            .frame(width: size.width, height: size.height)
+            .overlay {
+                if !reduceMotion && !scanComplete {
+                    TimelineView(.animation) { context in
+                        beam(size: size, now: context.date)
+                    }
+                    .transaction { $0.animation = nil }
+                }
+            }
+            .overlay {
+                if scanComplete {
+                    RadialGradient(colors: [rose.opacity(0.14), .clear],
+                                   center: .center, startRadius: 0, endRadius: size.height * 0.58)
+                        .transition(.opacity)
+                }
+            }
+            .overlay {
+                if phase == .scanning {
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                        hud(size: size, now: context.date)
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(currentTint.opacity(0.22)) }
-        .shadow(color: plum.opacity(0.08), radius: 24, y: 10)
+        .overlay { shape.strokeBorder(currentTint.opacity(card ? 0.22 : 0)) }
+        .shadow(color: plum.opacity(card ? 0.08 : 0), radius: 24, y: 10)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -961,7 +1064,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         let title = scanComplete ? "Räknar fram ditt betyg" : source?.title ?? "Förbereder scanningen"
         let detail = scanComplete
             ? "Väger samman \(steps.count) källor till ett betyg från A till E."
-            : source?.measures ?? "Hämtar \(period.recent) från Apple Hälsa och din journal."
+            : source?.measures ?? "Hämtar din hälsodata från Apple Hälsa och din journal."
         let count: String
         if scanComplete {
             count = "\(grouped(pending?.dataPoints ?? 0)) datapunkter analyserade"
@@ -1042,7 +1145,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         HealthGradeReveal(firstName: firstName, grade: report.grade.rawValue, gradeTitle: report.title,
                           gradePosition: report.grade.position, positiveGrade: report.grade == .a || report.grade == .b,
                           findings: report.revealFindings, isExample: true,
-                          periodTitle: report.period.title, periodSpan: report.period.span,
+                          periodTitle: report.period.title, periodSpan: report.period.recent,
                           trendStart: report.period.trendStart,
                           sources: steps.map(\.symbol), dataPoints: report.dataPoints) {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.45)) { phase = .results }
@@ -1075,6 +1178,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 testBadge
             }
 
+            periodChoice(report)
             gradeCard(report)
             if !report.grade.isTop {
                 topTierCard(report)
@@ -1085,7 +1189,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 Text("Resultat")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("Exempeltrender från \(report.period.recent)")
+                Text("Exempeltrender \(report.period.recent)")
                     .font(.footnote)
                     .foregroundStyle(lavender)
             }
@@ -1139,6 +1243,46 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             revealCards = true
             resultFocused = true
         }
+    }
+
+    /// The scan read everything; here the patient picks what the results show.
+    private func periodChoice(_ report: HealthGradeReport) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
+            ForEach(HealthGradePeriod.allCases) { option in
+                let selected = option == report.period
+                Button {
+                    guard !selected else { return }
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
+                        period = option
+                        self.report = .example(option)
+                    }
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? ink : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(softPink)
+                                    .matchedGeometryEffect(id: "period", in: periodSelection)
+                                    .shadow(color: softPink.opacity(0.35), radius: 8, y: 3)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
+        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.15)) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Period")
     }
 
     private var resultsBackdrop: some View {
@@ -1446,6 +1590,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     private func newScan() {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
             report = nil
+            period = .standard()
             revealCards = false
             exploredGrade = nil
             stepIndex = -1

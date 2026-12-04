@@ -653,7 +653,7 @@ struct ContentView: View {
                     case .activity: activityPage
                     case .measurements: measurementsPage
                     case .recovery:
-                        HealthGradePreview(firstName: givenName, immersive: $gradeImmersive) {
+                        HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)
