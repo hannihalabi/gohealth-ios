@@ -155,7 +155,7 @@ final class HealthStore: ObservableObject {
         }
         readings.append(HealthReading(id: "sleep", section: "Sömn", title: "Registrerad sömn", icon: "moon.fill",
                                       value: histories["sleep"]?.first?.value ?? "—", unit: "timmar",
-                                      detail: "Testdata · Senaste natten · Visa historik"))
+                                      detail: "Testdata · Natten \(SleepNights.shortName(wakeDay: day(0), calendar: calendar)) · Visa historik"))
         readings.append(HealthReading(id: "fev1-fvc", section: "Lungfunktion", title: "FEV₁/FVC", icon: "lungs.fill",
                                       value: histories["fev1-fvc"]?.first?.value ?? "—", unit: "%",
                                       detail: "Testdata · Beräknad kvot · Visa historik"))
@@ -654,23 +654,18 @@ final class HealthStore: ObservableObject {
             let samples = try await allSamples(type: sleepType, end: end).compactMap { $0 as? HKCategorySample }
             let asleep: Set<Int> = [HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue, HKCategoryValueSleepAnalysis.asleepCore.rawValue, HKCategoryValueSleepAnalysis.asleepDeep.rawValue, HKCategoryValueSleepAnalysis.asleepREM.rawValue]
             let calendar = Calendar.current
-            var intervalsByDay: [Date: [DateInterval]] = [:]
-            var sourcesByDay: [Date: Set<String>] = [:]
+            // One entry per night, kept on the morning it ends, the same nights as the care team sees in the portal.
+            var intervals: [DateInterval] = []
+            var sourcesByNight: [Date: Set<String>] = [:]
             for sample in samples where asleep.contains(sample.value) {
-                var cursor = sample.startDate
                 let finish = min(sample.endDate, end)
-                while cursor < finish {
-                    let day = calendar.startOfDay(for: cursor)
-                    guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-                    let stop = min(next, finish)
-                    intervalsByDay[day, default: []].append(DateInterval(start: cursor, end: stop))
-                    sourcesByDay[day, default: []].insert(sample.sourceRevision.source.name)
-                    cursor = stop
-                }
+                guard finish > sample.startDate else { continue }
+                intervals.append(DateInterval(start: sample.startDate, end: finish))
+                sourcesByNight[SleepNights.wakeDay(forEnd: finish, calendar: calendar), default: []].insert(sample.sourceRevision.source.name)
             }
-            metricHistory["sleep"] = intervalsByDay.map { day, intervals in
-                let hours = Self.mergedSleepDuration(intervals) / 3600
-                return MetricHistoryEntry(id: String(day.timeIntervalSince1970), date: day, value: oneDecimal(hours), detail: sourcesByDay[day, default: []].sorted().joined(separator: ", "),
+            metricHistory["sleep"] = SleepNights.totals(intervals, now: end, calendar: calendar).map { night, seconds in
+                let hours = seconds / 3600
+                return MetricHistoryEntry(id: String(night.timeIntervalSince1970), date: night, value: oneDecimal(hours), detail: sourcesByNight[night, default: []].sorted().joined(separator: ", "),
                                           numericValue: hours)
             }.sorted { $0.date > $1.date }
         } catch {
@@ -679,27 +674,23 @@ final class HealthStore: ObservableObject {
         }
     }
 
-    // Count overlapping sleep stages and sources once, excluding awake and in-bed time.
-    nonisolated static func mergedSleepDuration(_ intervals: [DateInterval]) -> TimeInterval {
-        var merged: [DateInterval] = []
-        for interval in intervals.sorted(by: { $0.start < $1.start }) where interval.duration > 0 {
-            if let previous = merged.last, interval.start <= previous.end {
-                merged[merged.count - 1] = DateInterval(start: previous.start, end: max(previous.end, interval.end))
-            } else { merged.append(interval) }
-        }
-        return merged.reduce(0) { $0 + $1.duration }
-    }
-
+    /// The newest completed or ongoing night, not a sum of the last 36 hours, which could hold parts of two nights.
     private func sleep(end: Date) async -> HealthReading? {
         let start = end.addingTimeInterval(-36 * 60 * 60)
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
         let samples = await samples(type: sleepType, predicate: predicate).compactMap { $0 as? HKCategorySample }
         let asleep: Set<Int> = [HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue, HKCategoryValueSleepAnalysis.asleepCore.rawValue, HKCategoryValueSleepAnalysis.asleepDeep.rawValue, HKCategoryValueSleepAnalysis.asleepREM.rawValue]
-        let intervals = samples.filter { asleep.contains($0.value) }.map { DateInterval(start: max(start, $0.startDate), end: min(end, $0.endDate)) }.sorted { $0.start < $1.start }
-        guard !intervals.isEmpty else { return nil }
-        let hours = Self.mergedSleepDuration(intervals) / 3600
-        let sources = Array(Set(samples.filter { asleep.contains($0.value) }.map { $0.sourceRevision.source.name })).sorted().joined(separator: ", ")
-        return HealthReading(id: "sleep", section: "Sömn", title: "Registrerad sömn", icon: "moon.fill", value: oneDecimal(hours), unit: "timmar", detail: "\(sources) · senaste 36 timmarna")
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: end)
+        let periods = samples.filter { asleep.contains($0.value) && min($0.endDate, end) > $0.startDate }
+            .map { (interval: DateInterval(start: $0.startDate, end: min($0.endDate, end)), source: $0.sourceRevision.source.name) }
+        let nights = SleepNights.totals(periods.map(\.interval), now: end, calendar: calendar)
+        // An afternoon nap belongs to the coming night, which is not over yet.
+        guard let night = nights.keys.filter({ $0 <= today }).max(), let seconds = nights[night] else { return nil }
+        let sources = Set(periods.filter { SleepNights.wakeDay(forEnd: $0.interval.end, calendar: calendar) == night }.map(\.source))
+            .sorted().joined(separator: ", ")
+        return HealthReading(id: "sleep", section: "Sömn", title: "Registrerad sömn", icon: "moon.fill", value: oneDecimal(seconds / 3600), unit: "timmar",
+                             detail: "\(sources) · natten \(SleepNights.shortName(wakeDay: night, calendar: calendar))")
     }
 
     private func recentWorkouts(end: Date) async -> [WorkoutReading] {

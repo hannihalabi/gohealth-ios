@@ -34,6 +34,7 @@
 		EBAA0B000000000000000001 /* HealthGradePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA0B000000000000000002 /* HealthGradePreview.swift */; };
 		EBFF01000000000000000001 /* Spirometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF01000000000000000002 /* Spirometry.swift */; };
 		EBFF02000000000000000001 /* GarminSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF02000000000000000002 /* GarminSteps.swift */; };
+		EBFF03000000000000000001 /* SleepNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF03000000000000000002 /* SleepNights.swift */; };
 		AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
@@ -68,6 +69,7 @@
 		EBAA0B000000000000000002 /* HealthGradePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthGradePreview.swift; sourceTree = "<group>"; };
 		EBFF01000000000000000002 /* Spirometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spirometry.swift; sourceTree = "<group>"; };
 		EBFF02000000000000000002 /* GarminSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminSteps.swift; sourceTree = "<group>"; };
+		EBFF03000000000000000002 /* SleepNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNights.swift; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000107 /* GoHealth-Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "GoHealth-Release.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -128,6 +130,7 @@
 				EBAA0B000000000000000002 /* HealthGradePreview.swift */,
 				EBFF01000000000000000002 /* Spirometry.swift */,
 				EBFF02000000000000000002 /* GarminSteps.swift */,
+				EBFF03000000000000000002 /* SleepNights.swift */,
 				AABBCCDDEE00000000000002 /* RecoveryDemoView.swift */,
 				AABBCCDDEE00000000000004 /* RecoveryDemo */,
 				9AC3B5AD93CBC0305C62F78F /* Info.plist */,
@@ -264,6 +267,7 @@
 				EBAA0B000000000000000001 /* HealthGradePreview.swift in Sources */,
 				EBFF01000000000000000001 /* Spirometry.swift in Sources */,
 				EBFF02000000000000000001 /* GarminSteps.swift in Sources */,
+				EBFF03000000000000000001 /* SleepNights.swift in Sources */,
 				EBCC01000000000000000001 /* ClinicalRecords.swift in Sources */,
 				EBCC04000000000000000001 /* ClinicalSyncOutbox.swift in Sources */,
 				EBCC02000000000000000001 /* ClinicalImageArchive.swift in Sources */,

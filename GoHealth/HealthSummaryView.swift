@@ -67,11 +67,12 @@ struct HealthSummaryView: View {
     private let lavender = Color(red: 0.72, green: 0.65, blue: 0.99)
     private let ink = Color(red: 0.15, green: 0.12, blue: 0.21)
 
+    /// The seven newest nights, last night included: a night is over when you wake up, and it is kept on that morning.
     private var sleepDays: [Day] {
         let values = (health.metricHistory["sleep"] ?? []).compactMap { entry in
             entry.numericValue.map { (entry.date, $0) }
         }
-        return week(values)
+        return week(values, endingDaysAgo: -1)
     }
 
     private var stepDays: [Day] { steps() }
@@ -140,7 +141,7 @@ struct HealthSummaryView: View {
     private var aiContext: String {
         """
         Eligible keys: \(options.map(\.rawValue).joined(separator: ", ")).
-        Sleep: \(shortSleepDays) of \(sleepValues.count) recorded days below the display reference, repeated short sleep: \(highlightSleep).
+        Sleep: \(shortSleepDays) of \(sleepValues.count) recorded nights below the display reference, repeated short sleep: \(highlightSleep).
         Activity: \(stepDays.compactMap(\.value).count) recorded days, fewer daily steps than the previous week: \(highlightActivity).
         Vital metrics available: \(vitals.count).
         Imaging: \(imagingCount) available studies.
@@ -208,7 +209,7 @@ struct HealthSummaryView: View {
             if let focus {
                 switch focus {
                 case .sleep:
-                    heroValue(average(sleepValues, decimals: 1), unit: "timmar i snitt")
+                    heroValue(average(sleepValues, decimals: 1), unit: "timmar per natt i snitt")
                     chart(sleepDays, isSleep: true, color: lavender)
                 case .activity:
                     heroValue(average(stepDays.compactMap(\.value), decimals: 0), unit: "steg i snitt")
@@ -263,7 +264,7 @@ struct HealthSummaryView: View {
             Label("Ett steg för sömnen", systemImage: "moon.stars")
                 .font(.headline)
                 .foregroundStyle(plum)
-            Text("\(shortSleepDays) av \(sleepValues.count) dagar med mätningar visar under 7 timmars registrerad sömn.")
+            Text("\(shortSleepDays) av \(sleepValues.count) nätter med mätningar visar under 7 timmars registrerad sömn.")
                 .font(.subheadline)
             Text("7 timmar används här som referens för vuxna.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -293,11 +294,11 @@ struct HealthSummaryView: View {
 
     private var metrics: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Senaste 7 avslutade dagar").font(.headline)
+            Text("Senaste veckan").font(.headline)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
                                      count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 metricCard("Sömn", icon: "moon.stars.fill", value: average(sleepValues, decimals: 1),
-                           unit: "tim/dag i snitt", days: sleepDays, color: plum, isSleep: true)
+                           unit: "tim/natt i snitt", days: sleepDays, color: plum, isSleep: true)
                 metricCard("Aktivitet", icon: "figure.walk", value: average(stepDays.compactMap(\.value), decimals: 0),
                            unit: "steg/dag i snitt", days: stepDays, color: Color(red: 0.66, green: 0.16, blue: 0.42))
             }
@@ -360,29 +361,45 @@ struct HealthSummaryView: View {
         let height = 42.0
         let reference = isSleep && usesAdultSleepReference ? Self.sleepReference : nil
         let ceiling = max(days.compactMap(\.value).max() ?? 0, reference ?? 0, 1)
-        return HStack(spacing: 4) {
-            ForEach(days) { day in
-                let belowReference = day.value.map { value in reference.map { value < $0 } ?? false } ?? false
-                VStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(color.opacity(day.value == nil ? 0.13 : belowReference ? 0.52 : 1))
-                        .frame(height: visible ? max(3, height * (day.value ?? 0) / ceiling) : 3)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: height, alignment: .bottom)
-                    Text(day.id, format: .dateTime.weekday(.narrow))
-                        .font(.caption2)
-                        .lineLimit(1)
+        return VStack(spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach(days) { day in
+                    let belowReference = day.value.map { value in reference.map { value < $0 } ?? false } ?? false
+                    VStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(color.opacity(day.value == nil ? 0.13 : belowReference ? 0.52 : 1))
+                            .frame(height: visible ? max(3, height * (day.value ?? 0) / ceiling) : 3)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: height, alignment: .bottom)
+                        if !isSleep {
+                            Text(day.id, format: .dateTime.weekday(.narrow))
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(isSleep ? SleepNights.spokenName(wakeDay: day.id, calendar: .current)
+                                        : day.id.formatted(.dateTime.weekday(.wide).day().month()))
+                    .accessibilityValue(day.value.map {
+                        isSleep ? "\($0.formatted(.number.precision(.fractionLength(1)))) timmar"
+                            : "\($0.formatted(.number.precision(.fractionLength(0)))) steg"
+                    } ?? "Ingen mätning")
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(day.id.formatted(.dateTime.weekday(.wide).day().month()))
-                .accessibilityValue(day.value.map {
-                    isSleep ? "\($0.formatted(.number.precision(.fractionLength(1)))) timmar"
-                        : "\($0.formatted(.number.precision(.fractionLength(0)))) steg"
-                } ?? "Ingen mätning")
+            }
+            // A single weekday under a night can be read as the night after it, so the nights are named by both days.
+            if isSleep, let first = days.first, let last = days.last {
+                HStack {
+                    Text(SleepNights.shortName(wakeDay: first.id, calendar: .current))
+                    Spacer(minLength: 4)
+                    Text(SleepNights.shortName(wakeDay: last.id, calendar: .current))
+                }
+                .font(.caption2)
+                .lineLimit(1)
+                .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Dagliga värden, äldst först")
+        .accessibilityLabel(isSleep ? "Nätter, äldst först" : "Dagliga värden, äldst först")
     }
 
     private var sourceCards: some View {

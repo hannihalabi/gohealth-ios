@@ -2565,6 +2565,7 @@ struct MetricHistoryView: View {
 
     private var history: [MetricHistoryEntry] { health.metricHistory[reading.id] ?? [] }
     private var daily: Bool { ["distance", "active-energy", "flights", "sleep"].contains(reading.id) }
+    private var nights: Bool { reading.id == "sleep" }
 
     var body: some View {
         List {
@@ -2574,10 +2575,10 @@ struct MetricHistoryView: View {
                      : "Hela den tillgängliga historiken från Apple Hälsa, med senaste värdet först. Saknade mätningar visas inte som noll.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if reading.id == "sleep" {
-                    Text("Sovtid per kalenderdag. Sömn över midnatt delas mellan dagarna. Överlappande sömn räknas en gång; vaken tid och tid i sängen ingår inte.")
+                    Text("Sovtid per natt. En natt räknas till morgonen du vaknar, alltså sömn som slutar före kl. 12, och visas med båda dagarna: tors–fre är natten mellan torsdag och fredag. Överlappande sömn räknas en gång; vaken tid och tid i sängen ingår inte.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Text("\(history.count.formatted()) \(daily ? "dagar" : "mätningar")")
+                Text("\(history.count.formatted()) \(nights ? "nätter" : daily ? "dagar" : "mätningar")")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let error = health.metricHistoryErrors[reading.id] {
@@ -2585,11 +2586,12 @@ struct MetricHistoryView: View {
             } else if history.isEmpty && !health.isLoading {
                 ContentUnavailableView("Ingen läsbar historik", systemImage: reading.icon, description: Text("Kontrollera åtkomsten för \(reading.title.lowercased()) i Apple Hälsa och synkronisera dina enheter."))
             }
-            Section(daily ? "Per dag" : "Mätningar") {
+            Section(nights ? "Per natt" : daily ? "Per dag" : "Mätningar") {
                 ForEach(history) { entry in
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.date.formatted(date: .abbreviated, time: daily ? .omitted : .shortened))
+                            Text(nights ? SleepNights.name(wakeDay: entry.date, calendar: .current)
+                                 : entry.date.formatted(date: .abbreviated, time: daily ? .omitted : .shortened))
                             Text(entry.detail).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
