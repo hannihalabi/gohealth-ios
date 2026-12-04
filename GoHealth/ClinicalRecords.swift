@@ -122,7 +122,7 @@ final class ClinicalStore: ObservableObject {
     let healthDataChanged = PassthroughSubject<Void, Never>()
     private var outbox: ClinicalSyncOutbox?
     private var uploadedDailySteps: [Date: Double] = [:]
-    private var syncPending = false
+    private var pendingStepHistory: Bool?
     private var retry: Task<Void, Never>?
 
     init(accountID: UUID, isBeta: Bool, fetch: @escaping () async throws -> ClinicalEnvelope,
@@ -212,19 +212,24 @@ final class ClinicalStore: ObservableObject {
         return !hasPendingBackgroundSync
     }
 
-    func sync() async {
+    func sync(allStepHistory: Bool = true) async {
         guard !isBeta, let source, !source.isBeta, HKHealthStore.isHealthDataAvailable() else { return }
-        if isSyncing { syncPending = true; return }
+        if isSyncing {
+            pendingStepHistory = allStepHistory || pendingStepHistory == true
+            return
+        }
         retry?.cancel(); retry = nil
         isSyncing = true
         defer { finishSync() }
         var failures: [String] = []
+        var includeAllSteps = allStepHistory
         do {
             if outbox == nil { outbox = try ClinicalSyncOutbox(accountID: accountID) }
             repeat {
-                syncPending = false
+                includeAllSteps = includeAllSteps || pendingStepHistory == true
+                pendingStepHistory = nil
                 do {
-                    try await syncDailySteps(from: source)
+                    try await syncDailySteps(from: source, start: includeAllSteps ? nil : Self.recentStepsStart())
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -232,7 +237,8 @@ final class ClinicalStore: ObservableObject {
                 }
                 try enqueueDisplayValues(source)
                 try await flushDisplayValues()
-                var pending = source.portalSampleTypes
+                let sleep = HKCategoryType(.sleepAnalysis)
+                var pending = source.portalSampleTypes.sorted { ($0 == sleep ? 0 : 1, $0.identifier) < ($1 == sleep ? 0 : 1, $1.identifier) }
                 let descriptors = Self.descriptors(from: source)
                 while !pending.isEmpty {
                     var remaining: [HKSampleType] = []
@@ -250,7 +256,8 @@ final class ClinicalStore: ObservableObject {
                     try enqueueDisplayValues(source)
                     try await flushDisplayValues()
                 }
-            } while syncPending && failures.isEmpty
+                if failures.isEmpty { includeAllSteps = false }
+            } while pendingStepHistory != nil && failures.isEmpty
             if failures.isEmpty {
                 try await upload(ClinicalVitalsBatch(p_state: "complete"))
                 syncMessage = "Appens läsbara mätvärden och historik är synkroniserade till vårdteamet."
@@ -259,8 +266,9 @@ final class ClinicalStore: ObservableObject {
             try? await upload(ClinicalVitalsBatch(p_state: "retrying"))
             syncMessage = "Synkningen är inte klar. Väntande värden sparas och försöks igen automatiskt. " + (failures.isEmpty ? error.localizedDescription : "Kunde inte slutföra \(Set(failures).count) datatyper.")
             if !Task.isCancelled {
+                let retryAllSteps = includeAllSteps
                 retry = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(60)); guard let self else { return }; self.retry = nil; await self.sync() } catch {}
+                    do { try await Task.sleep(for: .seconds(60)); guard let self else { return }; self.retry = nil; await self.sync(allStepHistory: retryAllSteps) } catch {}
                 }
             }
         }
@@ -268,7 +276,12 @@ final class ClinicalStore: ObservableObject {
 
     private func finishSync() {
         isSyncing = false
-        if syncPending && !Task.isCancelled { Task { [weak self] in await self?.sync() } }
+        if pendingStepHistory != nil && !Task.isCancelled {
+            Task { [weak self] in
+                guard let self, let includeAllSteps = self.pendingStepHistory else { return }
+                await self.sync(allStepHistory: includeAllSteps)
+            }
+        }
     }
 
     private static func descriptors(from source: HealthStore) -> [String: PortalQuantityDefinition] {

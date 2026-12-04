@@ -702,7 +702,7 @@ struct ContentView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active, !isBeta else { return }
             await clinical.refresh()
-            if healthLinked { clinical.attach(to: health); await clinical.sync() }
+            if healthLinked { clinical.attach(to: health); await clinical.sync(allStepHistory: false) }
         }
         .onReceive(clinical.healthDataChanged.debounce(for: .seconds(2), scheduler: RunLoop.main)) { _ in
             guard scenePhase == .active, healthLinked, !health.isLoading else { return }
@@ -741,16 +741,20 @@ struct ContentView: View {
 
     private func syncAtLaunch() async {
         guard healthLinked else { return }
-        await syncHealth()
+        await syncHealth(allStepHistory: !hasCompletedHealthSetup)
         if !isBeta && !Task.isCancelled { hasCompletedHealthSetup = true }
     }
 
     private func syncHealth() async {
+        await syncHealth(allStepHistory: true)
+    }
+
+    private func syncHealth(allStepHistory: Bool) async {
         guard healthLinked, !health.isLoading else { return }
         clinical.attach(to: health)
         await health.connect()
         if !isBeta { didConnectHealth() }
-        await clinical.sync()
+        await clinical.sync(allStepHistory: allStepHistory)
         refreshBodyAppearance()
     }
 
