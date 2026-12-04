@@ -4,6 +4,7 @@ import CryptoKit
 /// Only type identifiers and work generations are persisted here. Measurements stay in HealthKit or the protected outbox.
 struct ClinicalSyncQueue {
     static let completion = "status.complete"
+    static let stepHistory = "steps.reconcile-history"
     private let preferences: UserDefaults
     private let key: String
 
@@ -28,6 +29,32 @@ struct ClinicalSyncQueue {
         guard changes[identifier] == generation else { return }
         changes.removeValue(forKey: identifier)
         preferences.set(changes, forKey: key)
+    }
+}
+
+final class ClinicalStepCheckpoint {
+    private let file: URL
+    private var totals: [String: Double]
+
+    init(accountID: UUID, directory: URL? = nil) throws {
+        let root = try ClinicalSyncOutbox.protectedDirectory(directory)
+        file = root.appendingPathComponent(accountID.uuidString + ".step-days.json")
+        if FileManager.default.fileExists(atPath: file.path) {
+            let data = try Data(contentsOf: file)
+            // HealthKit is the source of truth. A damaged checkpoint can be rebuilt safely.
+            totals = (try? JSONDecoder().decode([String: Double].self, from: data)) ?? [:]
+        } else {
+            totals = [:]
+        }
+    }
+
+    func contains(day: String, total: Double) -> Bool { totals[day] == total }
+
+    func acknowledge(_ days: [(String, Double)]) throws {
+        var next = totals
+        for (day, total) in days { next[day] = total }
+        try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        totals = next
     }
 }
 
@@ -61,15 +88,19 @@ final class ClinicalSyncOutbox {
     private let file: URL
     private var state: State
     init(accountID: UUID, directory: URL? = nil) throws {
+        let root = try Self.protectedDirectory(directory)
+        file = root.appendingPathComponent(accountID.uuidString + ".json")
+        if FileManager.default.fileExists(atPath: file.path) {
+            state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file))
+        } else { state = State() }
+    }
+    fileprivate static func protectedDirectory(_ directory: URL?) throws -> URL {
         let root = try directory ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("ClinicalSync", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var protectedRoot = root
         var rootAttributes = URLResourceValues(); rootAttributes.isExcludedFromBackup = true
         try protectedRoot.setResourceValues(rootAttributes)
-        file = root.appendingPathComponent(accountID.uuidString + ".json")
-        if FileManager.default.fileExists(atPath: file.path) {
-            state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file))
-        } else { state = State() }
+        return root
     }
     var pendingCount: Int { state.pending.count }
     func enqueue(_ values: [ClinicalDisplayValue]) throws {

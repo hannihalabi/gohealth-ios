@@ -121,7 +121,7 @@ final class ClinicalStore: ObservableObject {
     private weak var source: HealthStore?
     let healthDataChanged = PassthroughSubject<Void, Never>()
     private var outbox: ClinicalSyncOutbox?
-    private var uploadedDailySteps: [Date: Double] = [:]
+    private var stepCheckpoint: ClinicalStepCheckpoint?
     private var pendingStepHistory: Bool?
     private var retry: Task<Void, Never>?
 
@@ -171,27 +171,36 @@ final class ClinicalStore: ObservableObject {
         let sleep = HKCategoryType(.sleepAnalysis).identifier
         let heart = HKQuantityType(.heartRate).identifier
         let spirometry = [HKQuantityType(.forcedExpiratoryVolume1).identifier, HKQuantityType(.forcedVitalCapacity).identifier]
-        let priorities = [steps, sleep, heart]
+        let priorities = [sleep, steps, heart]
         let types = Dictionary(source.portalSampleTypes.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         let descriptors = Self.descriptors(from: source)
         let recent = Self.recentStepsStart()
+        var recentStepsUploaded = false
+        if queued[steps] != nil || queued[heart] != nil {
+            do {
+                try await syncDailySteps(from: source, start: recent, deadline: deadline)
+                recentStepsUploaded = true
+            } catch is CancellationError {
+                return false
+            } catch {
+                if (error as? HKError)?.code == .errorDatabaseInaccessible { return false }
+            }
+        }
 
-        let remainingTypes = queued.keys.filter { !priorities.contains($0) && $0 != ClinicalSyncQueue.completion }.sorted()
+        let bookkeeping = [ClinicalSyncQueue.completion, ClinicalSyncQueue.stepHistory]
+        let remainingTypes = queued.keys.filter { !priorities.contains($0) && !bookkeeping.contains($0) }.sorted()
         for identifier in priorities + remainingTypes {
             guard let generation = queued[identifier] else { continue }
             guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
             do {
                 if let type = types[identifier] {
-                    if identifier == steps || (identifier == heart && queued[steps] == nil) {
-                        try await syncDailySteps(from: source, start: recent)
-                    }
                     let hasMore = try await syncPage(type: type, descriptors: descriptors) { samples, deleted in
                         if spirometry.contains(identifier) {
                             try await self.syncSpirometry(from: source, deadline: deadline)
                         }
-                        try await self.reconcileHistoricalSteps(from: source, type: type, samples: samples, deleted: deleted, before: recent)
+                        try await self.reconcileHistoricalSteps(from: source, type: type, samples: samples, deleted: deleted, before: recent, deadline: deadline)
                     }
-                    if hasMore { continue }
+                    if hasMore || (!recentStepsUploaded && (identifier == steps || identifier == heart)) { continue }
                 }
                 try Task.checkCancellation()
                 backgroundQueue.acknowledge(identifier, generation: generation)
@@ -202,6 +211,12 @@ final class ClinicalStore: ObservableObject {
             }
         }
         guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }
+        if let generation = backgroundQueue.pending[ClinicalSyncQueue.stepHistory] {
+            do {
+                try await syncDailySteps(from: source, deadline: deadline)
+                backgroundQueue.acknowledge(ClinicalSyncQueue.stepHistory, generation: generation)
+            } catch { return false }
+        }
         let pending = backgroundQueue.pending
         if pending.count == 1, let generation = pending[ClinicalSyncQueue.completion] {
             do {
@@ -327,13 +342,12 @@ final class ClinicalStore: ObservableObject {
     }
 
     private func reconcileHistoricalSteps(from source: HealthStore, type: HKSampleType, samples: [HKSample],
-                                          deleted: [HKDeletedObject], before recent: Date) async throws {
+                                          deleted: [HKDeletedObject], before recent: Date, deadline: ContinuousClock.Instant? = nil) async throws {
         let isSteps = type == HKQuantityType(.stepCount)
         guard isSteps || type == HKQuantityType(.heartRate) else { return }
-        // A deletion carries its ID without a date. Re-read totals to catch any affected day.
+        // A deletion carries its ID without a date. Reconcile history after uploading the new measurements.
         if isSteps && !deleted.isEmpty {
-            try await syncDailySteps(from: source)
-            return
+            backgroundQueue.enqueue([ClinicalSyncQueue.stepHistory])
         }
         let oldSteps = samples.filter {
             $0.startDate < recent && (isSteps || $0.sourceRevision.source.bundleIdentifier.hasPrefix("com.garmin.connect"))
@@ -341,10 +355,13 @@ final class ClinicalStore: ObservableObject {
         let calendar = Self.portalCalendar
         guard let first = oldSteps.map(\.startDate).min(), let last = oldSteps.map(\.endDate).max(),
               let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) else { return }
-        try await syncDailySteps(from: source, start: calendar.startOfDay(for: first), through: min(end, recent))
+        try await syncDailySteps(from: source, start: calendar.startOfDay(for: first), through: min(end, recent), deadline: deadline)
     }
 
-    private func syncDailySteps(from source: HealthStore, start: Date? = nil, through end: Date? = nil) async throws {
+    private func syncDailySteps(from source: HealthStore, start: Date? = nil, through end: Date? = nil,
+                               deadline: ContinuousClock.Instant? = nil) async throws {
+        let checkpoint = try stepCheckpoint ?? ClinicalStepCheckpoint(accountID: accountID)
+        stepCheckpoint = checkpoint
         let calendar = Self.portalCalendar
         let observedAt = Date()
         let days = try await source.portalStepHistory(start: start, end: end ?? observedAt, calendar: calendar)
@@ -360,16 +377,17 @@ final class ClinicalStore: ObservableObject {
             source_bundle: "com.apple.HealthKit", source_version: nil, device_id: nil, user_entered: false,
             sample_class: "HKStatisticsCollection", observed_at: timestamp.string(from: observedAt)
         )
-        let changes = days.compactMap { day -> (Date, Double, ClinicalVitalSample)? in
+        let changes = days.compactMap { day -> (String, Double, ClinicalVitalSample)? in
             let total = day.count.rounded()
+            let date = dayFormatter.string(from: day.date)
             guard end.map({ day.date < $0 }) ?? true,
-                  (0..<1_000_000).contains(total), uploadedDailySteps[day.date] != total,
+                  (0..<1_000_000).contains(total), !checkpoint.contains(day: date, total: total),
                   let nextDay = calendar.date(byAdding: .day, value: 1, to: day.date) else { return nil }
             // Keep the endpoint inside the Swedish date used by the portal's daily rollup.
             let end = min(observedAt, nextDay.addingTimeInterval(-1))
             guard end > day.date else { return nil }
-            return (day.date, total, ClinicalVitalSample(
-                source_id: Self.stepDayID(dayFormatter.string(from: day.date)), kind: "steps", value: total, unit: "count",
+            return (date, total, ClinicalVitalSample(
+                source_id: Self.stepDayID(date), kind: "steps", value: total, unit: "count",
                 start_at: timestamp.string(from: day.date), end_at: timestamp.string(from: end),
                 source: "Apple Hälsa", definition: "steps-daily", metadata: metadata
             ))
@@ -378,8 +396,9 @@ final class ClinicalStore: ObservableObject {
         for start in stride(from: 0, to: changes.count, by: 100) {
             let page = changes[start..<min(start + 100, changes.count)]
             try Task.checkCancellation()
+            if let deadline, ContinuousClock.now >= deadline { throw CancellationError() }
             try await upload(ClinicalVitalsBatch(p_samples: page.map { $0.2 }))
-            for (date, total, _) in page { uploadedDailySteps[date] = total }
+            try checkpoint.acknowledge(page.map { ($0.0, $0.1) })
             try await Task.sleep(for: .milliseconds(800))
         }
     }

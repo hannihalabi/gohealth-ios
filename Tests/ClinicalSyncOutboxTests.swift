@@ -21,6 +21,7 @@ import Foundation
   try Data("corrupt".utf8).write(to:directory.appendingPathComponent(other.uuidString+".json"))
   do { _=try ClinicalSyncOutbox(accountID:other,directory:directory);fatalError("corruption silently discarded") } catch {}
   testBackgroundQueue(account: account, other: other)
+  try testStepCheckpoint(account: account, other: other, directory: directory)
   print("Outbox tests passed: exact retries, restarts, acknowledgements, deduplication, recurrent values, source histories and account isolation.")
  }
 
@@ -47,5 +48,19 @@ import Foundation
      for (identifier, generation) in reloaded.pending { reloaded.acknowledge(identifier, generation: generation) }
      precondition(reloaded.pending.isEmpty)
      print("Background queue tests passed: account isolation, relaunch, and notifications during upload.")
+ }
+
+ static func testStepCheckpoint(account: UUID, other: UUID, directory: URL) throws {
+     let checkpoint = try ClinicalStepCheckpoint(accountID: account, directory: directory)
+     try checkpoint.acknowledge([("2026-01-02", 1_200)])
+
+     let reloaded = try ClinicalStepCheckpoint(accountID: account, directory: directory)
+     precondition(reloaded.contains(day: "2026-01-02", total: 1_200), "Remember acknowledged historical days after the app is restarted")
+     precondition(!reloaded.contains(day: "2026-01-02", total: 1_750), "A corrected daily total must still upload")
+     try reloaded.acknowledge([("2026-01-02", 1_750)])
+     precondition(!reloaded.contains(day: "2026-01-02", total: 1_200), "Replace the old total only after acknowledgement")
+     let isolated = try ClinicalStepCheckpoint(accountID: other, directory: directory)
+     precondition(!isolated.contains(day: "2026-01-02", total: 1_750), "Do not share checkpoints between accounts")
+     print("Step checkpoint tests passed: recall after restart, corrected days, and account isolation.")
  }
 }
