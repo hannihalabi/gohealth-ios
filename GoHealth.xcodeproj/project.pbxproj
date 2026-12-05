@@ -36,6 +36,8 @@
 		EBFF02000000000000000001 /* GarminSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF02000000000000000002 /* GarminSteps.swift */; };
 		EBFF03000000000000000001 /* SleepNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF03000000000000000002 /* SleepNights.swift */; };
 		EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA1000000000000000002 /* ActivityDashboard.swift */; };
+		EBFFA2000000000000000001 /* SleepStages.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA2000000000000000002 /* SleepStages.swift */; };
+		EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA3000000000000000002 /* SleepDetailView.swift */; };
 		EBFF04000000000000000001 /* AppVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF04000000000000000002 /* AppVersions.swift */; };
 		EBFF05000000000000000001 /* AppVersionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF05000000000000000002 /* AppVersionViews.swift */; };
 		AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */; };
@@ -74,6 +76,8 @@
 		EBFF02000000000000000002 /* GarminSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminSteps.swift; sourceTree = "<group>"; };
 		EBFF03000000000000000002 /* SleepNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNights.swift; sourceTree = "<group>"; };
 		EBFFA1000000000000000002 /* ActivityDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityDashboard.swift; sourceTree = "<group>"; };
+		EBFFA2000000000000000002 /* SleepStages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepStages.swift; sourceTree = "<group>"; };
+		EBFFA3000000000000000002 /* SleepDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepDetailView.swift; sourceTree = "<group>"; };
 		EBFF04000000000000000002 /* AppVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersions.swift; sourceTree = "<group>"; };
 		EBFF05000000000000000002 /* AppVersionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionViews.swift; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -138,6 +142,8 @@
 				EBFF02000000000000000002 /* GarminSteps.swift */,
 				EBFF03000000000000000002 /* SleepNights.swift */,
 				EBFFA1000000000000000002 /* ActivityDashboard.swift */,
+				EBFFA2000000000000000002 /* SleepStages.swift */,
+				EBFFA3000000000000000002 /* SleepDetailView.swift */,
 				EBFF04000000000000000002 /* AppVersions.swift */,
 				EBFF05000000000000000002 /* AppVersionViews.swift */,
 				AABBCCDDEE00000000000002 /* RecoveryDemoView.swift */,
@@ -278,6 +284,8 @@
 				EBFF02000000000000000001 /* GarminSteps.swift in Sources */,
 				EBFF03000000000000000001 /* SleepNights.swift in Sources */,
 				EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */,
+				EBFFA2000000000000000001 /* SleepStages.swift in Sources */,
+				EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */,
 				EBFF04000000000000000001 /* AppVersions.swift in Sources */,
 				EBFF05000000000000000001 /* AppVersionViews.swift in Sources */,
 				EBCC01000000000000000001 /* ClinicalRecords.swift in Sources */,

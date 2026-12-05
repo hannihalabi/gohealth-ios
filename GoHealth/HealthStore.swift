@@ -64,6 +64,8 @@ final class HealthStore: ObservableObject {
     @Published var stepHistory: [StepDay] = []
     @Published var stepHistoryError: String?
     @Published var workouts: [WorkoutReading] = []
+    /// The nights with their sleep stages, newest first, read on this iPhone only.
+    @Published var sleepNights: [SleepNight] = []
     @Published var isLoading = false
     @Published var message = "Hämtar mätningar från Apple Hälsa…"
 
@@ -129,10 +131,33 @@ final class HealthStore: ObservableObject {
                                           numericValue: number)
             }
         }
-        histories["sleep"] = (0..<30).map { offset in
-            let hours = (offset < 8 ? 6.5 : 7.7) + variation(offset) * 0.8
-            return MetricHistoryEntry(id: "beta-sleep-\(offset)", date: day(offset), value: oneDecimal(hours),
-                                      detail: "Testdata · Sovtid", numericValue: hours)
+        // Thirty test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups.
+        sleepNights = (0..<30).map { offset -> SleepNight in
+            let wake = day(offset)
+            let evening = calendar.date(byAdding: .day, value: -1, to: wake) ?? wake
+            var time = calendar.date(bySettingHour: 23, minute: 20, second: 0, of: evening)?
+                .addingTimeInterval(variation(offset) * 25 * 60) ?? evening
+            let scale = (offset < 8 ? 0.9 : 1.04) + variation(offset) * 0.05
+            var segments: [SleepSegment] = []
+            func add(_ minutes: Double, _ stage: SleepStage) {
+                guard minutes > 0 else { return }
+                let end = time.addingTimeInterval(minutes * 60 * (stage == .awake ? 1 : scale))
+                segments.append(SleepSegment(start: time, end: end, stage: stage))
+                time = end
+            }
+            add(16, .light)
+            for (cycle, parts) in [(52.0, 10.0), (38, 18), (20, 24), (8, 30), (0, 34)].enumerated() {
+                add(parts.0, .deep)
+                add(34, .light)
+                add(parts.1, .rem)
+                if cycle == 1 || (cycle == 3 && offset % 3 == 0) { add(offset % 4 == 0 ? 9 : 4, .awake) }
+            }
+            return SleepNight(wakeDay: wake, segments: segments, source: "Testdata")
+        }
+        histories["sleep"] = sleepNights.map { night in
+            let hours = night.asleep / 3600
+            return MetricHistoryEntry(id: "beta-sleep-\(night.wakeDay.timeIntervalSince1970)", date: night.wakeDay,
+                                      value: oneDecimal(hours), detail: "Testdata · Sovtid", numericValue: hours)
         }
         histories["fev1-fvc"] = (0..<30).map { offset in
             let percent = value("fev1", offset) / value("fvc", offset) * 100
@@ -679,8 +704,13 @@ final class HealthStore: ObservableObject {
                 return MetricHistoryEntry(id: String(night.timeIntervalSince1970), date: night, value: oneDecimal(hours), detail: sourcesByNight[night, default: []].sorted().joined(separator: ", "),
                                           numericValue: hours)
             }.sorted { $0.date > $1.date }
+            // The stages behind them, for the sleep view: one source per night, kept on this iPhone.
+            sleepNights = SleepNights.nights(samples.map {
+                SleepSample(start: $0.startDate, end: $0.endDate, value: $0.value, source: $0.sourceRevision.source.name)
+            }, now: end, calendar: calendar)
         } catch {
             metricHistory["sleep"] = []
+            sleepNights = []
             metricHistoryErrors["sleep"] = "Historiken kunde inte läsas: \(error.localizedDescription)"
         }
     }

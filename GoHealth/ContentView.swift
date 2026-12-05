@@ -1936,6 +1936,8 @@ struct ContentView: View {
     private func historyView(for reading: HealthReading) -> some View {
         if reading.id == "steps" {
             StepHistoryView(health: health)
+        } else if reading.id == "sleep" {
+            SleepDetailView(health: health, isBeta: isBeta)
         } else if reading.id == "heart-rate" || reading.id == "resting-heart-rate" {
             HeartRateHistoryView(health: health, isResting: reading.id == "resting-heart-rate")
         } else {
