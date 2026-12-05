@@ -343,6 +343,12 @@ struct ContentView: View {
     @State private var glassBarHeight: CGFloat = 0
     /// Where the health grade keeps its scans: the test profile's own store, which is wiped with it, or the iPhone's.
     private let gradeStore: UserDefaults
+
+    /// The signed-in test account "Alex Testsson". Matched by account, not by name, since anyone can change a name.
+    private static let gradeDemoAccount = UUID(uuidString: "a3b7bf03-0061-491e-a731-5fd5cd2b91ea")
+
+    /// Temporary: the Demo button on Hälsobetyg, for the local test profile and the Alex Testsson test account only.
+    private var showsGradeDemo: Bool { isBeta || accountID == Self.gradeDemoAccount }
     @State private var selectedOrgan: BodyOrgan?
     @State private var homePanel: HomePanel?
     @State private var homePanelProgress: CGFloat = 0
@@ -675,7 +681,7 @@ struct ContentView: View {
                     case .recovery:
                         HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
                                            scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
-                                           allowsDemoScan: isBeta) {
+                                           allowsDemoScan: showsGradeDemo) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)
