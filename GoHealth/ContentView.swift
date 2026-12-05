@@ -341,6 +341,8 @@ struct ContentView: View {
     /// The health grade's scan and assistant fill the screen; the tab bar steps aside meanwhile.
     @State private var gradeImmersive = false
     @State private var glassBarHeight: CGFloat = 0
+    /// Where the health grade keeps its scans: the test profile's own store, which is wiped with it, or the iPhone's.
+    private let gradeStore: UserDefaults
     @State private var selectedOrgan: BodyOrgan?
     @State private var homePanel: HomePanel?
     @State private var homePanelProgress: CGFloat = 0
@@ -414,6 +416,7 @@ struct ContentView: View {
         self.imagingAccessToken = imagingAccessToken
         let isBeta = betaPreferences != nil
         self.isBeta = isBeta
+        self.gradeStore = betaPreferences ?? .standard
         self.didConnectHealth = didConnectHealth
         _health = StateObject(wrappedValue: HealthStore(isBeta: isBeta))
         _clinical = StateObject(wrappedValue: clinicalStore ?? ClinicalStore(
@@ -670,7 +673,9 @@ struct ContentView: View {
                     case .activity: activityPage
                     case .measurements: measurementsPage
                     case .recovery:
-                        HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil) {
+                        HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
+                                           scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
+                                           allowsDemoScan: isBeta) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)

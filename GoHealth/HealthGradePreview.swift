@@ -76,8 +76,8 @@ private enum HealthGrade: String, CaseIterable {
     var isTop: Bool { self == .a }
 }
 
-/// What the results show. The scan always reads everything; afterwards the patient picks the period to look at.
-private enum HealthGradePeriod: String, CaseIterable, Identifiable {
+/// What a scan covers: the week on an ordinary Sunday, the whole month on the last Sunday of the month.
+private enum HealthGradePeriod: String, CaseIterable, Identifiable, Codable {
     case week, month, yearToDate
 
     var id: Self { self }
@@ -94,17 +94,17 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .week: "1 vecka"
-        case .month: "1 månad"
+        case .week: "Veckan"
+        case .month: "Hela månaden"
         case .yearToDate: "Hittills i år"
         }
     }
 
-    /// "Jag har gått igenom din hälsa hittills i år."
+    /// "Jag har gått igenom din hälsa den här månaden."
     var recent: String {
         switch self {
         case .week: "den senaste veckan"
-        case .month: "den senaste månaden"
+        case .month: "den här månaden"
         case .yearToDate: "hittills i år"
         }
     }
@@ -129,7 +129,7 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
     var trendStart: String {
         switch self {
         case .week: "7 dagar sedan"
-        case .month: "30 dagar sedan"
+        case .month: "Månadens början"
         case .yearToDate: "1 januari"
         }
     }
@@ -140,6 +140,86 @@ private enum HealthGradePeriod: String, CaseIterable, Identifiable {
         case .month: 30
         case .yearToDate: Self.daysThisYear()
         }
+    }
+}
+
+// MARK: - When a scan unlocks, and the scans kept
+
+/**
+ The scan unlocks once a week, on Sunday, and covers that week. On the last Sunday of the month it covers the whole
+ month instead, for an overall assessment. The patient only presses the button; the period follows from the day.
+ Any other day, and once Sunday's scan is done, the page offers the saved results instead.
+ */
+private struct HealthGradeSchedule {
+    var calendar = Calendar.current
+
+    func isSunday(_ date: Date) -> Bool {
+        calendar.component(.weekday, from: date) == 1
+    }
+
+    /// A Sunday a week later falls in the next month.
+    func isLastSundayOfMonth(_ date: Date) -> Bool {
+        guard isSunday(date), let nextWeek = calendar.date(byAdding: .day, value: 7, to: date) else { return false }
+        return !calendar.isDate(nextWeek, equalTo: date, toGranularity: .month)
+    }
+
+    func period(on date: Date) -> HealthGradePeriod {
+        isLastSundayOfMonth(date) ? .month : .week
+    }
+
+    /// Today's scan is open if it is Sunday and no real scan was made today. Demo scans never use it up.
+    func isUnlocked(on date: Date, scans: [HealthGradeScan]) -> Bool {
+        isSunday(date) && !scans.contains { !$0.isDemo && calendar.isDate($0.date, inSameDayAs: date) }
+    }
+
+    /// The next Sunday after today.
+    func nextUnlock(after date: Date) -> Date {
+        calendar.nextDate(after: calendar.startOfDay(for: date).addingTimeInterval(1),
+                          matching: DateComponents(weekday: 1), matchingPolicy: .nextTime) ?? date
+    }
+}
+
+/// A finished scan, kept on this iPhone per account so the results stay until the next Sunday.
+/// The values are still the example report for the period; the scan stores what it covered and when.
+private struct HealthGradeScan: Codable, Identifiable, Equatable {
+    var id = UUID()
+    let date: Date
+    let period: HealthGradePeriod
+    let grade: String
+    /// Started with the demo button, outside the Sunday schedule.
+    var isDemo = false
+
+    private static let locale = Locale(identifier: "sv_SE")
+
+    /// "Vecka 48" or "November".
+    var title: String {
+        switch period {
+        case .month, .yearToDate:
+            date.formatted(.dateTime.month(.wide).locale(Self.locale)).capitalized(with: Self.locale)
+        case .week:
+            "Vecka \(Calendar(identifier: .iso8601).component(.weekOfYear, from: date))"
+        }
+    }
+
+    /// "Söndag 23 nov." or "Hela månaden · 30 nov."; a demo scan says the day it was actually made.
+    var subtitle: String {
+        let day = date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(Self.locale))
+        let base = period == .week
+            ? day.prefix(1).uppercased() + day.dropFirst()
+            : "Hela månaden · \(date.formatted(.dateTime.day().month(.abbreviated).locale(Self.locale)))"
+        return isDemo ? "\(base) · Demo" : base
+    }
+
+    static func load(_ store: UserDefaults, key: String) -> [HealthGradeScan] {
+        guard let data = store.data(forKey: key),
+              let scans = try? JSONDecoder().decode([HealthGradeScan].self, from: data) else { return [] }
+        return scans.sorted { $0.date > $1.date }
+    }
+
+    static func save(_ scans: [HealthGradeScan], _ store: UserDefaults, key: String) {
+        // A year and a bit of weekly scans is plenty to look back on.
+        guard let data = try? JSONEncoder().encode(Array(scans.prefix(60))) else { return }
+        store.set(data, forKey: key)
     }
 }
 
@@ -411,6 +491,11 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     var immersive: Binding<Bool> = .constant(false)
     /// A drawn figure, whose white background can drop out on the start page. A 3D avatar keeps its card.
     var flatFigure = true
+    /// Where the finished scans are kept, per account; without a key nothing is kept (previews).
+    var scanStore: UserDefaults = .standard
+    var scanKey: String? = nil
+    /// The test profile gets a button that starts a scan any day, to show the scan. Temporary.
+    var allowsDemoScan = false
     @ViewBuilder var avatar: () -> Avatar
     @ViewBuilder var measurements: () -> Measurements
 
@@ -419,9 +504,15 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @AccessibilityFocusState private var resultFocused: Bool
-    @Namespace private var periodSelection
+    @Namespace private var scanSelection
     @State private var phase = Phase.intro
-    @State private var period = HealthGradePeriod.standard()
+    @State private var period = HealthGradePeriod.week
+    /// The kept scans, newest first, and the one the results show.
+    @State private var scans: [HealthGradeScan] = []
+    @State private var shownScan: HealthGradeScan.ID?
+    /// The scan running now was started with the demo button.
+    @State private var demoRun = false
+    private let schedule = HealthGradeSchedule()
     @State private var run = 0
     /// -1 while the scanner prepares, then the index of the source being read.
     @State private var stepIndex = -1
@@ -463,6 +554,9 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 if let report {
                     resultsPage(report)
                         .transition(.opacity)
+                } else {
+                    noResultsPage
+                        .transition(.opacity)
                 }
             }
         }
@@ -480,7 +574,39 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .onDisappear { immersive.wrappedValue = false }
-        .onAppear(perform: materialize)
+        .onAppear {
+            if let scanKey { scans = HealthGradeScan.load(scanStore, key: scanKey) }
+            materialize()
+        }
+    }
+
+    // MARK: The schedule
+
+    /// Sunday's scan, not yet made today.
+    private var scanUnlocked: Bool { schedule.isUnlocked(on: .now, scans: scans) }
+
+    private var nextUnlock: Date { schedule.nextUnlock(after: .now) }
+
+    /// "söndag 7 december".
+    private func dayTitle(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "sv_SE")))
+    }
+
+    /// What the next scan covers and when it opens.
+    private var nextUnlockText: String {
+        let next = nextUnlock
+        let kind = schedule.isLastSundayOfMonth(next) ? "Månadens helhetsbedömning" : "Nästa scanning"
+        return "\(kind) låses upp \(dayTitle(next))"
+    }
+
+    /// Said over the button on the start page.
+    private var unlockStatus: (symbol: String, text: String) {
+        if scanUnlocked {
+            return schedule.period(on: .now) == .month
+                ? ("lock.open.fill", "Månadens helhetsbedömning är upplåst")
+                : ("lock.open.fill", "Veckans scanning är upplåst")
+        }
+        return ("lock.fill", nextUnlockText)
     }
 
     /// Opening the tab: the hologram builds up from its platform, then the title and the button arrive.
@@ -535,7 +661,39 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         .background(alignment: .top) {
             if !scanning { introHeading }
         }
+        .overlay(alignment: .topTrailing) {
+            if !scanning && allowsDemoScan {
+                demoButton
+                    .padding(.top, 8)
+                    .padding(.trailing, 16)
+                    .opacity(introReady ? 1 : 0)
+            }
+        }
         .background { scannerBackdrop }
+    }
+
+    /// Temporary, for the test profile: starts a scan any day, as a week or a whole month, to show the scan.
+    private var demoButton: some View {
+        Menu {
+            Button("Veckoscanning", systemImage: "calendar") { startScan(.week, demo: true) }
+            Button("Månadsscanning, hela månaden", systemImage: "calendar.badge.clock") { startScan(.month, demo: true) }
+        } label: {
+            Label("Demo", systemImage: "play.fill")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .background {
+                    Capsule()
+                        .fill(Color(red: 0.13, green: 0.05, blue: 0.17).opacity(0.5))
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .environment(\.colorScheme, .dark)
+                }
+                .overlay { Capsule().strokeBorder(softPink.opacity(0.5)) }
+                .contentShape(Capsule())
+        }
+        .accessibilityLabel("Demoscanning")
+        .accessibilityHint("Startar en scanning oavsett dag. Bara i testprofilen.")
     }
 
     /// The dark lab, for the start page and the scan alike.
@@ -565,12 +723,31 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// On Sunday, until the scan is made: start it. Every other time: open the saved results.
     private var introControls: some View {
-        Button(action: startScan) {
-            HealthPrimaryButtonLabel(title: "Starta scanning", symbol: "viewfinder", onDark: true)
+        let status = unlockStatus
+        return VStack(spacing: 12) {
+            Label(status.text, systemImage: status.symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(scanUnlocked ? softPink : .white.opacity(0.72))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            if scanUnlocked {
+                Button { startScan(schedule.period(on: .now)) } label: {
+                    HealthPrimaryButtonLabel(title: "Starta scanning", symbol: "viewfinder", onDark: true)
+                }
+                .buttonStyle(HealthPressStyle())
+                .accessibilityHint(schedule.period(on: .now) == .month
+                                   ? "Går igenom hela månadens hälsodata och ger ett betyg från A till E."
+                                   : "Går igenom veckans hälsodata och ger ett betyg från A till E.")
+            } else {
+                Button(action: showResults) {
+                    HealthPrimaryButtonLabel(title: "Visa resultat", symbol: "chart.bar.doc.horizontal", onDark: true)
+                }
+                .buttonStyle(HealthPressStyle())
+                .accessibilityHint("Visar resultaten från dina tidigare scanningar.")
+            }
         }
-        .buttonStyle(HealthPressStyle())
-        .accessibilityHint("Går igenom all din hälsodata och ger ett betyg från A till E.")
     }
 
     /// Deep plum, a glow where the figure stands and a few faint stars.
@@ -1201,7 +1378,9 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 testBadge
             }
 
-            periodChoice(report)
+            if scans.count > 0 {
+                scanHistory
+            }
             gradeCard(report)
             if !report.grade.isTop {
                 topTierCard(report)
@@ -1251,13 +1430,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
             .buttonStyle(.plain)
 
-            Button(action: newScan) {
-                Label("Gör en ny mätning", systemImage: "viewfinder")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            nextScanFooter
         }
         .foregroundStyle(.white)
         .task {
@@ -1268,44 +1441,109 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         }
     }
 
-    /// The scan read everything; here the patient picks what the results show.
-    private func periodChoice(_ report: HealthGradeReport) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        return layout {
-            ForEach(HealthGradePeriod.allCases) { option in
-                let selected = option == report.period
-                Button {
-                    guard !selected else { return }
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
-                        period = option
-                        self.report = .example(option)
-                    }
-                } label: {
-                    Text(option.title)
-                        .font(.subheadline.weight(.semibold))
+    /// The kept scans, newest first: each Sunday's week, and each month's overall assessment.
+    private var scanHistory: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(scans) { scan in
+                    let selected = scan.id == shownScan
+                    Button { show(scan) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(scan.title)
+                                    .font(.subheadline.weight(.bold))
+                                Text(scan.grade)
+                                    .font(.system(.caption, design: .rounded).weight(.heavy))
+                                    .padding(.horizontal, 5)
+                                    .background((selected ? ink : .white).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            Text(scan.subtitle)
+                                .font(.caption2.weight(.semibold))
+                                .opacity(0.75)
+                        }
                         .foregroundStyle(selected ? ink : .white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 14)
                         .background {
                             if selected {
                                 Capsule()
                                     .fill(softPink)
-                                    .matchedGeometryEffect(id: "period", in: periodSelection)
+                                    .matchedGeometryEffect(id: "scan", in: scanSelection)
                                     .shadow(color: softPink.opacity(0.35), radius: 8, y: 3)
+                            } else {
+                                Capsule().fill(.white.opacity(0.08))
                             }
                         }
+                        .overlay { Capsule().strokeBorder(.white.opacity(selected ? 0 : 0.15)) }
                         .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.15)) }
+        .scrollClipDisabled()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Period")
+        .accessibilityLabel("Tidigare scanningar")
+    }
+
+    /// Under the results: start Sunday's scan here if it is open, else when the next one unlocks.
+    @ViewBuilder
+    private var nextScanFooter: some View {
+        if scanUnlocked {
+            Button { startScan(schedule.period(on: .now)) } label: {
+                Label(schedule.period(on: .now) == .month ? "Starta månadens scanning" : "Starta veckans scanning",
+                      systemImage: "viewfinder")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Label(nextUnlockText, systemImage: "lock.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    /// "Visa resultat" before the first scan: what to expect, and when.
+    private var noResultsPage: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "calendar.badge.clock")
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(softPink)
+                .accessibilityHidden(true)
+            Text("Inga resultat än")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Hälsobetyget scannas på söndagar och täcker veckan. Sista söndagen i månaden blir det en helhetsbedömning av hela månaden.")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.78))
+                .multilineTextAlignment(.center)
+            Label(nextUnlockText, systemImage: "lock.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(softPink)
+            Spacer()
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { phase = .intro }
+            } label: {
+                Text("Tillbaka")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 28)
+        .padding(.bottom, 24)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { resultsBackdrop }
     }
 
     private var resultsBackdrop: some View {
@@ -1589,8 +1827,13 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     // MARK: Flow
 
-    private func startScan() {
-        pending = .example(period)
+    /// The period comes from the day (or the demo menu); the patient only presses the button.
+    private func startScan(_ scanPeriod: HealthGradePeriod, demo: Bool = false) {
+        period = scanPeriod
+        demoRun = demo
+        revealCards = false
+        exploredGrade = nil
+        pending = .example(scanPeriod)
         report = nil
         stepIndex = -1
         stepStartedAt = .now
@@ -1610,17 +1853,33 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         }
     }
 
-    private func newScan() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
+    /// "Visa resultat": the latest kept scan, or what to expect before the first one.
+    private func showResults() {
+        if let latest = scans.first {
+            show(latest, animated: false)
+        } else {
             report = nil
-            period = .standard()
-            revealCards = false
-            exploredGrade = nil
-            stepIndex = -1
-            scanComplete = false
-            topUnlocked = false
-            phase = .intro
         }
+        revealCards = false
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.45)) { phase = .results }
+    }
+
+    private func show(_ scan: HealthGradeScan, animated: Bool = true) {
+        guard scan.id != shownScan || report == nil else { return }
+        withAnimation(animated && !reduceMotion ? .spring(response: 0.35, dampingFraction: 0.85) : nil) {
+            shownScan = scan.id
+            period = scan.period
+            exploredGrade = nil
+            report = .example(scan.period)
+        }
+    }
+
+    /// Kept on this iPhone until the account is deleted; a real scan uses up today's Sunday.
+    private func keep(_ finished: HealthGradeReport) {
+        let scan = HealthGradeScan(date: .now, period: finished.period, grade: finished.grade.rawValue, isDemo: demoRun)
+        scans.insert(scan, at: 0)
+        shownScan = scan.id
+        if let scanKey { HealthGradeScan.save(scans, scanStore, key: scanKey) }
     }
 
     private func playScan() async {
@@ -1656,7 +1915,9 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private func finishScan() {
         guard phase == .scanning else { return }
-        report = pending ?? .example(period)
+        let finished = pending ?? .example(period)
+        report = finished
+        keep(finished)
         topUnlocked = true
         run += 1
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { phase = .reveal }
