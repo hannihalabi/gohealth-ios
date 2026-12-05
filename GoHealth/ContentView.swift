@@ -4,13 +4,13 @@ import PhotosUI
 import SwiftUI
 
 private enum DashboardTab: CaseIterable {
-    case activity, measurements, home, recovery, more
+    case activity, nutrition, home, recovery, more
     
     var title: String {
         switch self {
         case .home: "Hem"
         case .activity: "Aktivitet"
-        case .measurements: "Mätvärden"
+        case .nutrition: "Kost"
         case .recovery: "Hälsobetyg"
         case .more: "Mer"
         }
@@ -19,8 +19,8 @@ private enum DashboardTab: CaseIterable {
     var symbol: String {
         switch self {
         case .home: "house"
-        case .activity: "figure.run"
-        case .measurements: "waveform.path.ecg"
+        case .activity: "waveform.path.ecg"
+        case .nutrition: "fork.knife"
         case .recovery: "sparkles"
         case .more: "ellipsis"
         }
@@ -359,6 +359,10 @@ struct ContentView: View {
     @State private var hiddenHomeNoticeID: UUID?
     @StateObject private var vaccinations: VaccinationStore
     @StateObject private var messages: CareMessageStore
+    @StateObject private var meals: MealStore
+    /// The patient has agreed that meal photos may be sent for AI analysis (App Store guideline 5.1.2).
+    @AppStorage private var mealAIConsent: Bool
+    private let analyzeMeal: (Data, String?) async throws -> MealAnalysis
     @State private var welcomePhase: WelcomePhase = .idle
     @State private var homeButtonFrame = CGRect.zero
     @State private var welcomeDestination = CGRect.zero
@@ -409,6 +413,7 @@ struct ContentView: View {
         imagingAccessToken: @escaping () async throws -> String = { throw URLError(.userAuthenticationRequired) },
         messaging: CareMessaging = .unavailable,
         clinicalStore: ClinicalStore? = nil,
+        analyzeMeal: @escaping (Data, String?) async throws -> MealAnalysis = { _, _ in throw MealAnalysisError.unavailable },
         didConnectHealth: @escaping () -> Void = {}
     ) {
         self.accountID = accountID
@@ -431,6 +436,13 @@ struct ContentView: View {
             downloadArchive: { _ in throw URLError(.userAuthenticationRequired) }
         ))
         _vaccinations = StateObject(wrappedValue: VaccinationStore(accountID: accountID, isBeta: isBeta))
+        _meals = StateObject(wrappedValue: MealStore(accountID: accountID, isBeta: isBeta))
+        _mealAIConsent = AppStorage(wrappedValue: false, "mealAIConsent.\(accountID.uuidString)", store: betaPreferences)
+        // The test profile never sends a photo anywhere: it gets an example analysis.
+        self.analyzeMeal = isBeta ? { _, _ in
+            try await Task.sleep(for: .seconds(2.6))
+            return NutritionSamples.analysis(at: .now)
+        } : analyzeMeal
         _messages = StateObject(wrappedValue: CareMessageStore(
             accountID: accountID, betaPreferences: betaPreferences, messaging: messaging
         ))
@@ -677,11 +689,11 @@ struct ContentView: View {
                     switch selectedTab {
                     case .home: homePage
                     case .activity: activityPage
-                    case .measurements: measurementsPage
+                    case .nutrition: nutritionPage
                     case .recovery:
                         HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
                                            scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
-                                           allowsDemoScan: showsGradeDemo) {
+                                           allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)
@@ -734,6 +746,8 @@ struct ContentView: View {
             }
         }
         .onChange(of: selectedTab) { _, _ in gradeImmersive = false }
+        // Kost and Hälsobetyg both read the meals.
+        .task { meals.load() }
         .task(id: scenePhase) {
             if scenePhase == .active && !isBeta { await messages.refreshWhileActive() }
         }
@@ -1673,20 +1687,34 @@ struct ContentView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// The measurements now live in Aktivitet; this tab waits for what comes next.
-    private var measurementsPage: some View {
-        ContentUnavailableView {
-            Label("Mätvärden", systemImage: "waveform.path.ecg")
-        } description: {
-            Text("Dina mätvärden finns nu under Aktivitet.")
-        } actions: {
-            Button("Öppna Aktivitet") { selectedTab = .activity }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
+    /// The reference values for the profile's sex and age; without them, an average adult.
+    private var nutritionReference: NutritionReference {
+        let sex: NutritionReference.Sex = switch healthProfile?.biologicalSex {
+        case .female?: .female
+        case .male?: .male
+        default: .unspecified
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(pageBackground)
-        .navigationTitle("Mätvärden")
+        return NutritionReference(sex: sex, age: healthProfile?.age)
+    }
+
+    /// The diet as Hälsobetyg shows it, when there are enough meals for a score.
+    private var nutritionSnapshot: NutritionGradeSnapshot? {
+        NutritionGradeSnapshot.make(NutritionLog(meals: meals.meals), reference: nutritionReference, now: .now)
+    }
+
+    /// Kost: the header as on Home, then the meals photographed and what they bring.
+    private var nutritionPage: some View {
+        VStack(spacing: 0) {
+            profileHeader
+            NutritionDashboard(
+                store: meals, reference: nutritionReference,
+                personalReference: healthProfile?.age != nil
+                    && (healthProfile?.biologicalSex == .female || healthProfile?.biologicalSex == .male),
+                isBeta: isBeta, hasAIConsent: $mealAIConsent, analyze: analyzeMeal
+            )
+        }
+        .navigationTitle("Kost")
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private var historyPage: some View {

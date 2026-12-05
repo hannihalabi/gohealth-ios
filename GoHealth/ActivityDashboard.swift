@@ -364,7 +364,8 @@ private struct GoalDay: Identifiable {
     var id: Date { date }
 }
 
-private enum GoalStyle {
+/// The serious panel style Aktivitet and Kost share.
+enum GoalStyle {
     static let page = Color(red: 0.955, green: 0.958, blue: 0.966)
     static let ink = Color(red: 0.12, green: 0.13, blue: 0.16)
     static let hairline = Color.black.opacity(0.08)
@@ -439,7 +440,7 @@ private struct GoalColumn: View {
     }
 }
 
-private extension View {
+extension View {
     /// A white panel with a hairline edge and modest corners; no shadow, no glow.
     func goalPanel() -> some View {
         padding(16)

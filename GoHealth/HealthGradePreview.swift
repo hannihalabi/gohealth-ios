@@ -224,10 +224,12 @@ private struct HealthGradeScan: Codable, Identifiable, Equatable {
 }
 
 private enum HealthGradeSource: CaseIterable {
-    case sleep, pulse, breathing, activity, bloodTests, imaging, recovery, vaccinations
+    case sleep, pulse, breathing, activity, nutrition, bloodTests, imaging, recovery, vaccinations
 
-    /// The order of the scan: the watch first, then the journal, and the blood tests last since they decide whether A is possible.
-    static let scanOrder: [HealthGradeSource] = [.sleep, .pulse, .recovery, .breathing, .activity, .imaging, .vaccinations, .bloodTests]
+    /// The order of the scan: the watch first, then the meals, then the journal, and the blood tests last since they
+    /// decide whether A is possible.
+    static let scanOrder: [HealthGradeSource] = [.sleep, .pulse, .recovery, .breathing, .activity, .nutrition, .imaging,
+                                                 .vaccinations, .bloodTests]
 
     var title: String {
         switch self {
@@ -235,6 +237,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse: "Vilopuls"
         case .breathing: "Andningsfrekvens"
         case .activity: "Fysisk aktivitet"
+        case .nutrition: "Kost"
         case .bloodTests: "Blodprover"
         case .imaging: "Röntgen"
         case .recovery: "Pulsvariation (HRV)"
@@ -248,6 +251,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse: "Vilopuls"
         case .breathing: "Andning"
         case .activity: "Aktivitet"
+        case .nutrition: "Kost"
         case .bloodTests: "Blodprover"
         case .imaging: "Röntgen"
         case .recovery: "HRV"
@@ -263,6 +267,7 @@ private enum HealthGradeSource: CaseIterable {
         case .recovery: "Pulsvariationen, ett mått på hur väl kroppen återhämtar sig."
         case .breathing: "Antal andetag per minut medan du sover."
         case .activity: "Steg, aktiva minuter och hur regelbundet du rör dig."
+        case .nutrition: "Näringen i dina fotograferade måltider, mot rekommendationerna."
         case .imaging: "Svaren från dina röntgenundersökningar i journalen."
         case .vaccinations: "Ditt vaccinationsskydd jämfört med rekommendationerna."
         case .bloodTests: "Dina blodvärden mot referensintervallen. Krävs för betyg A."
@@ -275,6 +280,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse: "pulsmätningar"
         case .recovery: "HRV-mätningar"
         case .activity: "dagar"
+        case .nutrition: "näringsvärden"
         case .imaging: "undersökningar"
         case .vaccinations: "doser"
         case .bloodTests: "analyser"
@@ -286,6 +292,7 @@ private enum HealthGradeSource: CaseIterable {
         switch self {
         case .sleep, .breathing: "Snitt · \(grouped(count)) nätter"
         case .activity: "Snitt · \(grouped(count)) dagar"
+        case .nutrition: "Kostbetyg · \(grouped(count)) värden"
         case .pulse, .recovery: "Snitt · \(grouped(count)) mätn."
         case .bloodTests: "\(grouped(count)) analyser"
         case .imaging, .vaccinations: "Från journalen"
@@ -295,6 +302,8 @@ private enum HealthGradeSource: CaseIterable {
     func dataPoints(_ period: HealthGradePeriod) -> Int {
         switch self {
         case .sleep, .breathing, .activity: period.days
+        // Three meals a day with 28 nutrients each.
+        case .nutrition: period.days * 3 * 28
         case .pulse: period.days * 168
         case .recovery: period.days * 6
         case .imaging: 3
@@ -309,6 +318,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse: "heart"
         case .breathing: "lungs"
         case .activity: "figure.walk"
+        case .nutrition: "fork.knife"
         case .bloodTests: "testtube.2"
         case .imaging: "viewfinder"
         case .recovery: "waveform.path.ecg"
@@ -322,6 +332,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse, .bloodTests: Color(red: 0.65, green: 0.16, blue: 0.39)
         case .breathing, .imaging: Color(red: 0.18, green: 0.40, blue: 0.61)
         case .activity, .vaccinations: Color(red: 0.16, green: 0.43, blue: 0.38)
+        case .nutrition: Color(red: 0.62, green: 0.42, blue: 0.12)
         }
     }
 
@@ -331,6 +342,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse, .bloodTests: Color(red: 1.0, green: 0.72, blue: 0.87)
         case .breathing, .imaging: Color(red: 0.72, green: 0.83, blue: 1.0)
         case .activity, .vaccinations: Color(red: 0.68, green: 0.91, blue: 0.85)
+        case .nutrition: Color(red: 1.0, green: 0.86, blue: 0.62)
         }
     }
 
@@ -346,12 +358,13 @@ private enum HealthGradeSource: CaseIterable {
         case .recovery: (-0.13, 0.49)
         case .imaging: (0.035, 0.72)
         case .activity: (-0.04, 0.84)
+        case .nutrition: (-0.015, 0.43)
         }
     }
 
     var labelOnLeft: Bool {
         switch self {
-        case .breathing, .vaccinations, .recovery, .activity: true
+        case .breathing, .vaccinations, .recovery, .activity, .nutrition: true
         default: false
         }
     }
@@ -365,6 +378,7 @@ private enum HealthGradeSource: CaseIterable {
         case .bloodTests: 0.42
         case .recovery: 0.50
         case .imaging: 0.67
+        case .nutrition: 0.65
         case .activity: 0.80
         }
     }
@@ -393,6 +407,8 @@ private struct HealthGradeReport {
     let metrics: [Metric]
     /// What it takes to reach A. Example criteria until the real ones are set.
     let requirements: [Requirement]
+    /// The nutrient furthest from its recommendation in the meals, for the assistant to mention.
+    var weakestNutrient: String? = nil
 
     var title: String { grade.title }
     var dataPoints: Int { HealthGradeSource.scanOrder.reduce(0) { $0 + $1.dataPoints(period) } }
@@ -401,8 +417,10 @@ private struct HealthGradeReport {
         metrics.first { $0.source == source }?.short ?? ""
     }
 
-    static func example(_ period: HealthGradePeriod) -> HealthGradeReport {
+    /// The example report, with the diet from the photographed meals when there are enough of them.
+    static func example(_ period: HealthGradePeriod, nutrition: NutritionGradeSnapshot? = nil) -> HealthGradeReport {
         let sleep: [Double], pulse: [Double], breathing: [Double], activity: [Double], recovery: [Double]
+        let diet: [Double]
         let values: (sleep: String, pulse: String, breathing: String, steps: String, hrv: String)
         let summary: String
         switch period {
@@ -412,6 +430,7 @@ private struct HealthGradeReport {
             breathing = [15.2, 15.0, 15.3, 15.1, 15.2, 15.1, 15.2]
             activity = [8100, 9400, 7800, 10200, 9100, 11800, 9600]
             recovery = [56, 58, 55, 59, 60, 58, 62]
+            diet = [68, 71, 70, 74, 73, 77, 78]
             values = ("6,9", "59", "15,2", "9 430", "58")
             summary = "I exemplet har du rört dig mer under veckan. Sömn och vilopuls har legat jämnt."
         case .month:
@@ -420,6 +439,7 @@ private struct HealthGradeReport {
             breathing = [15.1, 15.3, 15.0, 15.2, 15.1, 15.0, 15.2, 15.3, 15.1, 15.2]
             activity = [8600, 8900, 8200, 9100, 8800, 9300, 9000, 9400, 9200, 9500]
             recovery = [55, 56, 54, 57, 58, 57, 59, 60, 59, 61]
+            diet = [66, 68, 67, 70, 71, 72, 74, 73, 76, 78]
             values = ("6,9", "60", "15,2", "9 000", "58")
             summary = "I exemplet har rörelsen och återhämtningen ökat under månaden. Sömnen har blivit något kortare."
         case .yearToDate:
@@ -435,9 +455,14 @@ private struct HealthGradeReport {
             activity = soFar([6800, 7300, 7400, 7510, 8210, 8310, 8020, 8960, 8810, 9080, 9200, 9280],
                              [8600, 8900, 8200, 9100, 8800, 9300, 9000])
             recovery = soFar([45, 46, 49, 46, 52, 53, 49, 54, 55, 56, 58, 61], [55, 56, 54, 57, 58, 57, 59])
+            diet = soFar([62, 64, 65, 66, 68, 70, 71, 72, 74, 75, 77, 78], [66, 68, 67, 70, 71, 72, 74])
             values = ("7,0", "61", "15,2", "8 240", "52")
             summary = "I exemplet har aktiviteten ökat hittills i år. Sömnen varierar mer mellan månaderna."
         }
+        let dietScore = nutrition?.score ?? Int(diet.last ?? 0)
+        let dietMetric = Metric(source: .nutrition, value: "\(dietScore) av 100", short: "\(dietScore)/100",
+                                context: nutrition.map { "Kostbetyg · \($0.meals) måltider" } ?? "Kostbetyg i snitt",
+                                trend: nutrition.map { $0.trend.count >= 2 ? $0.trend : [] } ?? diet)
         return HealthGradeReport(
             period: period,
             grade: .b,
@@ -453,6 +478,7 @@ private struct HealthGradeReport {
                       context: "Per dag i snitt", trend: activity),
                 .init(source: .recovery, value: "\(values.hrv) ms", short: "\(values.hrv) ms",
                       context: "Pulsvariation i snitt", trend: recovery),
+                dietMetric,
                 .init(source: .bloodTests, value: "4 provtagningar", short: "Inom ref.", context: "I provhistoriken"),
                 .init(source: .imaging, value: "3 undersökningar", short: "3 svar", context: "I röntgenhistoriken"),
                 .init(source: .vaccinations, value: "6 doser", short: "6 doser", context: "I vaccinationshistoriken")
@@ -461,8 +487,10 @@ private struct HealthGradeReport {
                 .init(title: "Blodprover inom referensintervallen", met: true),
                 .init(title: "Stabil eller sjunkande vilopuls", met: true),
                 .init(title: "Regelbunden rörelse", met: true),
+                .init(title: "Näringsrik kost, kostbetyg 70 eller mer", met: dietScore >= 70),
                 .init(title: "Jämn sömnrytm", met: false)
-            ]
+            ],
+            weakestNutrient: nutrition == nil ? "vitamin D" : nutrition?.weakest?.title.lowercased()
         )
     }
 }
@@ -496,6 +524,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     var scanKey: String? = nil
     /// The test profile gets a button that starts a scan any day, to show the scan. Temporary.
     var allowsDemoScan = false
+    /// The diet from the photographed meals; without it, the example's.
+    var nutrition: NutritionGradeSnapshot? = nil
     @ViewBuilder var avatar: () -> Avatar
     @ViewBuilder var measurements: () -> Measurements
 
@@ -1833,7 +1863,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         demoRun = demo
         revealCards = false
         exploredGrade = nil
-        pending = .example(scanPeriod)
+        pending = .example(scanPeriod, nutrition: nutrition)
         report = nil
         stepIndex = -1
         stepStartedAt = .now
@@ -1870,7 +1900,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             shownScan = scan.id
             period = scan.period
             exploredGrade = nil
-            report = .example(scan.period)
+            report = .example(scan.period, nutrition: nutrition)
         }
     }
 
@@ -1915,7 +1945,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private func finishScan() {
         guard phase == .scanning else { return }
-        let finished = pending ?? .example(period)
+        let finished = pending ?? .example(period, nutrition: nutrition)
         report = finished
         keep(finished)
         topUnlocked = true
@@ -1976,6 +2006,16 @@ private extension HealthGradeReport {
                 } else {
                     found.append(make("Jämn sömn", "Din sömn är jämn \(over).", .steady))
                 }
+            case .nutrition:
+                let points = Int((last - first).rounded())
+                let missing = weakestNutrient.map { " Det som oftast saknas i dina måltider är \($0)." } ?? ""
+                if points >= 3 {
+                    found.append(make("Bättre kost", "Ditt kostbetyg har gått upp med \(points) poäng \(over), till \(metric.value).\(missing)", .good))
+                } else if points <= -3 {
+                    found.append(make("Kosten har blivit sämre", "Ditt kostbetyg har gått ner med \(abs(points)) poäng \(over).\(missing)", .watch))
+                } else {
+                    found.append(make("Jämn kost", "Ditt kostbetyg har legat jämnt, runt \(metric.value).\(missing)", .steady))
+                }
             case .breathing:
                 if abs(percent) < 5 {
                     found.append(make("Stabil andning", "Din andningsfrekvens är stabil, runt \(metric.value).", .steady))
@@ -1993,7 +2033,15 @@ private extension HealthGradeReport {
                                              value: blood.value, context: blood.context, change: nil, trend: [], tone: .good,
                                              tint: HealthGradeSource.bloodTests.resultTint))
         }
-        let records = metrics.filter { $0.trend.isEmpty && $0.source != .bloodTests }
+        if let diet = metrics.first(where: { $0.source == .nutrition }), !found.contains(where: { $0.id == "\(HealthGradeSource.nutrition)" }) {
+            let missing = weakestNutrient.map { " Det som oftast saknas är \($0)." } ?? ""
+            found.append(HealthRevealFinding(id: "\(HealthGradeSource.nutrition)", symbol: HealthGradeSource.nutrition.symbol,
+                                             title: "Din kost är med",
+                                             speech: "Jag har vägt in dina fotograferade måltider: kostbetyget är \(diet.value).\(missing)",
+                                             value: diet.value, context: diet.context, change: nil, trend: diet.trend,
+                                             tone: .steady, tint: HealthGradeSource.nutrition.resultTint))
+        }
+        let records = metrics.filter { $0.trend.isEmpty && $0.source != .bloodTests && $0.source != .nutrition }
         if let lastRecord = records.last {
             let list = records.map { $0.value }
             let text = records.count > 1 ? list.dropLast().joined(separator: ", ") + " och " + lastRecord.value : lastRecord.value

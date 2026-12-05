@@ -38,6 +38,12 @@
 		EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA1000000000000000002 /* ActivityDashboard.swift */; };
 		EBFFA2000000000000000001 /* SleepStages.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA2000000000000000002 /* SleepStages.swift */; };
 		EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA3000000000000000002 /* SleepDetailView.swift */; };
+		EBFFA4000000000000000001 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA4000000000000000002 /* Nutrition.swift */; };
+		EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA5000000000000000002 /* NutritionSamples.swift */; };
+		EBFFA6000000000000000001 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA6000000000000000002 /* NutritionView.swift */; };
+		EBFFA7000000000000000001 /* NutritionCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA7000000000000000002 /* NutritionCharts.swift */; };
+		EBFFA8000000000000000001 /* MealCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA8000000000000000002 /* MealCapture.swift */; };
+		EBFFA9000000000000000001 /* MealDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA9000000000000000002 /* MealDetailView.swift */; };
 		EBFF04000000000000000001 /* AppVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF04000000000000000002 /* AppVersions.swift */; };
 		EBFF05000000000000000001 /* AppVersionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF05000000000000000002 /* AppVersionViews.swift */; };
 		AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */; };
@@ -78,6 +84,12 @@
 		EBFFA1000000000000000002 /* ActivityDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityDashboard.swift; sourceTree = "<group>"; };
 		EBFFA2000000000000000002 /* SleepStages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepStages.swift; sourceTree = "<group>"; };
 		EBFFA3000000000000000002 /* SleepDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepDetailView.swift; sourceTree = "<group>"; };
+		EBFFA4000000000000000002 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
+		EBFFA5000000000000000002 /* NutritionSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionSamples.swift; sourceTree = "<group>"; };
+		EBFFA6000000000000000002 /* NutritionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionView.swift; sourceTree = "<group>"; };
+		EBFFA7000000000000000002 /* NutritionCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionCharts.swift; sourceTree = "<group>"; };
+		EBFFA8000000000000000002 /* MealCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealCapture.swift; sourceTree = "<group>"; };
+		EBFFA9000000000000000002 /* MealDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealDetailView.swift; sourceTree = "<group>"; };
 		EBFF04000000000000000002 /* AppVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersions.swift; sourceTree = "<group>"; };
 		EBFF05000000000000000002 /* AppVersionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionViews.swift; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -144,6 +156,12 @@
 				EBFFA1000000000000000002 /* ActivityDashboard.swift */,
 				EBFFA2000000000000000002 /* SleepStages.swift */,
 				EBFFA3000000000000000002 /* SleepDetailView.swift */,
+				EBFFA4000000000000000002 /* Nutrition.swift */,
+				EBFFA5000000000000000002 /* NutritionSamples.swift */,
+				EBFFA6000000000000000002 /* NutritionView.swift */,
+				EBFFA7000000000000000002 /* NutritionCharts.swift */,
+				EBFFA8000000000000000002 /* MealCapture.swift */,
+				EBFFA9000000000000000002 /* MealDetailView.swift */,
 				EBFF04000000000000000002 /* AppVersions.swift */,
 				EBFF05000000000000000002 /* AppVersionViews.swift */,
 				AABBCCDDEE00000000000002 /* RecoveryDemoView.swift */,
@@ -286,6 +304,12 @@
 				EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */,
 				EBFFA2000000000000000001 /* SleepStages.swift in Sources */,
 				EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */,
+				EBFFA4000000000000000001 /* Nutrition.swift in Sources */,
+				EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */,
+				EBFFA6000000000000000001 /* NutritionView.swift in Sources */,
+				EBFFA7000000000000000001 /* NutritionCharts.swift in Sources */,
+				EBFFA8000000000000000001 /* MealCapture.swift in Sources */,
+				EBFFA9000000000000000001 /* MealDetailView.swift in Sources */,
 				EBFF04000000000000000001 /* AppVersions.swift in Sources */,
 				EBFF05000000000000000001 /* AppVersionViews.swift in Sources */,
 				EBCC01000000000000000001 /* ClinicalRecords.swift in Sources */,
@@ -351,12 +375,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = GoHealth;
-				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för tre helkroppsbilder till din 3D-avatar. Bilderna bearbetas på den här iPhonen.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för helkroppsbilder till din 3D-avatar, som bearbetas på den här iPhonen, och för att fotografera måltider som du väljer att låta analysera.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Biologiskt kön används för kroppsfiguren.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -426,12 +450,12 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GoHealth;
-				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för tre helkroppsbilder till din 3D-avatar. Bilderna bearbetas på den här iPhonen.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för helkroppsbilder till din 3D-avatar, som bearbetas på den här iPhonen, och för att fotografera måltider som du väljer att låta analysera.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Biologiskt kön används för kroppsfiguren.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

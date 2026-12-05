@@ -1,0 +1,405 @@
+import Charts
+import SwiftUI
+
+// MARK: - A meal
+
+/// A saved meal: the photo, the plate model, how much of the day's needs it brings, and its foods to adjust.
+struct MealDetailView: View {
+    @ObservedObject var store: MealStore
+    let mealID: UUID
+    let reference: NutritionReference
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var grown: CGFloat = 0
+    @State private var wheelSelection: NutrientKind?
+    @State private var showsDeletion = false
+    @State private var showsSaveError = false
+
+    private var meal: Meal? { store.meals.first { $0.id == mealID } }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let meal {
+                    content(meal)
+                } else {
+                    ContentUnavailableView("Måltiden finns inte längre", systemImage: "fork.knife")
+                }
+            }
+            .background(GoalStyle.page.ignoresSafeArea())
+            .navigationTitle(meal?.occasion.title ?? "Måltid")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Klar") { dismiss() }
+                }
+            }
+        }
+        .onAppear {
+            if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8).delay(0.15)) { grown = 1 } }
+        }
+        .alert("Ändringen kunde inte sparas", isPresented: $showsSaveError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func content(_ meal: Meal) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header(meal)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(meal.title)
+                        .font(.title3.weight(.semibold))
+                    HStack(spacing: 6) {
+                        Text(meal.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()
+                            .locale(kostLocale)))
+                        Text("·")
+                        Text(meal.confidence.title)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    MealTotals(meal: meal)
+                }
+                .goalPanel()
+
+                if !meal.plate.isEmpty { platePanel(meal) }
+                nutrientPanel(meal)
+                itemsPanel(meal)
+
+                if !meal.notes.isEmpty {
+                    Label(meal.notes, systemImage: "sparkles")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+
+                Button(role: .destructive) { showsDeletion = true } label: {
+                    Label("Ta bort måltiden", systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(KostPalette.poor)
+                .confirmationDialog("Ta bort måltiden?", isPresented: $showsDeletion, titleVisibility: .visible) {
+                    Button("Ta bort", role: .destructive) {
+                        do {
+                            try store.remove(meal)
+                            dismiss()
+                        } catch {
+                            showsSaveError = true
+                        }
+                    }
+                } message: {
+                    Text("Måltiden och dess bild tas bort från din iPhone.")
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    @ViewBuilder
+    private func header(_ meal: Meal) -> some View {
+        if let photo = store.photo(for: meal), let image = UIImage(data: photo) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(height: 220)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func platePanel(_ meal: Meal) -> some View {
+        let shares = meal.plate
+        return VStack(alignment: .leading, spacing: 14) {
+            KostSectionLabel("Tallriksmodellen")
+            HStack(alignment: .center, spacing: 18) {
+                PlateModelView(shares: shares, grown: grown)
+                    .frame(width: 128, height: 128)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(FoodGroup.PlatePart.allCases, id: \.self) { part in
+                        let share = shares[part] ?? 0
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 2).fill(KostPalette.plate(part)).frame(width: 9, height: 9)
+                                Text(part.title)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            }
+                            HStack(spacing: 4) {
+                                Text("\(Int((share * 100).rounded())) %")
+                                    .font(.footnote.weight(.semibold))
+                                    .monospacedDigit()
+                                Text("mål \(Int(part.ideal * 100)) %")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            Text("Streckade linjer visar Tallriksmodellen: hälften grönsaker, en fjärdedel vardera av potatis eller spannmål och av fisk, kött, ägg eller baljväxter. Beräknat på vikt.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .goalPanel()
+    }
+
+    private func nutrientPanel(_ meal: Meal) -> some View {
+        let totals = meal.totals
+        let entries = NutrientKind.essentials.map { kind in
+            NutrientWheelEntry(kind: kind, ratio: reference.goal(kind).ratio(totals[kind]))
+        }
+        return VStack(alignment: .leading, spacing: 14) {
+            KostSectionLabel("Andel av dagsbehovet")
+            NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown) {
+                if let selected = wheelSelection, let entry = entries.first(where: { $0.kind == selected }) {
+                    VStack(spacing: 1) {
+                        Text(selected.title)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("\(Int((entry.ratio * 100).rounded())) %")
+                            .font(.system(size: 24, weight: .semibold))
+                            .monospacedDigit()
+                        Text("\(selected.format(totals[selected])) \(selected.unit)")
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        Text("\(entries.filter { $0.ratio >= 0.33 }.count)")
+                            .font(.system(size: 26, weight: .semibold))
+                            .monospacedDigit()
+                        Text("ger minst en tredjedel")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+            }
+            .frame(maxWidth: 300)
+            .frame(maxWidth: .infinity)
+            Text("Den streckade ringen är hela dagens rekommenderade intag. En måltid brukar ge en tredjedel eller mindre.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .goalPanel()
+    }
+
+    private func itemsPanel(_ meal: Meal) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            KostSectionLabel("Innehåll")
+            ForEach(meal.items) { item in
+                MealItemEditor(item: binding(item, in: meal), canRemove: meal.items.count > 1) {
+                    var updated = meal
+                    updated.items.removeAll { $0.id == item.id }
+                    persist(updated)
+                }
+                if item.id != meal.items.last?.id { Divider() }
+            }
+        }
+        .goalPanel()
+    }
+
+    private func binding(_ item: MealItem, in meal: Meal) -> Binding<MealItem> {
+        Binding {
+            self.meal?.items.first { $0.id == item.id } ?? item
+        } set: { updated in
+            guard var current = self.meal, let index = current.items.firstIndex(where: { $0.id == item.id }) else { return }
+            current.items[index] = updated
+            persist(current)
+        }
+    }
+
+    private func persist(_ meal: Meal) {
+        do { try store.save(meal) } catch { showsSaveError = true }
+    }
+}
+
+// MARK: - A nutrient
+
+/// One nutrient over two weeks: the average day against the recommendation, each day, and the foods it came from.
+struct NutrientDetailView: View {
+    let kind: NutrientKind
+    let log: NutritionLog
+    let reference: NutritionReference
+    let now: Date
+
+    @Environment(\.dismiss) private var dismiss
+
+    private struct DayValue: Identifiable {
+        let day: Date
+        let value: Double?
+        var id: Date { day }
+    }
+
+    var body: some View {
+        let goal = reference.goal(kind)
+        let week = log.lastSevenDays(now: now)
+        let average = log.averageDay(in: week)?[kind]
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    summary(goal: goal, average: average)
+                    daysPanel(goal: goal)
+                    sourcesPanel(log.meals(in: week))
+                    VStack(alignment: .leading, spacing: 6) {
+                        KostSectionLabel("Finns i")
+                        Text(kind.sources)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .goalPanel()
+                    Text("Rekommendationen kommer från de nordiska näringsrekommendationerna 2023 (NNR 2023), som Livsmedelsverket ger ut i Sverige. Värdena från dina måltider är uppskattningar.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                }
+                .padding(16)
+            }
+            .background(GoalStyle.page.ignoresSafeArea())
+            .navigationTitle(kind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Klar") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func summary(goal: NutrientGoal, average: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(kind.role)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            if let average {
+                let ratio = goal.ratio(average)
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text(kind.format(average))
+                        .font(.system(size: 38, weight: .semibold))
+                        .monospacedDigit()
+                    Text(kind.unit)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Text("\(Int((ratio * 100).rounded())) %")
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(KostPalette.status(ratio, limit: goal.isLimit))
+                }
+                Text("Per dag i snitt de senaste 7 dagarna, mot rekommendationen \(goal.label(kind)) per dag.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Inga måltider de senaste 7 dagarna.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func daysPanel(goal: NutrientGoal) -> some View {
+        let calendar = log.calendar
+        let today = calendar.startOfDay(for: now)
+        let days = (0..<14).reversed().compactMap { back -> DayValue? in
+            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
+            let meals = log.meals(on: day)
+            return DayValue(day: day, value: meals.isEmpty ? nil : NutritionLog.total(meals)[kind])
+        }
+        let highest = days.compactMap(\.value).max() ?? 0
+        return VStack(alignment: .leading, spacing: 12) {
+            KostSectionLabel("Senaste två veckorna")
+            Chart {
+                ForEach(days) { day in
+                    if let value = day.value {
+                        BarMark(x: .value("Dag", day.day, unit: .day), y: .value(kind.unit, value), width: .ratio(0.6))
+                            .foregroundStyle(KostPalette.status(goal.ratio(value), limit: goal.isLimit))
+                            .cornerRadius(2)
+                    }
+                }
+                RuleMark(y: .value("Rekommendation", goal.amount))
+                    .foregroundStyle(GoalStyle.ink.opacity(0.6))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        Text(goal.label(kind))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day, count: 2)) { _ in
+                    AxisValueLabel(format: .dateTime.day(), centered: true)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(GoalStyle.hairline)
+                    AxisValueLabel()
+                }
+            }
+            .chartYScale(domain: 0...max(goal.amount * 1.3, highest * 1.1))
+            .environment(\.locale, kostLocale)
+            .frame(height: 170)
+            .accessibilityLabel("\(kind.title) per dag de senaste två veckorna")
+        }
+        .goalPanel()
+    }
+
+    private func sourcesPanel(_ meals: [Meal]) -> some View {
+        var byFood: [String: (name: String, amount: Double)] = [:]
+        for item in meals.flatMap(\.items) {
+            let key = item.name.lowercased()
+            byFood[key, default: (item.name, 0)].amount += item.eaten[kind]
+        }
+        let total = byFood.values.reduce(0) { $0 + $1.amount }
+        let top = byFood.values.filter { $0.amount > 0 }.sorted { $0.amount > $1.amount }.prefix(5)
+        return VStack(alignment: .leading, spacing: 12) {
+            KostSectionLabel("Mest från")
+            if top.isEmpty || total <= 0 {
+                Text("Inget av dina livsmedel de senaste 7 dagarna gav \(kind.title.lowercased()).")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(top), id: \.name) { food in
+                    let share = food.amount / total
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(food.name)
+                                .font(.footnote.weight(.medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text("\(Int((share * 100).rounded())) %")
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(KostPalette.track)
+                                Capsule().fill(GoalStyle.ink.opacity(0.75)).frame(width: geometry.size.width * CGFloat(share))
+                            }
+                        }
+                        .frame(height: 5)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(food.name): \(Int((share * 100).rounded())) procent")
+                }
+                Text("Andel av \(kind.title.lowercased()) från dina måltider de senaste 7 dagarna.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+}

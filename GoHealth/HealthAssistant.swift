@@ -446,7 +446,7 @@ struct HealthGradeReveal: View {
         let name = firstName.map { " \($0)" } ?? ""
         switch step {
         case 0:
-            return "Hej\(name)! Jag har gått igenom din hälsa \(periodSpan): sömn, puls, andning, aktivitet, blodprover och journalen."
+            return "Hej\(name)! Jag har gått igenom din hälsa \(periodSpan): sömn, puls, andning, aktivitet, kost, blodprover och journalen."
                 + (isExample ? " Det här är exempeldata." : "")
         case 1:
             return "Ditt hälsobetyg blev \(grade). \(gradeTitle)."

@@ -26,7 +26,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>GoHealth använder kameran för tre helkroppsbilder till din 3D-avatar. Bilderna bearbetas på den här iPhonen.</string>
+	<string>GoHealth använder kameran för helkroppsbilder till din 3D-avatar, som bearbetas på den här iPhonen, och för att fotografera måltider som du väljer att låta analysera.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>

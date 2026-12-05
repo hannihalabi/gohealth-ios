@@ -58,6 +58,7 @@ private struct GoHealthRoot: View {
                         unbook: { try await account.unbookCareTime($0, for: accountID) }
                     ),
                     clinicalStore: account.clinicalStore(for: accountID, isBeta: account.betaPreferences != nil),
+                    analyzeMeal: { try await account.analyzeMeal($0, hint: $1, for: accountID) },
                     didConnectHealth: appDelegate.didConnectHealth
                 )
                 .id(accountID)
@@ -341,6 +342,33 @@ private final class GoHealthAccount: ObservableObject {
             .setHeader(name: "Authorization", value: "Bearer \(token)")
             .execute()
         guard user?.id == accountID else { throw URLError(.userAuthenticationRequired) }
+    }
+
+    /// A meal photo to the analyze-meal Edge Function, which has Claude estimate what is on the plate. The photo is not
+    /// kept on the server; the answer comes back for the patient to adjust and is saved on this iPhone only.
+    func analyzeMeal(_ jpeg: Data, hint: String?, for accountID: UUID) async throws -> MealAnalysis {
+        struct Request: Encodable {
+            let image: String
+            let media_type = "image/jpeg"
+            let hint: String?
+        }
+        let token = try await imagingAccessToken(for: accountID)
+        do {
+            let analysis = try await client.functions.invoke(
+                "analyze-meal",
+                options: FunctionInvokeOptions(headers: ["Authorization": "Bearer \(token)"],
+                                               body: Request(image: jpeg.base64EncodedString(), hint: hint),
+                                               timeoutInterval: 150)
+            ) { data, _ in try MealAnalysis.decode(data) }
+            guard user?.id == accountID else { throw URLError(.userAuthenticationRequired) }
+            return analysis
+        } catch FunctionsError.httpError(let status, _) {
+            throw MealAnalysisError(status: status)
+        } catch FunctionsError.relayError {
+            throw MealAnalysisError.unavailable
+        } catch is DecodingError {
+            throw MealAnalysisError.unavailable
+        }
     }
 
     /// The conversation with the care team, through the server functions (never the table directly).
