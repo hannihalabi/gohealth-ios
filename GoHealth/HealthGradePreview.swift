@@ -511,11 +511,6 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             if scanning {
                 scanTopBar
                     .transition(.move(edge: .top).combined(with: .opacity))
-            } else {
-                introHeader
-                    .opacity(introReady ? 1 : 0)
-                    .offset(y: introReady ? 0 : -10)
-                    .transition(.opacity)
             }
 
             stage
@@ -537,6 +532,9 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         .padding(.bottom, scanning ? 8 : 34)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .top) {
+            if !scanning { introHeading }
+        }
         .background { scannerBackdrop }
     }
 
@@ -551,39 +549,20 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     /*
      The start page is a dark lab: the figure stands as a glowing hologram on a grid floor, scan lines running through
-     it and light rising from its platform. As the tab opens the hologram builds up from its platform, then the title
-     and the one button arrive; what the grade means comes after the scan. The scan runs in the same lab, on the
-     hologram: glowing markers on the body and callouts that count the measurements before they settle on the average.
+     it and light rising from its platform. No title: the tab bar already names the page, and the hologram gets the
+     height. As the tab opens the hologram builds up from its platform, then the one button arrives; what the grade
+     means comes after the scan. The scan runs in the same lab, on the hologram: glowing markers on the body and
+     callouts that count the measurements before they settle on the average. The scan's top bar and the results still
+     say the data is test data.
      */
 
-    /// The title with the test badge beside it, or under it when large text leaves no room.
-    private var introHeader: some View {
-        let title = Text("Hälsobetyg")
-            .font(.largeTitle.bold())
-            .tracking(-0.6)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+    /// The page title for VoiceOver only; on screen the hologram stands alone.
+    private var introHeading: some View {
+        Text("Hälsobetyg")
+            .font(.caption)
+            .foregroundStyle(.clear)
+            .accessibilityLabel("Hälsobetyg, testdata")
             .accessibilityAddTraits(.isHeader)
-        let badge = Text("Testdata")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(.white.opacity(0.75))
-            .padding(.vertical, 4)
-            .padding(.horizontal, 9)
-            .overlay { Capsule().strokeBorder(.white.opacity(0.28)) }
-            .fixedSize()
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center) {
-                title.fixedSize()
-                Spacer(minLength: 8)
-                badge
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                title
-                badge
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .foregroundStyle(.white)
     }
 
     private var introControls: some View {
@@ -833,17 +812,20 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                         .transition(.opacity)
                 }
             }
-            .overlay {
-                if phase == .scanning {
-                    TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-                        hud(size: size, now: context.date)
-                    }
-                    .transition(.opacity)
-                }
-            }
         }
         .clipShape(shape)
         .overlay { shape.strokeBorder(currentTint.opacity(phase == .scanning ? 0.28 : card ? 0.18 : 0)) }
+        // The markers and callouts lie over the frame, so the rounded corners never cut a callout.
+        .overlay {
+            if phase == .scanning {
+                GeometryReader { proxy in
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                        hud(size: proxy.size, now: context.date)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -944,7 +926,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     // MARK: Markers on the body
 
     private let labelWidth: CGFloat = 98
-    private let labelInset: CGFloat = 8
+    private let labelInset: CGFloat = 10
+    /// How far a callout's centre keeps from the top and bottom of the stage: half its height and a margin,
+    /// so a callout high on the body (sleep, at the head) stays whole inside the frame on smaller phones too.
+    private let labelClearance: CGFloat = 50
     /// The share of a step during which its callout counts the measurements, before it settles on the average.
     private let countingShare = 0.72
 
@@ -955,7 +940,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private func labelCenter(_ source: HealthGradeSource, in size: CGSize) -> CGPoint {
         let x = source.labelOnLeft ? labelInset + labelWidth / 2 : size.width - labelInset - labelWidth / 2
-        return CGPoint(x: x, y: source.labelY * size.height * figureShare)
+        let y = source.labelY * size.height * figureShare
+        return CGPoint(x: x, y: min(max(y, labelClearance), size.height - labelClearance))
     }
 
     /// 0 hidden, 1 fully shown: a marker appears as its source is read and stays.
@@ -1090,11 +1076,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     private var scanPanel: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
             let progress = stepProgress(context.date)
+            // Only what is read now and how far the scan has come, so the hologram keeps the height.
             VStack(alignment: .leading, spacing: 14) {
-                possibleGrades
-                Rectangle()
-                    .fill(plum.opacity(0.07))
-                    .frame(height: 1)
                 currentStep(progress: progress)
                 segments(progress: progress)
             }
@@ -1110,53 +1093,6 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(0.14)) }
         .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
         .accessibilityElement(children: .combine)
-    }
-
-    private var possibleGrades: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Möjliga betyg")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.6))
-                Text(topUnlocked ? "A är möjligt" : "A kräver blodprover")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(topUnlocked ? gold : .white.opacity(0.85))
-                    .contentTransition(.opacity)
-            }
-            Spacer(minLength: 6)
-            HStack(spacing: 5) {
-                ForEach(HealthGrade.allCases, id: \.self) { grade in
-                    miniChip(grade)
-                }
-            }
-        }
-    }
-
-    private func miniChip(_ grade: HealthGrade) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 9)
-        let golden = grade.isTop && topUnlocked
-        return Text(grade.rawValue)
-            .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundStyle(golden ? ink : .white.opacity(grade.isTop ? 0.35 : 0.45 + 0.5 * grade.position))
-            .frame(width: 30, height: 32)
-            .background {
-                if golden {
-                    shape.fill(GradePalette.goldGradient)
-                } else {
-                    shape.fill(.white.opacity(0.08))
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if grade.isTop {
-                    Image(systemName: topUnlocked ? "crown.fill" : "lock.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(topUnlocked ? ink.opacity(0.7) : .white.opacity(0.5))
-                        .contentTransition(.symbolEffect(.replace))
-                        .padding(3)
-                }
-            }
-            .scaleEffect(golden ? 1.08 : 1)
-            .shadow(color: golden ? gold.opacity(0.7) : .clear, radius: 8, y: 2)
     }
 
     private func currentStep(progress: Double) -> some View {
