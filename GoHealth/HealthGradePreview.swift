@@ -201,6 +201,17 @@ private enum HealthGradeSource: CaseIterable {
         }
     }
 
+    /// Under the settled value on the scanner's callout: what the average was drawn from, or where the entry is from.
+    func settledCaption(_ count: Int) -> String {
+        switch self {
+        case .sleep, .breathing: "Snitt · \(grouped(count)) nätter"
+        case .activity: "Snitt · \(grouped(count)) dagar"
+        case .pulse, .recovery: "Snitt · \(grouped(count)) mätn."
+        case .bloodTests: "\(grouped(count)) analyser"
+        case .imaging, .vaccinations: "Från journalen"
+        }
+    }
+
     func dataPoints(_ period: HealthGradePeriod) -> Int {
         switch self {
         case .sleep, .breathing, .activity: period.days
@@ -421,6 +432,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     @State private var report: HealthGradeReport?
     @State private var exploredGrade: HealthGrade?
     @State private var revealCards = false
+    /// 0 to 1 as the hologram builds up from its platform when the page opens.
+    @State private var materialized: CGFloat = 0
+    /// The title and the button arrive once the figure stands.
+    @State private var introReady = false
 
     private let steps = HealthGradeSource.scanOrder
     private let preparation = 2.6
@@ -452,8 +467,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        // Dark text would vanish in the dark lab, and the reveal fills the screen.
-        .statusBarHidden(phase == .reveal || phase == .intro)
+        // Dark text would vanish in the dark lab, where the scan now runs too, and the reveal fills the screen.
+        .statusBarHidden(phase != .results)
         .sensoryFeedback(.selection, trigger: stepIndex) { previous, current in current > previous && current >= 0 }
         .sensoryFeedback(.success, trigger: topUnlocked) { _, unlocked in unlocked }
         .task(id: run) { await playScan() }
@@ -465,22 +480,41 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .onDisappear { immersive.wrappedValue = false }
+        .onAppear(perform: materialize)
+    }
+
+    /// Opening the tab: the hologram builds up from its platform, then the title and the button arrive.
+    private func materialize() {
+        guard materialized < 1 else { return }
+        guard !reduceMotion else {
+            materialized = 1
+            introReady = true
+            return
+        }
+        withAnimation(.easeOut(duration: 1.6)) { materialized = 1 }
+        withAnimation(.spring(response: 0.7, dampingFraction: 0.86).delay(0.9)) { introReady = true }
     }
 
     // MARK: Start and scan
 
+    /// The colour of the source being read, light enough to glow in the dark lab.
     private var currentTint: Color {
-        stepIndex >= 0 && stepIndex < steps.count && !scanComplete ? steps[stepIndex].tint : rose
+        stepIndex >= 0 && stepIndex < steps.count && !scanComplete ? steps[stepIndex].resultTint : softPink
     }
+
+    /// The drawn figure stands as a hologram on 90 % of the stage; a 3D avatar fills its card.
+    private var figureShare: CGFloat { flatFigure ? 0.9 : 1 }
 
     private var scanner: some View {
         let scanning = phase == .scanning
-        return VStack(spacing: scanning ? 14 : 10) {
+        return VStack(spacing: scanning ? 12 : 10) {
             if scanning {
                 scanTopBar
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else {
                 introHeader
+                    .opacity(introReady ? 1 : 0)
+                    .offset(y: introReady ? 0 : -10)
                     .transition(.opacity)
             }
 
@@ -492,39 +526,34 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 introControls
+                    .opacity(introReady ? 1 : 0)
+                    .offset(y: introReady ? 0 : 18)
                     .transition(.opacity)
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, scanning ? 4 : 14)
-        .padding(.bottom, scanning ? 8 : 14)
+        // On the start page the button stands well clear of the tab bar and the raised home button in it.
+        .padding(.bottom, scanning ? 8 : 34)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { scannerBackdrop }
     }
 
-    /// Light while scanning; on the start page the dark lab lies over it, and fades as the scan starts.
+    /// The dark lab, for the start page and the scan alike.
     private var scannerBackdrop: some View {
-        ZStack {
-            Color(red: 0.975, green: 0.963, blue: 0.977)
-            RadialGradient(colors: [rose.opacity(0.10), .clear], center: .top, startRadius: 0, endRadius: 440)
-            RadialGradient(colors: [violet.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 400)
-            if phase == .intro {
-                labBackdrop
-                    .transition(.opacity)
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+        labBackdrop
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 
     // MARK: The start page
 
     /*
      The start page is a dark lab: the figure stands as a glowing hologram on a grid floor, scan lines running through
-     it and light rising from its platform. Only the title and one button; what the grade means comes after the scan.
-     When the scan starts the lights come on: the lab fades, the hologram becomes the figure on its white card and the
-     scan runs as before.
+     it and light rising from its platform. As the tab opens the hologram builds up from its platform, then the title
+     and the one button arrive; what the grade means comes after the scan. The scan runs in the same lab, on the
+     hologram: glowing markers on the body and callouts that count the measurements before they settle on the average.
      */
 
     /// The title with the test badge beside it, or under it when large text leaves no room.
@@ -624,6 +653,22 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             labLayer(size, figure: figure, front: true)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
+        // Built from the platform up as the page opens.
+        .mask(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: size.height * (0.04 + 0.96 * materialized) + 30)
+        }
+        .overlay(alignment: .top) {
+            // The bright edge where the hologram is being built.
+            Capsule()
+                .fill(LinearGradient(colors: [.clear, softPink, .white, softPink, .clear],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(width: size.width * 0.7, height: 2)
+                .shadow(color: softPink, radius: 10)
+                .offset(y: size.height * (1 - materialized) - 6)
+                .opacity(materialized < 1 ? 1 : 0)
+        }
     }
 
     private func scanLines(time t: Double) -> some View {
@@ -718,10 +763,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             Button(action: cancelScan) {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(plum)
+                    .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
-                    .background(.white, in: Circle())
-                    .overlay { Circle().strokeBorder(plum.opacity(0.08)) }
+                    .background(.white.opacity(0.10), in: Circle())
+                    .overlay { Circle().strokeBorder(.white.opacity(0.18)) }
             }
             .buttonStyle(HealthPressStyle())
             .accessibilityLabel("Avbryt scanningen")
@@ -731,17 +776,17 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             VStack(spacing: 1) {
                 Text(scanComplete ? "Scanning klar" : "Skannar")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(.white)
                     .contentTransition(.opacity)
                 Text("All hälsodata · Testdata")
                     .font(.caption)
-                    .foregroundStyle(plum.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.6))
             }
             Spacer(minLength: 4)
 
             Button("Hoppa över", action: finishScan)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(plum)
+                .foregroundStyle(softPink)
                 .frame(width: 96, alignment: .trailing)
                 .frame(minHeight: 44)
                 .buttonStyle(.plain)
@@ -750,19 +795,25 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private var stage: some View {
         let shape = RoundedRectangle(cornerRadius: 32)
-        // The scan reads the figure on a white card; the start page shows it free, unless it is a 3D avatar.
-        let card = phase != .intro || !flatFigure
+        // The drawn figure stays a hologram through the scan; a 3D avatar keeps its own card.
+        let card = !flatFigure
         return GeometryReader { proxy in
             let size = proxy.size
             ZStack {
                 if card {
                     avatar()
                         .frame(width: size.width, height: size.height)
-                        .background(.white)
-                        .overlay { scanGuides(currentTint) }
+                        .background(.white.opacity(0.06))
+                        .overlay { if phase == .scanning { scanGuides(currentTint) } }
                         .transition(.opacity)
                 } else {
                     hologram(size: size)
+                        .overlay {
+                            if phase == .scanning {
+                                scanGuides(currentTint)
+                                    .transition(.opacity)
+                            }
+                        }
                         .transition(.opacity)
                 }
             }
@@ -792,8 +843,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(currentTint.opacity(card ? 0.22 : 0)) }
-        .shadow(color: plum.opacity(card ? 0.08 : 0), radius: 24, y: 10)
+        .overlay { shape.strokeBorder(currentTint.opacity(phase == .scanning ? 0.28 : card ? 0.18 : 0)) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -893,16 +943,19 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     // MARK: Markers on the body
 
-    private let labelWidth: CGFloat = 94
-    private let labelInset: CGFloat = 10
+    private let labelWidth: CGFloat = 98
+    private let labelInset: CGFloat = 8
+    /// The share of a step during which its callout counts the measurements, before it settles on the average.
+    private let countingShare = 0.72
 
     private func anchorPoint(_ source: HealthGradeSource, in size: CGSize) -> CGPoint {
-        CGPoint(x: size.width / 2 + source.anchor.x * size.height, y: source.anchor.y * size.height)
+        let figure = size.height * figureShare
+        return CGPoint(x: size.width / 2 + source.anchor.x * figure, y: source.anchor.y * figure)
     }
 
     private func labelCenter(_ source: HealthGradeSource, in size: CGSize) -> CGPoint {
         let x = source.labelOnLeft ? labelInset + labelWidth / 2 : size.width - labelInset - labelWidth / 2
-        return CGPoint(x: x, y: source.labelY * size.height)
+        return CGPoint(x: x, y: source.labelY * size.height * figureShare)
     }
 
     /// 0 hidden, 1 fully shown: a marker appears as its source is read and stays.
@@ -927,30 +980,35 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                     let edge = CGPoint(x: center.x + (source.labelOnLeft ? labelWidth / 2 : -labelWidth / 2), y: center.y)
                     var layer = context
                     layer.opacity = shown
+                    let glow = source.resultTint
                     var line = Path()
                     line.move(to: edge)
                     line.addLine(to: CGPoint(x: edge.x + (source.labelOnLeft ? 10 : -10), y: edge.y))
                     line.addLine(to: anchor)
-                    layer.stroke(line, with: .color(source.tint.opacity(0.6)),
+                    layer.stroke(line, with: .color(glow.opacity(0.7)),
                                  style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 3]))
+                    // A soft halo, then the marker itself, so it glows on the hologram.
+                    layer.fill(Path(ellipseIn: CGRect(x: anchor.x - 11, y: anchor.y - 11, width: 22, height: 22)),
+                               with: .radialGradient(Gradient(colors: [glow.opacity(0.55), glow.opacity(0)]),
+                                                     center: anchor, startRadius: 0, endRadius: 11))
                     layer.fill(Path(ellipseIn: CGRect(x: anchor.x - 3.5, y: anchor.y - 3.5, width: 7, height: 7)),
-                               with: .color(source.tint))
+                               with: .color(.white))
                     layer.stroke(Path(ellipseIn: CGRect(x: anchor.x - 7, y: anchor.y - 7, width: 14, height: 14)),
-                                 with: .color(source.tint.opacity(0.35)), lineWidth: 1)
+                                 with: .color(glow.opacity(0.6)), lineWidth: 1)
                     if index == active && !reduceMotion {
                         let radius = 7 + 18 * pingPhase
                         var pingLayer = context
                         pingLayer.opacity = 1 - pingPhase
                         pingLayer.stroke(Path(ellipseIn: CGRect(x: anchor.x - radius, y: anchor.y - radius,
                                                                 width: radius * 2, height: radius * 2)),
-                                         with: .color(source.tint), lineWidth: 1.5)
+                                         with: .color(glow), lineWidth: 1.5)
                     }
                 }
             }
             ForEach(Array(steps.enumerated()), id: \.element) { index, source in
                 let shown = visibility(index, progress: progress)
                 if shown > 0 {
-                    hudLabel(source, reading: index == active && progress < 0.72)
+                    hudLabel(source, counting: index == active && progress < countingShare ? progress / countingShare : nil)
                         .scaleEffect(0.85 + 0.15 * shown, anchor: source.labelOnLeft ? .leading : .trailing)
                         .opacity(shown)
                         .position(labelCenter(source, in: size))
@@ -960,34 +1018,71 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         .frame(width: size.width, height: size.height)
     }
 
-    private func hudLabel(_ source: HealthGradeSource, reading: Bool) -> some View {
+    /// A callout on the body. While its source is read it counts the measurements up (`counting` runs 0 to 1);
+    /// then it settles on the average, with the number of measurements under it.
+    private func hudLabel(_ source: HealthGradeSource, counting: Double?) -> some View {
         let alignment: HorizontalAlignment = source.labelOnLeft ? .leading : .trailing
-        let shape = RoundedRectangle(cornerRadius: 11)
+        let shape = RoundedRectangle(cornerRadius: 12)
+        let glow = source.resultTint
+        let total = source.dataPoints(period)
+        let golden = source == .bloodTests && topUnlocked
+        let value: String
+        let caption: String
+        if let counting {
+            value = grouped(Int((Double(total) * counting).rounded()))
+            caption = source.unit
+        } else {
+            value = pending?.short(source) ?? ""
+            caption = source.settledCaption(total)
+        }
         return VStack(alignment: alignment, spacing: 1) {
             HStack(spacing: 4) {
-                Image(systemName: reading ? source.symbol : "checkmark.circle.fill")
+                Image(systemName: counting == nil ? "checkmark.circle.fill" : source.symbol)
                     .font(.system(size: 9, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
                 Text(source.hudTitle.uppercased())
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.4)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(source.tint)
-            Text(reading ? "Analyserar…" : pending?.short(source) ?? "")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(ink)
+            .foregroundStyle(golden ? GradePalette.gold : glow)
+            Text(value)
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text(caption)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.62))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .monospacedDigit()
+            if let counting {
+                Capsule()
+                    .fill(.white.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { proxy in
+                            Capsule().fill(glow).frame(width: proxy.size.width * counting)
+                        }
+                    }
+                    .frame(height: 2)
+                    .padding(.top, 3)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .frame(width: labelWidth, alignment: source.labelOnLeft ? .leading : .trailing)
-        .background(.white.opacity(0.93), in: shape)
-        .overlay { shape.strokeBorder(source == .bloodTests && topUnlocked ? gold : source.tint.opacity(0.3),
-                                      lineWidth: source == .bloodTests && topUnlocked ? 1.5 : 1) }
-        .shadow(color: source.tint.opacity(0.18), radius: 8, y: 3)
+        .background {
+            shape.fill(Color(red: 0.13, green: 0.05, blue: 0.17).opacity(0.72))
+                .background(.ultraThinMaterial, in: shape)
+                .environment(\.colorScheme, .dark)
+        }
+        .overlay { shape.strokeBorder(golden ? GradePalette.gold : glow.opacity(0.45), lineWidth: golden ? 1.5 : 1) }
+        .shadow(color: (golden ? GradePalette.gold : glow).opacity(0.35), radius: 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(source.title): \(counting == nil ? "\(value), \(caption)" : "räknar \(value) \(caption)")")
     }
 
     // MARK: The scan panel
@@ -1005,9 +1100,15 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             }
         }
         .padding(16)
-        .background(.white, in: RoundedRectangle(cornerRadius: 26))
-        .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(plum.opacity(0.08)) }
-        .shadow(color: plum.opacity(0.08), radius: 20, y: 8)
+        .background {
+            // Dark glass, so the lab and the hologram carry on behind it.
+            RoundedRectangle(cornerRadius: 26)
+                .fill(Color(red: 0.13, green: 0.05, blue: 0.17).opacity(0.55))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+                .environment(\.colorScheme, .dark)
+        }
+        .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(0.14)) }
+        .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
         .accessibilityElement(children: .combine)
     }
 
@@ -1016,10 +1117,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Möjliga betyg")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(plum.opacity(0.65))
+                    .foregroundStyle(.white.opacity(0.6))
                 Text(topUnlocked ? "A är möjligt" : "A kräver blodprover")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(topUnlocked ? GradePalette.goldDeep : ink.opacity(0.7))
+                    .foregroundStyle(topUnlocked ? gold : .white.opacity(0.85))
                     .contentTransition(.opacity)
             }
             Spacer(minLength: 6)
@@ -1036,20 +1137,20 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         let golden = grade.isTop && topUnlocked
         return Text(grade.rawValue)
             .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundStyle(golden ? ink : plum.opacity(grade.isTop ? 0.35 : 0.4 + 0.6 * grade.position))
+            .foregroundStyle(golden ? ink : .white.opacity(grade.isTop ? 0.35 : 0.45 + 0.5 * grade.position))
             .frame(width: 30, height: 32)
             .background {
                 if golden {
                     shape.fill(GradePalette.goldGradient)
                 } else {
-                    shape.fill(plum.opacity(0.06))
+                    shape.fill(.white.opacity(0.08))
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if grade.isTop {
                     Image(systemName: topUnlocked ? "crown.fill" : "lock.fill")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(topUnlocked ? ink.opacity(0.7) : plum.opacity(0.55))
+                        .foregroundStyle(topUnlocked ? ink.opacity(0.7) : .white.opacity(0.5))
                         .contentTransition(.symbolEffect(.replace))
                         .padding(3)
                 }
@@ -1062,20 +1163,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         let preparing = stepIndex < 0
         let source = preparing || scanComplete ? nil : steps[stepIndex]
         let title = scanComplete ? "Räknar fram ditt betyg" : source?.title ?? "Förbereder scanningen"
+        // The measurements are counted in the callouts on the body; the panel tells what is read and why.
         let detail = scanComplete
-            ? "Väger samman \(steps.count) källor till ett betyg från A till E."
+            ? "Väger samman \(grouped(pending?.dataPoints ?? 0)) datapunkter från \(steps.count) källor till ett betyg från A till E."
             : source?.measures ?? "Hämtar din hälsodata från Apple Hälsa och din journal."
-        let count: String
-        if scanComplete {
-            count = "\(grouped(pending?.dataPoints ?? 0)) datapunkter analyserade"
-        } else if let source {
-            let total = source.dataPoints(period)
-            // Large counts tick up while they are read; a handful of journal entries is shown as it is.
-            let shown = total < 50 ? total : Int((Double(total) * min(1, progress / 0.8)).rounded())
-            count = "\(grouped(shown)) \(source.unit)"
-        } else {
-            count = "Ansluter källor…"
-        }
         let symbol = scanComplete ? "checkmark" : source?.symbol ?? "sparkles"
 
         return HStack(spacing: 14) {
@@ -1098,23 +1189,19 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title)
                         .font(.headline)
-                        .foregroundStyle(ink)
+                        .foregroundStyle(.white)
                     Spacer(minLength: 6)
                     if !preparing {
                         Text("\(scanComplete ? steps.count : stepIndex + 1)/\(steps.count)")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(plum.opacity(0.6))
+                            .foregroundStyle(.white.opacity(0.55))
                             .monospacedDigit()
                     }
                 }
                 Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(ink.opacity(0.68))
+                    .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(2, reservesSpace: true)
-                Text(count)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(currentTint)
-                    .monospacedDigit()
             }
         }
     }
@@ -1124,11 +1211,11 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             ForEach(steps.indices, id: \.self) { index in
                 let fill = scanComplete || index < stepIndex ? 1 : index == stepIndex ? progress : 0
                 Capsule()
-                    .fill(plum.opacity(0.08))
+                    .fill(.white.opacity(0.10))
                     .overlay(alignment: .leading) {
                         GeometryReader { proxy in
                             Capsule()
-                                .fill(LinearGradient(colors: [steps[index].tint, rose], startPoint: .leading, endPoint: .trailing))
+                                .fill(LinearGradient(colors: [steps[index].resultTint, softPink], startPoint: .leading, endPoint: .trailing))
                                 .frame(width: proxy.size.width * fill)
                         }
                     }

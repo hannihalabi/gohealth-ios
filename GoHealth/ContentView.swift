@@ -59,6 +59,16 @@ private struct NavigationBarSurface: Shape {
     }
 }
 
+/// The tab bar's surface with its raised middle inside the frame, for a glass effect that should not spill outside it.
+private struct RaisedNavigationBarSurface: Shape {
+    static let rise: CGFloat = 14
+
+    func path(in rect: CGRect) -> Path {
+        NavigationBarSurface().path(in: CGRect(x: rect.minX, y: rect.minY + Self.rise,
+                                               width: rect.width, height: max(0, rect.height - Self.rise)))
+    }
+}
+
 private struct SoftHomeGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let drawing = Path { path in
@@ -330,6 +340,7 @@ struct ContentView: View {
     @State private var selectedTab: DashboardTab = .home
     /// The health grade's scan and assistant fill the screen; the tab bar steps aside meanwhile.
     @State private var gradeImmersive = false
+    @State private var glassBarHeight: CGFloat = 0
     @State private var selectedOrgan: BodyOrgan?
     @State private var homePanel: HomePanel?
     @State private var homePanelProgress: CGFloat = 0
@@ -644,6 +655,12 @@ struct ContentView: View {
         }
     }
 
+    /// On Hälsobetyg the tab bar is glass over the dark lab, so the hologram carries on behind it.
+    private var glassTabBar: Bool { selectedTab == .recovery }
+
+    /// The room a page under the glass tab bar keeps free at the bottom.
+    private var glassBarInset: CGFloat { glassTabBar && !gradeImmersive ? glassBarHeight : 0 }
+
     private var dashboard: some View {
         VStack(spacing: 0) {
             NavigationStack {
@@ -669,7 +686,9 @@ struct ContentView: View {
                                 openVaccinations: { showSummarySource(.vaccinations) },
                                 openImaging: { showSummarySource(.imaging) }
                             )
+                            .safeAreaPadding(.bottom, glassBarInset)
                         }
+                        .safeAreaPadding(.bottom, glassBarInset)
                     case .more: morePage
                     }
                 }
@@ -690,8 +709,16 @@ struct ContentView: View {
             }
             .coordinateSpace(name: HomePanel.messages.coordinateSpace)
 
-            if !gradeImmersive {
-                tabBar
+            if !glassTabBar && !gradeImmersive {
+                tabBar(glass: false)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            // Over the page, which reaches under it; the page keeps its controls above it with glassBarInset.
+            if glassTabBar && !gradeImmersive {
+                tabBar(glass: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { glassBarHeight = $0 }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -778,8 +805,11 @@ struct ContentView: View {
         }
     }
 
-    private var tabBar: some View {
-        VStack(spacing: 0) {
+    private func tabBar(glass: Bool) -> some View {
+        // On glass the labels are light, and the selected tab glows pink instead of the darker accent.
+        let selectedColor = glass ? GradePalette.softPink : accent
+        let idleColor = glass ? Color.white.opacity(0.68) : Color.secondary
+        return VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(DashboardTab.allCases, id: \.self) { tab in
                     let selected = selectedTab == tab
@@ -800,7 +830,7 @@ struct ContentView: View {
                     } label: {
                         VStack(spacing: 5) {
                             if tab == .home {
-                                homeNavigationIcon(selected: selected)
+                                homeNavigationIcon(selected: selected, glass: glass)
                             } else {
                                 Image(systemName: tab.symbol)
                                     .font(.system(size: 21, weight: selected ? .semibold : .regular))
@@ -812,7 +842,7 @@ struct ContentView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.72)
                         }
-                        .foregroundStyle(selected ? accent : Color.secondary)
+                        .foregroundStyle(selected ? selectedColor : idleColor)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .padding(.horizontal, 3)
                         .contentShape(Rectangle())
@@ -827,23 +857,47 @@ struct ContentView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedTab)
         }
         .background {
-            NavigationBarSurface()
-                .fill(.white)
-                .ignoresSafeArea(edges: .bottom)
+            if glass {
+                glassBarSurface
+            } else {
+                NavigationBarSurface()
+                    .fill(.white)
+                    .ignoresSafeArea(edges: .bottom)
+            }
         }
         .overlay(alignment: .top) {
             NavigationBarTopEdge()
-                .stroke(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
+                .stroke(glass ? Color.white.opacity(0.22) : Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
                 .frame(height: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    private func homeNavigationIcon(selected: Bool) -> some View {
+    /// Liquid Glass where the system has it, otherwise a dark frosted material; either way the lab shows through.
+    @ViewBuilder
+    private var glassBarSurface: some View {
+        let tint = Color(red: 0.16, green: 0.05, blue: 0.20)
+        Group {
+            if #available(iOS 26.0, *) {
+                Color.clear
+                    .glassEffect(.regular.tint(tint.opacity(0.35)), in: RaisedNavigationBarSurface())
+            } else {
+                RaisedNavigationBarSurface()
+                    .fill(tint.opacity(0.35))
+                    .background(.ultraThinMaterial, in: RaisedNavigationBarSurface())
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .padding(.top, -RaisedNavigationBarSurface.rise)
+        .ignoresSafeArea(edges: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    private func homeNavigationIcon(selected: Bool, glass: Bool = false) -> some View {
         ZStack {
             Circle()
-                .fill(.white)
+                .fill(glass ? AnyShapeStyle(.white.opacity(0.10)) : AnyShapeStyle(.white))
             Circle()
                 .strokeBorder(homeGradient, lineWidth: selected ? 2.4 : 2)
                 .opacity(selected ? 1 : 0.65)
