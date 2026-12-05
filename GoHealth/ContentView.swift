@@ -1646,66 +1646,46 @@ struct ContentView: View {
         profilePhotoData = jpeg
     }
 
+    /// Aktivitet: the header as on Home, then today, the week and every measurement as graphs.
     private var activityPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Text("Aktivitet idag").font(.title3.bold())
-                let activity = health.readings(in: "Aktivitet idag")
+        VStack(spacing: 0) {
+            profileHeader
+            Group {
                 if !healthLinked {
                     connectHealthPrompt
-                } else if activity.isEmpty && health.workouts.isEmpty {
-                    ContentUnavailableView("Ingen aktivitet ännu", systemImage: "figure.walk")
-                }
-                measurementGrid(activity)
-                workoutSection
-            }
-            .padding(20)
-        }
-        .background(pageBackground)
-        .refreshable { await syncHealth() }
-        .navigationTitle("Aktivitet")
-    }
-
-    private var measurementsPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Dina mätvärden")
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                if !healthLinked {
-                    connectHealthPrompt
-                } else if health.readings.isEmpty {
+                } else if health.readings.isEmpty && health.workouts.isEmpty {
                     if health.isLoading {
                         ProgressView("Hämtar mätvärden…")
-                            .frame(maxWidth: .infinity)
                     } else {
-                        ContentUnavailableView(
-                            "Inga mätningar ännu",
-                            systemImage: "heart.text.square",
-                            description: Text("Kontrollera GoHealths åtkomst i Apple Hälsa och att dina enheter har synkroniserat.")
-                        )
+                        ContentUnavailableView("Ingen aktivitet ännu", systemImage: "figure.walk",
+                                               description: Text("Kontrollera GoHealths åtkomst i Apple Hälsa."))
                     }
                 } else {
-                    measurementGrid(orderedReadings)
-                }
-
-                if healthLinked {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(health.message).font(.footnote)
-                        Text(isBeta
-                             ? "Testvärdena visar hur din översikt och historik fungerar."
-                             : "Värdena är inte en medicinsk bedömning. Apple Hälsa kan innehålla data från flera enheter och appar; källan visas under varje mätning.")
-                            .font(.caption)
+                    ActivityDashboard(health: health, isBeta: isBeta, refresh: { await syncHealth() }) { reading in
+                        historyView(for: reading)
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(pageBackground)
         }
+        .navigationTitle("Aktivitet")
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// The measurements now live in Aktivitet; this tab waits for what comes next.
+    private var measurementsPage: some View {
+        ContentUnavailableView {
+            Label("Mätvärden", systemImage: "waveform.path.ecg")
+        } description: {
+            Text("Dina mätvärden finns nu under Aktivitet.")
+        } actions: {
+            Button("Öppna Aktivitet") { selectedTab = .activity }
+                .buttonStyle(.borderedProminent)
+                .tint(accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(pageBackground)
-        .refreshable { await syncHealth() }
         .navigationTitle("Mätvärden")
     }
 
@@ -1952,50 +1932,6 @@ struct ContentView: View {
         .navigationTitle("Inställningar")
     }
 
-    private func measurementGrid(_ readings: [HealthReading]) -> some View {
-        LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(readings) { reading in
-                NavigationLink {
-                    historyView(for: reading)
-                        .toolbar(.visible, for: .navigationBar)
-                } label: {
-                    readingCard(reading)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var workoutSection: some View {
-        if !health.workouts.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Senaste träningspassen").font(.title3.bold())
-                VStack(spacing: 0) {
-                    ForEach(health.workouts) { workout in
-                        HStack(alignment: .top, spacing: 14) {
-                            Image(systemName: "figure.run")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.orange)
-                                .frame(width: 42, height: 42)
-                                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(workout.title).font(.subheadline.weight(.semibold))
-                                Text(workout.detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(16)
-                        if workout.id != health.workouts.last?.id {
-                            Divider().padding(.leading, 72)
-                        }
-                    }
-                }
-                .background(.white, in: RoundedRectangle(cornerRadius: 22))
-            }
-        }
-    }
-
     @ViewBuilder
     private func historyView(for reading: HealthReading) -> some View {
         if reading.id == "steps" {
@@ -2016,50 +1952,6 @@ struct ContentView: View {
         case "active-energy": .orange
         default: .purple
         }
-    }
-
-    private func readingCard(_ reading: HealthReading) -> some View {
-        let color = metricColor(reading)
-        let detail = reading.detail.replacingOccurrences(of: " · Visa historik", with: "")
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: reading.icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 36, height: 36)
-                    .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            Text(reading.title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(reading.value)
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                Text(reading.unit)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            Spacer(minLength: 0)
-            Text(detail)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.black.opacity(0.035), lineWidth: 1))
-        .shadow(color: .black.opacity(0.025), radius: 10, y: 4)
-        .accessibilityElement(children: .combine)
     }
 }
 

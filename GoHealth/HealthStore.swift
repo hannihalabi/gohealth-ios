@@ -45,6 +45,11 @@ struct WorkoutReading: Identifiable {
     let id: UUID
     let title: String
     let detail: String
+    /// For the activity charts; nil where the workout did not say.
+    var start: Date? = nil
+    var minutes: Double? = nil
+    var kilometers: Double? = nil
+    var symbol = "figure.mixed.cardio"
 }
 
 @MainActor
@@ -159,11 +164,16 @@ final class HealthStore: ObservableObject {
         readings.append(HealthReading(id: "fev1-fvc", section: "Lungfunktion", title: "FEV₁/FVC", icon: "lungs.fill",
                                       value: histories["fev1-fvc"]?.first?.value ?? "—", unit: "%",
                                       detail: "Testdata · Beräknad kvot · Visa historik"))
-        let sessions = [("Löpning", 1, "35 min · 5,2 km"), ("Styrketräning", 2, "45 min"),
-                        ("Promenad", 3, "52 min · 4,1 km"), ("Cykling", 5, "60 min · 22 km")]
-        workouts = sessions.map { title, offset, summary in
+        let sessions: [(String, Int, String, Double, Double?, String)] = [
+            ("Löpning", 1, "35 min · 5,2 km", 35, 5.2, "figure.run"),
+            ("Styrketräning", 2, "45 min", 45, nil, "figure.strengthtraining.traditional"),
+            ("Promenad", 3, "52 min · 4,1 km", 52, 4.1, "figure.walk"),
+            ("Cykling", 5, "60 min · 22 km", 60, 22, "figure.outdoor.cycle")
+        ]
+        workouts = sessions.map { title, offset, summary, minutes, kilometers, symbol in
             WorkoutReading(id: UUID(), title: title,
-                           detail: "\(date(offset).formatted(date: .abbreviated, time: .shortened)) · \(summary) · Testdata")
+                           detail: "\(date(offset).formatted(date: .abbreviated, time: .shortened)) · \(summary) · Testdata",
+                           start: date(offset), minutes: minutes, kilometers: kilometers, symbol: symbol)
         }
         message = "Betaprofil med testvärden och 30 dagars historik."
     }
@@ -640,7 +650,8 @@ final class HealthStore: ObservableObject {
         metricHistoryErrors[metric.id] = nil
         do {
             metricHistory[metric.id] = try await dailyHistory(type: metric.type, unit: metric.unit, end: end).map {
-                MetricHistoryEntry(id: String($0.date.timeIntervalSince1970), date: $0.date, value: metric.transform($0.count), detail: "Dagssumma · Apple Hälsa")
+                MetricHistoryEntry(id: String($0.date.timeIntervalSince1970), date: $0.date, value: metric.transform($0.count), detail: "Dagssumma · Apple Hälsa",
+                                   numericValue: $0.count)
             }
         } catch {
             metricHistory[metric.id] = []
@@ -698,7 +709,25 @@ final class HealthStore: ObservableObject {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
         return await samples(type: workoutType, predicate: predicate, limit: 10).compactMap { sample in
             guard let workout = sample as? HKWorkout else { return nil }
-            return WorkoutReading(id: workout.uuid, title: workoutName(workout.workoutActivityType), detail: "\((workout.duration / 60).formatted(.number.precision(.fractionLength(0)))) min · \(workout.sourceRevision.source.name) · \(workout.startDate.formatted(date: .abbreviated, time: .shortened))")
+            let distance = [HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming)]
+                .lazy.compactMap { workout.statistics(for: $0)?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) }
+                .first
+            return WorkoutReading(id: workout.uuid, title: workoutName(workout.workoutActivityType), detail: "\((workout.duration / 60).formatted(.number.precision(.fractionLength(0)))) min · \(workout.sourceRevision.source.name) · \(workout.startDate.formatted(date: .abbreviated, time: .shortened))",
+                                  start: workout.startDate, minutes: workout.duration / 60,
+                                  kilometers: distance.flatMap { $0 > 0 ? $0 : nil },
+                                  symbol: workoutSymbol(workout.workoutActivityType))
+        }
+    }
+
+    private func workoutSymbol(_ type: HKWorkoutActivityType) -> String {
+        switch type {
+        case .walking: "figure.walk"
+        case .running: "figure.run"
+        case .cycling: "figure.outdoor.cycle"
+        case .swimming: "figure.pool.swim"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: "figure.strengthtraining.traditional"
+        case .hiking: "figure.hiking"
+        default: "figure.mixed.cardio"
         }
     }
 

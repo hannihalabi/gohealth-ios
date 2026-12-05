@@ -35,6 +35,7 @@
 		EBFF01000000000000000001 /* Spirometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF01000000000000000002 /* Spirometry.swift */; };
 		EBFF02000000000000000001 /* GarminSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF02000000000000000002 /* GarminSteps.swift */; };
 		EBFF03000000000000000001 /* SleepNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF03000000000000000002 /* SleepNights.swift */; };
+		EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA1000000000000000002 /* ActivityDashboard.swift */; };
 		EBFF04000000000000000001 /* AppVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF04000000000000000002 /* AppVersions.swift */; };
 		EBFF05000000000000000001 /* AppVersionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF05000000000000000002 /* AppVersionViews.swift */; };
 		AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */; };
@@ -72,6 +73,7 @@
 		EBFF01000000000000000002 /* Spirometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spirometry.swift; sourceTree = "<group>"; };
 		EBFF02000000000000000002 /* GarminSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminSteps.swift; sourceTree = "<group>"; };
 		EBFF03000000000000000002 /* SleepNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNights.swift; sourceTree = "<group>"; };
+		EBFFA1000000000000000002 /* ActivityDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityDashboard.swift; sourceTree = "<group>"; };
 		EBFF04000000000000000002 /* AppVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersions.swift; sourceTree = "<group>"; };
 		EBFF05000000000000000002 /* AppVersionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppVersionViews.swift; sourceTree = "<group>"; };
 		AABBCCDDEE00000000000106 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 				EBFF01000000000000000002 /* Spirometry.swift */,
 				EBFF02000000000000000002 /* GarminSteps.swift */,
 				EBFF03000000000000000002 /* SleepNights.swift */,
+				EBFFA1000000000000000002 /* ActivityDashboard.swift */,
 				EBFF04000000000000000002 /* AppVersions.swift */,
 				EBFF05000000000000000002 /* AppVersionViews.swift */,
 				AABBCCDDEE00000000000002 /* RecoveryDemoView.swift */,
@@ -274,6 +277,7 @@
 				EBFF01000000000000000001 /* Spirometry.swift in Sources */,
 				EBFF02000000000000000001 /* GarminSteps.swift in Sources */,
 				EBFF03000000000000000001 /* SleepNights.swift in Sources */,
+				EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */,
 				EBFF04000000000000000001 /* AppVersions.swift in Sources */,
 				EBFF05000000000000000001 /* AppVersionViews.swift in Sources */,
 				EBCC01000000000000000001 /* ClinicalRecords.swift in Sources */,
