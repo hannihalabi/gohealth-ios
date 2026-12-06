@@ -49,18 +49,27 @@ enum BalancePalette {
         }
     }
 
-    /// The activity calendar's five steps, from little to much; grey where nothing was measured.
+    /// The activity calendar's five steps, from orange for a low day through yellow to green for a high one; grey
+    /// where nothing was measured.
     static func heat(_ value: Double?) -> Color {
         guard let value else { return Color.black.opacity(0.04) }
-        let opacity: Double = switch value {
-        case ..<20: 0.14
-        case ..<40: 0.30
-        case ..<60: 0.50
-        case ..<80: 0.74
-        default: 1
+        switch value {
+        case ..<40: return Color(red: 0.89, green: 0.47, blue: 0.16)
+        case ..<55: return Color(red: 0.97, green: 0.71, blue: 0.45)
+        case ..<70: return Color(red: 0.94, green: 0.87, blue: 0.58)
+        case ..<85: return Color(red: 0.55, green: 0.77, blue: 0.48)
+        default: return Color(red: 0.16, green: 0.55, blue: 0.36)
         }
-        return activity.opacity(opacity)
     }
+
+    /// The two ends of the scale are dark enough for white text.
+    static func heatIsStrong(_ value: Double?) -> Bool {
+        guard let value else { return false }
+        return value < 40 || value >= 85
+    }
+
+    /// A value from each step, for the legend.
+    static let heatSteps: [Double] = [30, 50, 62, 78, 92]
 }
 
 // MARK: - The gauge
@@ -407,11 +416,13 @@ func smooth(_ points: [CGPoint]) -> Path {
 
 // MARK: - The activity calendar
 
-/// Every day as a square in its week, from Monday, coloured by its activity index; today outlined. A tap picks a day.
+/// A month as squares in their weeks, from Monday, each coloured by the day's activity index; today outlined and the
+/// days still to come only drawn. A tap picks a day.
 struct ActivityCalendar: View {
     struct Day: Identifiable {
         let date: Date
         let index: Double?
+        var isFuture = false
         var id: Date { date }
     }
 
@@ -454,17 +465,28 @@ struct ActivityCalendar: View {
     }
 
     private func cell(_ day: Day, order: Int, isToday: Bool, dayNumber: Int) -> some View {
-        let strong = (day.index ?? 0) >= 60
+        let strong = BalancePalette.heatIsStrong(day.index)
         let picked = selection == day.date
+        let numberStyle: AnyShapeStyle = strong ? AnyShapeStyle(.white.opacity(0.8))
+            : day.isFuture ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary)
+        let name = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "sv_SE")))
+        let status = day.isFuture ? "kommande dag"
+            : day.index.map { "aktivitetsindex \(Int($0.rounded()))" } ?? "ingen mätning"
         return Button {
             withAnimation(.easeOut(duration: 0.18)) { selection = picked ? nil : day.date }
         } label: {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(BalancePalette.heat(day.index))
+                .fill(day.isFuture ? Color.clear : BalancePalette.heat(day.index))
+                .overlay {
+                    if day.isFuture {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
+                    }
+                }
                 .overlay(alignment: .topLeading) {
                     Text("\(dayNumber)")
                         .font(.system(size: 8, weight: .medium))
-                        .foregroundStyle(strong ? .white.opacity(0.8) : .secondary)
+                        .foregroundStyle(numberStyle)
                         .padding(.leading, 4)
                         .padding(.top, 3)
                 }
@@ -491,7 +513,8 @@ struct ActivityCalendar: View {
                             .delay(Double(order) * 0.012), value: shown)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "sv_SE")))): \(day.index.map { "aktivitetsindex \(Int($0.rounded()))" } ?? "ingen mätning")")
+        .disabled(day.isFuture)
+        .accessibilityLabel("\(name): \(status)")
     }
 }
 

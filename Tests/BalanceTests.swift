@@ -111,6 +111,10 @@ enum BalanceTests {
         check(weeks.count == 2 && weeks[0][0] == nil && weeks[0][1] == day(1) && weeks[1][3] == day(10)
               && weeks[1][4] == nil, "calendar weeks from Monday")
 
+        let december = BalanceLog.monthDays(of: day(10, 15), calendar: calendar)
+        check(december.count == 31 && december.first == day(1) && december.last == day(31), "all of December")
+        check(BalanceLog.weeks(december, calendar: calendar).count == 5, "December 2026 spans five weeks")
+
         if failures == 0 { print("All balance tests passed") } else { print("\(failures) failed"); exit(1) }
     }
 }

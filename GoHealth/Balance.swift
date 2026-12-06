@@ -313,6 +313,19 @@ struct BalanceLog: Equatable {
         }
     }
 
+    /// Every day of the calendar month that `date` falls in, from the first.
+    static func monthDays(of date: Date, calendar: Calendar) -> [Date] {
+        guard let month = calendar.dateInterval(of: .month, for: date) else { return [] }
+        var days: [Date] = []
+        var day = month.start
+        while day < month.end {
+            days.append(day)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return days
+    }
+
     /// The dates as calendar weeks from Monday, nil before the first and after the last.
     static func weeks(_ dates: [Date], calendar: Calendar) -> [[Date?]] {
         guard let first = dates.first else { return [] }

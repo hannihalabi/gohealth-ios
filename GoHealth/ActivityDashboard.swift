@@ -27,6 +27,9 @@ struct ActivityDashboard<History: View>: View {
     @State private var trendGoal = DailyGoal.steps
     @State private var trendSelection: Date?
     @State private var calendarSelection: Date?
+    /// The month the activity calendar shows; nil for this month.
+    @State private var calendarMonth: Date?
+    @State private var calendarForward = false
     @State private var timelineSelection: Date?
     @State private var showsAbout = false
     /// 0 to 1 as today's columns rise when the page opens.
@@ -77,7 +80,6 @@ struct ActivityDashboard<History: View>: View {
         }
         .onChange(of: period) {
             trendSelection = nil
-            calendarSelection = nil
             timelineSelection = nil
         }
         .sheet(isPresented: $showsAbout) { BalanceAboutView() }
@@ -201,35 +203,27 @@ struct ActivityDashboard<History: View>: View {
                       alignment: .center, spacing: 16) {
                 ForEach(goals) { goal in
                     link(goal) {
-                        GoalColumn(goal: goal, value: value(goal, on: .now), pace: pace(for: goal), grown: grown)
+                        GoalColumn(goal: goal, value: value(goal, on: .now), grown: grown)
                     }
                 }
             }
 
-            paceLegend
+            positionLegend
         }
         .goalPanel()
     }
 
     /// What the tick on a column means, said once, with the tick itself.
-    private var paceLegend: some View {
+    private var positionLegend: some View {
         HStack(spacing: 6) {
             Rectangle()
                 .fill(GoalStyle.ink)
                 .frame(width: 12, height: 2)
-            Text("Takt just nu")
+            Text("Där du är nu")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .accessibilityHidden(true)
-    }
-
-    /// Where an even day would be by now: nothing before seven, all of it by ten in the evening.
-    private func pace(for goal: DailyGoal) -> Double? {
-        guard goal.followsPace else { return nil }
-        let start = calendar.date(bySettingHour: 7, minute: 0, second: 0, of: .now) ?? .now
-        let share = Date.now.timeIntervalSince(start) / (15 * 3600)
-        return min(max(share, 0), 1)
     }
 
     // MARK: Fysisk aktivitet
@@ -367,37 +361,108 @@ struct ActivityDashboard<History: View>: View {
         .goalPanel()
     }
 
+    /// A whole calendar month as a heatmap of the days' activity index, this month first; the arrows or a swipe go
+    /// back to earlier months with data.
     private func calendarPanel(_ log: BalanceLog) -> some View {
-        let window = log.window(period)
-        let days = window.map { ActivityCalendar.Day(date: $0.date, index: ActivityScore($0)?.total) }
+        let today = log.today?.date ?? calendar.startOfDay(for: .now)
+        let current = monthStart(today)
+        let earliest = log.days.first { ActivityScore($0) != nil }.map { monthStart($0.date) } ?? current
+        let month = min(max(calendarMonth.map(monthStart) ?? current, earliest), current)
+        let byDate = Dictionary(log.days.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
+        let days = BalanceLog.monthDays(of: month, calendar: calendar).map { date in
+            ActivityCalendar.Day(date: date, index: byDate[date].flatMap(ActivityScore.init)?.total, isFuture: date > today)
+        }
+        let scored = days.compactMap(\.index)
+        let average = scored.isEmpty ? nil : scored.reduce(0, +) / Double(scored.count)
+        let green = scored.filter { $0 >= 70 }.count
+        let title = month.formatted(.dateTime.month(.wide).year().locale(Self.swedish))
+
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 sectionLabel("Aktivitetskalender")
                 Spacer()
                 HStack(spacing: 3) {
-                    Text("Mindre")
-                    ForEach([10.0, 30, 50, 70, 90], id: \.self) { value in
+                    Text("Lägre")
+                    ForEach(BalancePalette.heatSteps, id: \.self) { value in
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                             .fill(BalancePalette.heat(value))
                             .frame(width: 10, height: 10)
                     }
-                    Text("Mer")
+                    Text("Högre")
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             }
-            ActivityCalendar(days: days, today: log.today?.date ?? .now, selection: $calendarSelection)
-                .id(period)
-            if let selected = calendarSelection, let day = window.first(where: { $0.date == selected }) {
+            HStack(alignment: .center) {
+                monthButton("chevron.left", label: "Föregående månad", enabled: month > earliest) {
+                    showMonth(month, step: -1)
+                }
+                Spacer(minLength: 8)
+                VStack(spacing: 1) {
+                    Text(title.prefix(1).uppercased() + title.dropFirst())
+                        .font(.headline)
+                        .contentTransition(.opacity)
+                    Text(average.map { "Snitt \(Int($0.rounded())) · \(green) av \(scored.count) dagar i grönt" }
+                         ?? "Ingen aktivitet registrerad")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Spacer(minLength: 8)
+                monthButton("chevron.right", label: "Nästa månad", enabled: month < current) {
+                    showMonth(month, step: 1)
+                }
+            }
+            ActivityCalendar(days: days, today: today, selection: $calendarSelection)
+                .id(month)
+                .transition(.asymmetric(insertion: .move(edge: calendarForward ? .trailing : .leading)
+                                                     .combined(with: .opacity),
+                                        removal: .opacity))
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 24).onEnded { drag in
+                        guard abs(drag.translation.width) > max(50, abs(drag.translation.height) * 1.5) else { return }
+                        let step = drag.translation.width < 0 ? 1 : -1
+                        if (step < 0 && month > earliest) || (step > 0 && month < current) { showMonth(month, step: step) }
+                    }
+                )
+            if let selected = calendarSelection, let day = byDate[selected], monthStart(selected) == month {
                 dayDetail(day)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             } else {
-                Text("Varje ruta är en dag med dess aktivitetsindex. Tryck på en dag för att se vad den bestod av.")
+                Text("Varje ruta är en dag, färgad efter aktivitetsindex: grönt är högt och orange lågt. Tryck på en dag för att se vad den bestod av, och svep eller använd pilarna för att byta månad.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
+        .clipped()
         .goalPanel()
+    }
+
+    private func monthButton(_ symbol: String, label: String, enabled: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(enabled ? GoalStyle.ink : Color.secondary.opacity(0.4))
+                .frame(width: 34, height: 34)
+                .background(GoalStyle.page, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    private func showMonth(_ month: Date, step: Int) {
+        guard let next = calendar.date(byAdding: .month, value: step, to: month) else { return }
+        calendarForward = step > 0
+        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) {
+            calendarMonth = next
+            calendarSelection = nil
+        }
+    }
+
+    private func monthStart(_ date: Date) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
     }
 
     private func dayDetail(_ day: BalanceDay) -> some View {
@@ -929,7 +994,7 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Data
 
-    /// The last 90 days from Apple Hälsa as the indexes need them.
+    /// The last year from Apple Hälsa as the indexes and the calendar need it.
     private func makeLog() -> BalanceLog {
         func samples(_ key: String) -> [BalanceLog.Sample] {
             (health.metricHistory[key] ?? []).compactMap { entry in
@@ -950,7 +1015,7 @@ struct ActivityDashboard<History: View>: View {
             ? samples("resting-heart-rate")
             : health.restingHeartRateHistory.map { BalanceLog.Sample(date: $0.date, value: $0.beatsPerMinute) }
         return BalanceLog.make(
-            now: .now, calendar: calendar,
+            now: .now, lookback: 366, calendar: calendar,
             steps: health.stepHistory.map { BalanceLog.Sample(date: $0.date, value: $0.count) },
             energy: samples("active-energy"), distance: samples("distance"),
             workouts: health.workouts.compactMap { workout in
@@ -1090,9 +1155,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Accumulating goals have a pace through the day; last night's sleep and a workout do not.
-    var followsPace: Bool { self != .sleep && self != .training }
-
     /// The measurement behind the goal, for its history and daily values.
     var historyKey: String? {
         switch self {
@@ -1142,12 +1204,12 @@ private extension Locale {
     static let swedish = Locale(identifier: "sv_SE")
 }
 
-/// A goal as a column: the top is the goal, the fill is the day so far, the tick is where an even day would be now.
-/// Past the goal the column is full and a small mark sits on top.
+/// A goal as a column: the top is the goal and the fill is the day so far, capped by a tick that marks where you are.
+/// The tick starts at the bottom in the morning and rises with the fill. Past the goal the column is full, the tick
+/// sits on top and a small mark shows the goal is reached.
 private struct GoalColumn: View {
     let goal: DailyGoal
     let value: Double?
-    let pace: Double?
     let grown: CGFloat
 
     private let height: CGFloat = 112
@@ -1167,12 +1229,10 @@ private struct GoalColumn: View {
             .frame(width: width, height: height)
             // Over the column, so the wider tick never widens the column itself.
             .overlay(alignment: .bottom) {
-                if let pace {
-                    Rectangle()
-                        .fill(GoalStyle.ink)
-                        .frame(width: width + 8, height: 2)
-                        .offset(y: -height * pace + 1)
-                }
+                Rectangle()
+                    .fill(GoalStyle.ink)
+                    .frame(width: width + 8, height: 2)
+                    .offset(y: -height * fill + 1)
             }
             .overlay(alignment: .top) {
                 if progress >= 1 {
