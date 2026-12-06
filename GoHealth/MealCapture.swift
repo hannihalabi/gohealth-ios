@@ -260,7 +260,7 @@ struct MealAIConsentView: View {
                           "Måltiden och en mindre kopia av bilden sparas bara på din iPhone. Du kan ta bort dem när du vill.")
                     point("info.circle", "En uppskattning",
                           "Resultatet är ungefärligt och ersätter inte råd från vården.")
-                    Text("Du kan återkalla godkännandet längst ner på Kost.")
+                    Text("Du kan återkalla godkännandet längst ner under Intag → Kost.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

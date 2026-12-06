@@ -10,7 +10,7 @@ private enum DashboardTab: CaseIterable {
         switch self {
         case .home: "Hem"
         case .activity: "Aktivitet"
-        case .nutrition: "Kost"
+        case .nutrition: "Intag"
         case .recovery: "Hälsobetyg"
         case .more: "Mer"
         }
@@ -20,7 +20,7 @@ private enum DashboardTab: CaseIterable {
         switch self {
         case .home: "house"
         case .activity: "waveform.path.ecg"
-        case .nutrition: "fork.knife"
+        case .nutrition: "carrot"
         case .recovery: "sparkles"
         case .more: "ellipsis"
         }
@@ -360,6 +360,10 @@ struct ContentView: View {
     @StateObject private var vaccinations: VaccinationStore
     @StateObject private var messages: CareMessageStore
     @StateObject private var meals: MealStore
+    /// DH4, the daily question under Intag.
+    @StateObject private var supplements: SupplementStore
+    /// The glucose sensor, through Apple Hälsa; on this iPhone only.
+    @StateObject private var glucose: GlucoseStore
     /// The patient has agreed that meal photos may be sent for AI analysis (App Store guideline 5.1.2).
     @AppStorage private var mealAIConsent: Bool
     private let analyzeMeal: (Data, String?) async throws -> MealAnalysis
@@ -437,6 +441,10 @@ struct ContentView: View {
         ))
         _vaccinations = StateObject(wrappedValue: VaccinationStore(accountID: accountID, isBeta: isBeta))
         _meals = StateObject(wrappedValue: MealStore(accountID: accountID, isBeta: isBeta))
+        _supplements = StateObject(wrappedValue: SupplementStore(accountID: accountID, isBeta: isBeta))
+        // The test sensor follows the test profile's meals.
+        _glucose = StateObject(wrappedValue: GlucoseStore(isBeta: isBeta,
+                                                          meals: isBeta ? NutritionSamples.meals(now: .now) : []))
         _mealAIConsent = AppStorage(wrappedValue: false, "mealAIConsent.\(accountID.uuidString)", store: betaPreferences)
         // The test profile never sends a photo anywhere: it gets an example analysis.
         self.analyzeMeal = isBeta ? { _, _ in
@@ -693,7 +701,8 @@ struct ContentView: View {
                     case .recovery:
                         HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
                                            scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
-                                           allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot) {
+                                           allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot,
+                                           glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now)) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)
@@ -746,8 +755,12 @@ struct ContentView: View {
             }
         }
         .onChange(of: selectedTab) { _, _ in gradeImmersive = false }
-        // Kost and Hälsobetyg both read the meals.
-        .task { meals.load() }
+        // Intag and Hälsobetyg both read the meals, the tablets and the sensor.
+        .task {
+            meals.load()
+            supplements.load()
+            await glucose.prepare()
+        }
         .task(id: scenePhase) {
             if scenePhase == .active && !isBeta { await messages.refreshWhileActive() }
         }
@@ -1702,18 +1715,18 @@ struct ContentView: View {
         NutritionGradeSnapshot.make(NutritionLog(meals: meals.meals), reference: nutritionReference, now: .now)
     }
 
-    /// Kost: the header as on Home, then the meals photographed and what they bring.
+    /// Intag: the header as on Home, the daily DH4 question, then Kost and Blodsocker.
     private var nutritionPage: some View {
         VStack(spacing: 0) {
             profileHeader
-            NutritionDashboard(
-                store: meals, reference: nutritionReference,
+            IntakeDashboard(
+                meals: meals, supplements: supplements, glucose: glucose, reference: nutritionReference,
                 personalReference: healthProfile?.age != nil
                     && (healthProfile?.biologicalSex == .female || healthProfile?.biologicalSex == .male),
                 isBeta: isBeta, hasAIConsent: $mealAIConsent, analyze: analyzeMeal
             )
         }
-        .navigationTitle("Kost")
+        .navigationTitle("Intag")
         .toolbar(.hidden, for: .navigationBar)
     }
 

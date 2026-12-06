@@ -2,13 +2,19 @@ import Charts
 import SwiftUI
 
 /**
- Kost: the patient photographs a meal, AI estimates what is on the plate and its nutrients, and the page shows the
- day, every vitamin and mineral against the Nordic recommendations, the limits, this week against the last, the diet
- score and the meals. The meals stay on this iPhone.
+ Kost, under Intag: the patient photographs a meal, AI estimates what is on the plate and its nutrients, and the page
+ shows the day, every vitamin and mineral against the Nordic recommendations with and without DH4, what DH4 adds, the
+ limits, this week against the last, the diet score and the meals. The meals stay on this iPhone. Intag holds the
+ scrolling and the page's background.
  */
 struct NutritionDashboard: View {
     @ObservedObject var store: MealStore
+    @ObservedObject var supplements: SupplementStore
     let reference: NutritionReference
+    /// Med DH4: the food plus one tablet a day. Intag owns it, so answering the daily question can switch it.
+    @Binding var withDH4: Bool
+    /// The sensor's readings, for a meal's glucose answer.
+    var glucose: GlucoseLog? = nil
     /// False when the profile lacks sex or age and the values are for an average adult.
     var personalReference = true
     var isBeta = false
@@ -31,35 +37,33 @@ struct NutritionDashboard: View {
     @State private var captureSource: MealCaptureSource?
     @State private var showsAllMeals = false
     @State private var showsConsentWithdrawal = false
+    @State private var showsAllDH4 = false
+    @State private var showsDH4Content = false
 
     private let now = Date.now
 
+    private var product: SupplementProduct { supplements.product }
+
     var body: some View {
         let log = NutritionLog(meals: store.meals)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                MealCaptureCard(isBeta: isBeta) { captureSource = $0 }
-                if store.loadFailed {
-                    loadFailedPanel
-                } else if log.meals.isEmpty {
-                    introPanel
-                } else {
-                    todayPanel(log)
-                    nutrientPanel(log)
-                    limitsPanel(log)
-                    weekPanel(log)
-                    scorePanel(log)
-                    mealsPanel(log)
-                }
-                footnote
+        VStack(alignment: .leading, spacing: 12) {
+            MealCaptureCard(isBeta: isBeta) { captureSource = $0 }
+            if store.loadFailed {
+                loadFailedPanel
+            } else if log.meals.isEmpty {
+                introPanel
+                dh4Panel(log)
+            } else {
+                todayPanel(log)
+                nutrientPanel(log)
+                dh4Panel(log)
+                limitsPanel(log)
+                weekPanel(log)
+                scorePanel(log)
+                mealsPanel(log)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+            footnote
         }
-        .background(GoalStyle.page.ignoresSafeArea())
         .onAppear {
             store.load()
             guard grown < 1 else { return }
@@ -69,7 +73,10 @@ struct NutritionDashboard: View {
             NutrientDetailView(kind: kind, log: log, reference: reference, now: now)
         }
         .sheet(item: $openedMeal) { selection in
-            MealDetailView(store: store, mealID: selection.id, reference: reference)
+            MealDetailView(store: store, mealID: selection.id, reference: reference, glucose: glucose)
+        }
+        .sheet(isPresented: $showsDH4Content) {
+            SupplementContentView(product: product, reference: reference)
         }
         .mealCapture(source: $captureSource, store: store, isBeta: isBeta, hasAIConsent: $hasAIConsent, analyze: analyze)
         .confirmationDialog("Återkalla godkännandet för AI-analys?", isPresented: $showsConsentWithdrawal,
@@ -284,20 +291,29 @@ struct NutritionDashboard: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
+    /// The wheel's wedges: the food, and with DH4 one tablet on top.
+    private func wheelEntries(_ amounts: NutrientAmounts, withDH4: Bool) -> [NutrientWheelEntry] {
+        NutrientKind.essentials.map { kind in
+            let goal = reference.goal(kind)
+            return NutrientWheelEntry(kind: kind, ratio: goal.ratio(amounts[kind]),
+                                      boost: withDH4 ? goal.ratio(product.amounts[kind]) : 0)
+        }
+    }
+
     private func nutrientPanel(_ log: NutritionLog) -> some View {
         let amounts = spanAmounts(log)
-        let entries = NutrientKind.essentials.map { kind in
-            NutrientWheelEntry(kind: kind, ratio: reference.goal(kind).ratio(amounts[kind]))
-        }
-        let reached = entries.filter { $0.ratio >= 1 }.count
-        let lowest = entries.filter { $0.ratio < 1 }.sorted { $0.ratio < $1.ratio }.prefix(3)
+        let entries = wheelEntries(amounts, withDH4: withDH4)
+        let reached = entries.filter { $0.total >= 1 }.count
+        let foodReached = entries.filter { $0.ratio >= 1 }.count
+        let lowest = entries.filter { $0.total < 1 }.sorted { $0.total < $1.total }.prefix(3)
 
         return VStack(alignment: .leading, spacing: 14) {
             KostSectionLabel("Vitaminer och mineraler")
             spanPicker()
+            dh4Picker
 
-            NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown) {
-                wheelCenter(entries: entries, reached: reached, amounts: amounts)
+            NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown, boostShown: withDH4 ? 1 : 0) {
+                wheelCenter(entries: entries, reached: reached, foodReached: foodReached, amounts: amounts)
             }
             .frame(maxWidth: 340)
             .frame(maxWidth: .infinity)
@@ -317,10 +333,10 @@ struct NutritionDashboard: View {
                                         .font(.footnote.weight(.semibold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
-                                    Text("\(Int((entry.ratio * 100).rounded())) %")
+                                    Text("\(Int((entry.total * 100).rounded())) %")
                                         .font(.caption)
                                         .monospacedDigit()
-                                        .foregroundStyle(KostPalette.status(entry.ratio))
+                                        .foregroundStyle(KostPalette.status(entry.total))
                                 }
                                 .padding(10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -336,24 +352,32 @@ struct NutritionDashboard: View {
     }
 
     @ViewBuilder
-    private func wheelCenter(entries: [NutrientWheelEntry], reached: Int, amounts: NutrientAmounts) -> some View {
+    private func wheelCenter(entries: [NutrientWheelEntry], reached: Int, foodReached: Int,
+                             amounts: NutrientAmounts) -> some View {
         if let selected = wheelSelection, let entry = entries.first(where: { $0.kind == selected }) {
+            let intake = amounts[selected] + (entry.boost > 0 ? product.amounts[selected] : 0)
             Button { detailNutrient = selected } label: {
                 VStack(spacing: 1) {
                     Text(selected.title)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text("\(Int((entry.ratio * 100).rounded())) %")
+                    Text("\(Int((entry.total * 100).rounded())) %")
                         .font(.system(size: 26, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(KostPalette.status(entry.ratio))
-                    Text("\(selected.format(amounts[selected])) av \(selected.format(reference.goal(selected).amount)) \(selected.unit)")
+                        .foregroundStyle(KostPalette.status(entry.total))
+                    Text("\(selected.format(intake)) av \(selected.format(reference.goal(selected).amount)) \(selected.unit)")
                         .font(.caption2)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                    if entry.boost > 0 {
+                        Text("DH4 +\(Int((entry.boost * 100).rounded())) %")
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(KostPalette.dh4)
+                    }
                     Text("Visa mer")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(GoalStyle.ink)
@@ -371,24 +395,75 @@ struct NutritionDashboard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                if withDH4 && reached != foodReached {
+                    Text("\(foodReached) utan DH4")
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(KostPalette.dh4)
+                        .padding(.top, 2)
+                }
             }
         }
     }
 
+    /// Utan DH4 or Med DH4, for the wheel and the tiles under it.
+    private var dh4Picker: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { choice in
+                let selected = withDH4 == choice
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.7, bounce: 0.15)) { withDH4 = choice }
+                } label: {
+                    HStack(spacing: 5) {
+                        if choice {
+                            Image(systemName: "pills.fill")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        Text(choice ? "Med \(product.name)" : "Utan \(product.name)")
+                            .font(.footnote.weight(selected ? .semibold : .regular))
+                    }
+                    .foregroundStyle(selected ? (choice ? .white : GoalStyle.ink) : .secondary)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background {
+                        if selected {
+                            Capsule()
+                                .fill(choice ? KostPalette.dh4 : .white)
+                                .overlay { Capsule().strokeBorder(choice ? .clear : GoalStyle.hairline) }
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(GoalStyle.page, in: Capsule())
+        .frame(maxWidth: 260)
+        .frame(maxWidth: .infinity)
+    }
+
     private var wheelLegend: some View {
-        HStack(spacing: 10) {
-            legendItem(KostPalette.good, "100 %+")
-            legendItem(KostPalette.fair, "75–99")
-            legendItem(KostPalette.low, "50–74")
-            legendItem(KostPalette.poor, "< 50")
-            Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                Circle()
-                    .strokeBorder(GoalStyle.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                    .frame(width: 10, height: 10)
-                Text("NNR 2023")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                legendItem(KostPalette.good, "100 %+")
+                legendItem(KostPalette.fair, "75–99")
+                legendItem(KostPalette.low, "50–74")
+                legendItem(KostPalette.poor, "< 50")
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Circle()
+                        .strokeBorder(GoalStyle.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        .frame(width: 10, height: 10)
+                    Text("NNR 2023")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+            }
+            if withDH4 {
+                legendItem(KostPalette.dh4, "Tillskott från en \(product.name) om dagen")
+                    .transition(.opacity)
             }
         }
         .accessibilityHidden(true)
@@ -399,6 +474,151 @@ struct NutritionDashboard: View {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
             Text(title).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
         }
+    }
+
+    // MARK: DH4
+
+    /// What the tablet adds: the wheel's count without and with it, every nutrient it lifts, the last week's tablets
+    /// and a check against the upper levels.
+    private func dh4Panel(_ log: NutritionLog) -> some View {
+        let amounts = spanAmounts(log)
+        let entries = wheelEntries(amounts, withDH4: true).filter { $0.boost > 0 }
+        let without = wheelEntries(amounts, withDH4: false).filter { $0.ratio >= 1 }.count
+        let with = wheelEntries(amounts, withDH4: true).filter { $0.total >= 1 }.count
+        // The gaps the tablet fills come first.
+        let ordered = entries.sorted { ($0.ratio < 1 ? 0 : 1, $0.ratio) < ($1.ratio < 1 ? 0 : 1, $1.ratio) }
+        let shown = showsAllDH4 ? ordered : Array(ordered.prefix(6))
+        let over = product.overUpperLevel(food: amounts)
+        let days = supplements.lastDays(7, now: now)
+        let taken = days.filter { $0.taken == true }.count
+        let hasFood = !log.meals.isEmpty
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                KostSectionLabel("Vad \(product.name) tillför")
+                Spacer()
+                Button { showsDH4Content = true } label: {
+                    Label("Innehåll", systemImage: "info.circle")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(KostPalette.dh4)
+            }
+
+            if hasFood {
+                HStack(spacing: 10) {
+                    dh4Count("Utan \(product.name)", value: without, total: NutrientKind.essentials.count, highlighted: false)
+                    Image(systemName: "arrow.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                    dh4Count("Med \(product.name)", value: with, total: NutrientKind.essentials.count, highlighted: true)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Utan \(product.name) når \(without) av \(NutrientKind.essentials.count) näringsämnen målet, med \(product.name) \(with)")
+
+                VStack(spacing: 10) {
+                    HStack {
+                        Text(span == .today ? "Idag" : "Snitt per dag, 7 dagar")
+                        Spacer()
+                        legendItem(KostPalette.dh4, "Från \(product.name)")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                    ForEach(shown) { entry in
+                        Button { detailNutrient = entry.kind } label: {
+                            DH4Row(entry: entry, grown: grown)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if ordered.count > 6 {
+                        Button(showsAllDH4 ? "Visa färre" : "Visa alla \(ordered.count)") {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { showsAllDH4.toggle() }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(GoalStyle.ink)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            } else {
+                Text("En tablett ger \(product.nutrients.count) vitaminer och mineraler. Fotografera dina måltider så ser du vad den fyller på.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 12) {
+                HStack(spacing: 5) {
+                    ForEach(days, id: \.day) { day in
+                        VStack(spacing: 3) {
+                            Circle()
+                                .fill(day.taken == true ? KostPalette.dh4 : Color.clear)
+                                .overlay { Circle().strokeBorder(day.taken == true ? .clear : Color.black.opacity(0.15), lineWidth: 1.5) }
+                                .frame(width: 14, height: 14)
+                            Text(day.day.formatted(.dateTime.weekday(.narrow).locale(kostLocale)))
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Tagen \(taken) av 7 dagar")
+                        .font(.footnote.weight(.semibold))
+                    Text(taken >= 6 ? "Bra regelbundenhet" : "Jämnast effekt om du tar den varje dag")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(product.name) tagen \(taken) av de senaste 7 dagarna")
+
+            if hasFood {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: over.isEmpty ? "checkmark.shield" : "exclamationmark.triangle")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(over.isEmpty ? KostPalette.good : KostPalette.low)
+                    Text(over.isEmpty
+                         ? "Med maten och \(product.name) är du under de övre gränserna för säkert intag."
+                         : "\(over.map(\.title).joined(separator: ", ")) går över den övre gränsen för säkert intag med maten och \(product.name). Prata med din läkare.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if product.isPreliminary {
+                Text("Innehållet i \(product.name) är preliminärt.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func dh4Count(_ title: String, value: Int, total: Int, highlighted: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(highlighted ? KostPalette.dh4 : .secondary)
+            HStack(alignment: .lastTextBaseline, spacing: 2) {
+                Text("\(value)")
+                    .font(.system(size: 30, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("/\(total)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Text("når målet")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(highlighted ? KostPalette.dh4.opacity(0.08) : GoalStyle.page,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     // MARK: Limits
@@ -788,7 +1008,7 @@ struct NutritionDashboard: View {
             Text(personalReference
                  ? "Referensvärden från de nordiska näringsrekommendationerna (NNR 2023) för din ålder och ditt kön, vid måttlig aktivitet."
                  : "Referensvärden från NNR 2023 för en genomsnittlig vuxen. Ange ålder och kön i hälsoprofilen för personliga värden.")
-            Text("Uppskattningarna är ungefärliga och ersätter inte råd från vården.")
+            Text("Uppskattningarna är ungefärliga och ersätter inte råd från vården. Övre gränser för säkert intag från EFSA.")
             if hasAIConsent && !isBeta {
                 Button("Återkalla godkännandet för AI-analys") { showsConsentWithdrawal = true }
                     .font(.caption2.weight(.semibold))
@@ -870,5 +1090,108 @@ struct MealThumbnail: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// One nutrient in "Vad DH4 tillför": the food's part of the goal, DH4's on top, and the two shares.
+struct DH4Row: View {
+    let entry: NutrientWheelEntry
+    var grown: CGFloat = 1
+
+    private let ceiling = 2.0
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(entry.kind.title)
+                .font(.footnote)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(width: 96, alignment: .leading)
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let x: (Double) -> CGFloat = { width * CGFloat(min($0, ceiling) / ceiling) }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(KostPalette.track)
+                    HStack(spacing: 0) {
+                        Rectangle().fill(KostPalette.status(entry.ratio)).frame(width: x(entry.ratio) * grown)
+                        Rectangle().fill(KostPalette.dh4.opacity(0.9))
+                            .frame(width: max(0, x(entry.total) - x(entry.ratio)) * grown)
+                    }
+                    .clipShape(Capsule())
+                    Rectangle()
+                        .fill(GoalStyle.ink.opacity(0.55))
+                        .frame(width: 1, height: 12)
+                        .offset(x: x(1))
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 8)
+            HStack(spacing: 3) {
+                Text("\(Int((entry.ratio * 100).rounded()))")
+                    .foregroundStyle(.secondary)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                Text("\(Int((entry.total * 100).rounded())) %")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(entry.total >= 1 ? KostPalette.good : GoalStyle.ink)
+            }
+            .font(.caption)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: 76, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.kind.title): \(Int((entry.ratio * 100).rounded())) procent av rekommendationen från maten, \(Int((entry.total * 100).rounded())) procent med DH4")
+    }
+}
+
+/// The tablet's content, nutrient by nutrient, and how much of the patient's recommended intake each covers.
+struct SupplementContentView: View {
+    let product: SupplementProduct
+    let reference: NutritionReference
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(product.nutrients) { kind in
+                        let goal = reference.goal(kind)
+                        HStack {
+                            Text(kind.title)
+                            Spacer()
+                            Text("\(kind.format(product.amounts[kind])) \(kind.unit)")
+                                .monospacedDigit()
+                            Text("\(Int((goal.ratio(product.amounts[kind]) * 100).rounded())) %")
+                                .font(.footnote.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(KostPalette.dh4)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                } header: {
+                    Text("Per \(product.dose)")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Procenten är andelen av ditt rekommenderade dagliga intag enligt NNR 2023.")
+                        if product.isPreliminary {
+                            Text("Innehållet är preliminärt och uppdateras när produktbladet är klart.")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(product.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Klar") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

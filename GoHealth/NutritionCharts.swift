@@ -12,6 +12,9 @@ enum KostPalette {
     static let carbohydrate = Color(red: 0.84, green: 0.60, blue: 0.18)
     static let fat = Color(red: 0.18, green: 0.42, blue: 0.78)
 
+    /// GoHealth's own colour, for DH4.
+    static let dh4 = Color(red: 0.73, green: 0.20, blue: 0.47)
+
     /// How an intake stands against its goal: reached, nearly, half and less. For a ceiling, under it is good.
     static func status(_ ratio: Double, limit: Bool = false) -> Color {
         if limit {
@@ -67,24 +70,34 @@ struct KostSectionLabel: View {
 
 // MARK: - The nutrient wheel
 
-/// A wedge of the wheel: the nutrient and its intake as a share of the recommended intake.
+/// A wedge of the wheel: the nutrient and its intake as a share of the recommended intake, and what a DH4 tablet adds
+/// on top, as a share too.
 struct NutrientWheelEntry: Identifiable {
     let kind: NutrientKind
     let ratio: Double
+    var boost: Double = 0
     var id: NutrientKind { kind }
+    var total: Double { ratio + boost }
 }
 
 /**
  Every vitamin and mineral, fibre, omega-3 and protein as a wedge around a circle: the wedge reaches the dashed ring
  at the recommended intake and the edge at one and a half times it. A tap picks a nutrient; a tap in the middle lets go.
  */
-struct NutrientWheel<Center: View>: View {
+struct NutrientWheel<Center: View>: View, Animatable {
     typealias Entry = NutrientWheelEntry
 
     let entries: [Entry]
     @Binding var selection: NutrientKind?
     var grown: CGFloat = 1
+    /// How far DH4's part has grown out of the food's, 0 to 1, so switching to Med DH4 can play.
+    var boostShown: CGFloat = 1
     @ViewBuilder var center: () -> Center
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(grown, boostShown) }
+        set { grown = newValue.first; boostShown = newValue.second }
+    }
 
     private let ceiling = 1.5
 
@@ -117,7 +130,9 @@ struct NutrientWheel<Center: View>: View {
         .accessibilityRepresentation {
             VStack {
                 ForEach(entries) { entry in
-                    Button("\(entry.kind.title), \(Int((entry.ratio * 100).rounded())) procent av rekommenderat intag") {
+                    Button(entry.boost > 0
+                           ? "\(entry.kind.title), \(Int((entry.total * 100).rounded())) procent av rekommenderat intag, varav DH4 \(Int((entry.boost * 100).rounded())) procent"
+                           : "\(entry.kind.title), \(Int((entry.ratio * 100).rounded())) procent av rekommenderat intag") {
                         selection = entry.kind
                     }
                 }
@@ -146,11 +161,19 @@ struct NutrientWheel<Center: View>: View {
         for (index, entry) in entries.enumerated() {
             let start = angle(index) + gap / 2, end = angle(index) + step - gap / 2
             context.fill(sector(middle, from: inner, to: outer, start: start, end: end), with: .color(KostPalette.track))
-            let reach = inner + (outer - inner) * CGFloat(min(entry.ratio, ceiling) / ceiling) * grown
-            guard reach > inner + 0.5 else { continue }
             let faded = selection != nil && selection != entry.kind
-            context.fill(sector(middle, from: inner, to: reach, start: start, end: end),
-                         with: .color(KostPalette.status(entry.ratio).opacity(faded ? 0.35 : 1)))
+            let reach = inner + (outer - inner) * CGFloat(min(entry.ratio, ceiling) / ceiling) * grown
+            if reach > inner + 0.5 {
+                context.fill(sector(middle, from: inner, to: reach, start: start, end: end),
+                             with: .color(KostPalette.status(entry.ratio).opacity(faded ? 0.35 : 1)))
+            }
+            // DH4 grows out from where the food ends, in GoHealth's colour.
+            let boosted = min(entry.ratio + entry.boost * Double(boostShown), ceiling)
+            let boostReach = inner + (outer - inner) * CGFloat(boosted / ceiling) * grown
+            if entry.boost > 0, boostReach > reach + 0.5 {
+                context.fill(sector(middle, from: reach, to: boostReach, start: start, end: end),
+                             with: .color(KostPalette.dh4.opacity(faded ? 0.3 : 0.9)))
+            }
         }
         // The recommended intake.
         let full = inner + (outer - inner) / CGFloat(ceiling)

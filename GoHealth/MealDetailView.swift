@@ -3,11 +3,14 @@ import SwiftUI
 
 // MARK: - A meal
 
-/// A saved meal: the photo, the plate model, how much of the day's needs it brings, and its foods to adjust.
+/// A saved meal: the photo, the plate model, how the blood glucose answered, how much of the day's needs it brings, and
+/// its foods to adjust.
 struct MealDetailView: View {
     @ObservedObject var store: MealStore
     let mealID: UUID
     let reference: NutritionReference
+    /// The sensor's readings, when there are any.
+    var glucose: GlucoseLog? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,7 +27,7 @@ struct MealDetailView: View {
                 if let meal {
                     content(meal)
                 } else {
-                    ContentUnavailableView("Måltiden finns inte längre", systemImage: "fork.knife")
+                    ContentUnavailableView("Måltiden finns inte längre", systemImage: "carrot")
                 }
             }
             .background(GoalStyle.page.ignoresSafeArea())
@@ -64,6 +67,7 @@ struct MealDetailView: View {
                 .goalPanel()
 
                 if !meal.plate.isEmpty { platePanel(meal) }
+                if let response = glucoseResponse(meal) { glucosePanel(meal, response) }
                 nutrientPanel(meal)
                 itemsPanel(meal)
 
@@ -109,6 +113,62 @@ struct MealDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
         }
+    }
+
+    private func glucoseResponse(_ meal: Meal) -> MealGlucoseResponse? {
+        guard let glucose else { return nil }
+        let next = store.meals.filter { $0.date > meal.date }.map(\.date).min()
+        return glucose.response(to: meal.date, nextMeal: next)
+    }
+
+    private func glucosePanel(_ meal: Meal, _ response: MealGlucoseResponse) -> some View {
+        let ongoing = response.minutesBack == nil && Date.now.timeIntervalSince(meal.date) < 3 * 3600
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                KostSectionLabel("Blodsockret efter måltiden")
+                Spacer()
+                Text(ongoing ? "Pågår" : response.size.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ongoing ? .secondary : GlucosePalette.size(response.size))
+            }
+            MealResponseChart(response: response)
+                .frame(height: 170)
+            HStack(spacing: 8) {
+                glucoseTile("Steg", "+\(glucoseNumber(response.rise))", "från \(glucoseNumber(response.baseline))")
+                glucoseTile("Topp", glucoseNumber(response.peak), "efter \(Int(response.minutesToPeak)) min")
+                glucoseTile("Tillbaka", response.minutesBack.map(glucoseDuration) ?? "–",
+                            response.minutesBack == nil ? (ongoing ? "inte än" : "inom 3 tim") : "efter måltiden")
+            }
+            Text(response.spiked
+                 ? "Toppen gick över 7,8 mmol/L. Fiber, protein och grönsaker först i måltiden brukar ge en jämnare kurva."
+                 : "Blodsockret höll sig i det snäva området, 3,9–7,8 mmol/L.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .goalPanel()
+    }
+
+    private func glucoseTile(_ title: String, _ value: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(detail)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func platePanel(_ meal: Meal) -> some View {
