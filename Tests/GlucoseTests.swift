@@ -102,6 +102,15 @@ enum GlucoseTests {
         check(!profile.isEmpty && profile.allSatisfy { $0.p5 <= $0.p25 && $0.p25 <= $0.p50 && $0.p50 <= $0.p75 && $0.p75 <= $0.p95 },
               "AGP percentiles in order")
 
+        // The targets: a flat day meets them all; a quarter high misses the time above range.
+        let flatTargets = GlucoseTarget.make(flatStats)
+        check(flatTargets.count == 7 && flatTargets.allSatisfy(\.met), "a flat day meets every target")
+        check(flatTargets.allSatisfy { $0.ratio <= GlucoseTarget.ceiling }, "ratios are capped")
+        let mixedTargets = GlucoseTarget.make(mixedStats)
+        check(mixedTargets.first { $0.id == "above" }?.met == false, "a quarter high misses the time above range")
+        check(mixedTargets.first { $0.id == "inRange" }?.met == true, "72 percent in range meets the target")
+        check(GlucoseTarget.make(halfStats).first { $0.id == "coverage" }?.met == false, "half a day of data misses it")
+
         // The score: perfect on a flat day, lower with highs.
         check(GlucoseScore.make(flatStats)?.total == 100, "a flat day scores 100")
         check((GlucoseScore.make(mixedStats)?.total ?? 100) < 70, "a quarter high scores lower")

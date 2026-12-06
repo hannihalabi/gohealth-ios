@@ -326,3 +326,240 @@ func glucoseDuration(_ minutes: Double) -> String {
     if total < 60 { return "\(total) min" }
     return total % 60 == 0 ? "\(total / 60) tim" : "\(total / 60) tim \(total % 60) min"
 }
+
+// MARK: - The key figures
+
+/**
+ The key figures as a wheel, like the vitamins and minerals: each wedge reaches the dashed ring when its target is met
+ and the edge at one and a half times it, coloured by how close it is. The figure's name and value sit outside. A tap
+ picks a figure; a tap in the middle lets go.
+ */
+struct TargetWheel<Center: View>: View, Animatable {
+    let entries: [GlucoseTarget]
+    @Binding var selection: String?
+    var grown: CGFloat = 1
+    @ViewBuilder var center: () -> Center
+
+    var animatableData: CGFloat {
+        get { grown }
+        set { grown = newValue }
+    }
+
+    private let ceiling = GlucoseTarget.ceiling
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = min(geometry.size.width, geometry.size.height)
+            let outer = size / 2 - 40
+            let inner = outer * 0.42
+            let middle = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            ZStack {
+                Canvas { context, _ in
+                    draw(in: &context, middle: middle, inner: inner, outer: outer)
+                }
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    let picked = selection == entry.id
+                    let turn = angle(index) + step / 2
+                    let side = outward(turn)
+                    VStack(alignment: side.horizontal, spacing: 0) {
+                        Text(entry.label)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(picked ? GoalStyle.ink : .secondary)
+                        Text(entry.brief ?? entry.value)
+                            .font(.system(size: 10, weight: picked ? .bold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(KostPalette.status(entry.ratio))
+                    }
+                    .fixedSize()
+                    // A zero-size frame at the rim: the label grows away from the wheel, so it never covers a wedge.
+                    .frame(width: 0, height: 0, alignment: side)
+                    .position(point(middle, radius: outer + 6, angle: turn))
+                }
+                center()
+                    .frame(width: inner * 1.7)
+                    .position(middle)
+            }
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                select(at: tap.location, middle: middle, inner: inner, outer: outer)
+            })
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityRepresentation {
+            VStack {
+                ForEach(entries) { entry in
+                    Button("\(entry.title): \(entry.value), mål \(entry.goal), \(entry.met ? "uppnått" : "inte uppnått")") {
+                        selection = entry.id
+                    }
+                }
+            }
+        }
+    }
+
+    private var step: Double { 2 * .pi / Double(max(entries.count, 1)) }
+
+    private func angle(_ index: Int) -> Double { -.pi / 2 + step * Double(index) }
+
+    /// The edge of a label that touches the rim: leading on the right side, top at the bottom, and so on.
+    private func outward(_ angle: Double) -> Alignment {
+        let horizontal: HorizontalAlignment = cos(angle) > 0.3 ? .leading : cos(angle) < -0.3 ? .trailing : .center
+        let vertical: VerticalAlignment = sin(angle) > 0.3 ? .top : sin(angle) < -0.3 ? .bottom : .center
+        return Alignment(horizontal: horizontal, vertical: vertical)
+    }
+
+    private func point(_ middle: CGPoint, radius: CGFloat, angle: Double) -> CGPoint {
+        CGPoint(x: middle.x + radius * cos(angle), y: middle.y + radius * sin(angle))
+    }
+
+    private func sector(_ middle: CGPoint, from inner: CGFloat, to outer: CGFloat, start: Double, end: Double) -> Path {
+        Path { path in
+            path.addArc(center: middle, radius: outer, startAngle: .radians(start), endAngle: .radians(end), clockwise: false)
+            path.addArc(center: middle, radius: inner, startAngle: .radians(end), endAngle: .radians(start), clockwise: true)
+            path.closeSubpath()
+        }
+    }
+
+    private func draw(in context: inout GraphicsContext, middle: CGPoint, inner: CGFloat, outer: CGFloat) {
+        let gap = 0.05
+        for (index, entry) in entries.enumerated() {
+            let start = angle(index) + gap / 2, end = angle(index) + step - gap / 2
+            context.fill(sector(middle, from: inner, to: outer, start: start, end: end), with: .color(KostPalette.track))
+            let reach = inner + (outer - inner) * CGFloat(min(entry.ratio, ceiling) / ceiling) * grown
+            guard reach > inner + 0.5 else { continue }
+            let faded = selection != nil && selection != entry.id
+            context.fill(sector(middle, from: inner, to: reach, start: start, end: end),
+                         with: .color(KostPalette.status(entry.ratio).opacity(faded ? 0.35 : 1)))
+        }
+        let full = inner + (outer - inner) / CGFloat(ceiling)
+        context.stroke(Path(ellipseIn: CGRect(x: middle.x - full, y: middle.y - full, width: full * 2, height: full * 2)),
+                       with: .color(GoalStyle.ink.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
+        context.stroke(Path(ellipseIn: CGRect(x: middle.x - inner, y: middle.y - inner, width: inner * 2, height: inner * 2)),
+                       with: .color(GoalStyle.hairline), lineWidth: 1)
+    }
+
+    private func select(at location: CGPoint, middle: CGPoint, inner: CGFloat, outer: CGFloat) {
+        let dx = location.x - middle.x, dy = location.y - middle.y
+        let distance = sqrt(dx * dx + dy * dy)
+        guard distance >= inner, distance <= outer + 40, !entries.isEmpty else {
+            selection = nil
+            return
+        }
+        var turned = atan2(dy, dx) + .pi / 2
+        if turned < 0 { turned += 2 * .pi }
+        let id = entries[min(entries.count - 1, Int(turned / step))].id
+        selection = selection == id ? nil : id
+    }
+}
+
+/**
+ A value on a scale with coloured zones: where it lies, and what is good. Optional capsules show a spread, such as the
+ lowest to the highest value and one standard deviation around the mean.
+ */
+struct GlucoseScale: View {
+    struct Zone {
+        let from: Double
+        let to: Double
+        let color: Color
+    }
+
+    struct Marker {
+        let value: Double
+        var color: Color = GoalStyle.ink
+        var size: CGFloat = 13
+        /// Drawn above the track instead of a dot, as the moon for the night.
+        var symbol: String? = nil
+    }
+
+    let range: ClosedRange<Double>
+    var zones: [Zone] = []
+    /// The whole spread: the zones inside it are drawn in full colour.
+    var span: ClosedRange<Double>? = nil
+    /// The usual spread, outlined.
+    var band: ClosedRange<Double>? = nil
+    var markers: [Marker] = []
+    /// Labels under the track.
+    var ticks: [(value: Double, label: String)] = []
+    var grown: CGFloat = 1
+
+    var body: some View {
+        VStack(spacing: 4) {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack(alignment: .leading) {
+                    strip(width, vivid: false)
+                        .clipShape(Capsule())
+                    if let span {
+                        // The zones the values passed through light up; the rest of the scale stays faint.
+                        strip(width, vivid: true)
+                            .mask(alignment: .leading) {
+                                Capsule()
+                                    .frame(width: length(span, width), height: 8)
+                                    .offset(x: x(span.lowerBound, width))
+                            }
+                    }
+                    if let band {
+                        Capsule()
+                            .fill(.white.opacity(0.18))
+                            .overlay { Capsule().strokeBorder(GoalStyle.ink.opacity(0.75), lineWidth: 1.5) }
+                            .frame(width: length(band, width), height: 16)
+                            .offset(x: x(band.lowerBound, width))
+                    }
+                    ForEach(Array(markers.enumerated()), id: \.offset) { _, marker in
+                        if let symbol = marker.symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: marker.size, weight: .semibold))
+                                .foregroundStyle(marker.color)
+                                .frame(width: marker.size + 4, height: marker.size + 4)
+                                .offset(x: x(marker.value, width) * grown - (marker.size + 4) / 2, y: -15)
+                        } else {
+                            Circle()
+                                .fill(marker.color)
+                                .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
+                                .frame(width: marker.size, height: marker.size)
+                                .shadow(color: .black.opacity(0.12), radius: 1.5, y: 0.5)
+                                .offset(x: x(marker.value, width) * grown - marker.size / 2)
+                        }
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 18)
+            if !ticks.isEmpty {
+                GeometryReader { geometry in
+                    ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
+                        Text(tick.label)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                            .position(x: x(tick.value, geometry.size.width), y: 6)
+                    }
+                }
+                .frame(height: 12)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func strip(_ width: CGFloat, vivid: Bool) -> some View {
+        ZStack(alignment: .leading) {
+            Rectangle().fill(vivid ? GoalStyle.ink.opacity(0.3) : KostPalette.track)
+            ForEach(Array(zones.enumerated()), id: \.offset) { _, zone in
+                Rectangle()
+                    .fill(zone.color.opacity(vivid ? 0.85 : 0.22))
+                    .frame(width: max(0, x(zone.to, width) - x(zone.from, width)))
+                    .offset(x: x(zone.from, width))
+            }
+        }
+        .frame(width: width, height: 8)
+    }
+
+    private func length(_ spread: ClosedRange<Double>, _ width: CGFloat) -> CGFloat {
+        max(8, (x(spread.upperBound, width) - x(spread.lowerBound, width)) * grown)
+    }
+
+    private func x(_ value: Double, _ width: CGFloat) -> CGFloat {
+        let clamped = min(max(value, range.lowerBound), range.upperBound)
+        return width * CGFloat((clamped - range.lowerBound) / (range.upperBound - range.lowerBound))
+    }
+}

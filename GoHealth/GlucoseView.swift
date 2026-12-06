@@ -25,6 +25,7 @@ struct GlucoseDashboard: View {
     @State private var openedMeal: MealSelection?
     @State private var showsAllResponses = false
     @State private var showsMeasures = false
+    @State private var targetSelection: String?
 
     var body: some View {
         let now = Date.now
@@ -440,8 +441,7 @@ struct GlucoseDashboard: View {
     // MARK: Every measure
 
     private func measuresPanel(_ stats: GlucoseStats?, events: [GlucoseEvent]) -> some View {
-        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-        return VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
                 KostSectionLabel("Nyckeltal")
                 Spacer()
@@ -452,68 +452,256 @@ struct GlucoseDashboard: View {
                 .foregroundStyle(GoalStyle.ink)
             }
             if let stats {
-                LazyVGrid(columns: columns, spacing: 8) {
-                    measure("Medelvärde", glucoseNumber(stats.mean), "mmol/L", note: nil)
-                    measure("GMI, beräknat HbA1c", "\(Int(stats.gmiMmolMol.rounded()))", "mmol/mol",
-                            note: stats.gmiPercent.formatted(.number.precision(.fractionLength(1)).locale(kostLocale)) + " %")
-                    measure("Variation (CV)", "\(Int(stats.cv.rounded())) %", nil, note: "Mål högst 36 %",
-                            good: stats.cv <= 36)
-                    measure("Standardavvikelse", glucoseNumber(stats.sd), "mmol/L", note: nil)
-                    measure("Svängningar (MAGE)", stats.mage.map(glucoseNumber) ?? "–", "mmol/L", note: nil)
-                    measure("Riskindex (GRI)", "\(Int(stats.gri.rounded()))", "zon \(stats.griZone)",
-                            note: "0 är bäst, 100 sämst", good: stats.gri < 20)
-                    measure("Natten 00–06", stats.nightMean.map(glucoseNumber) ?? "–", "mmol/L i snitt", note: nil)
-                    measure("Lägst och högst", "\(glucoseNumber(stats.lowest))–\(glucoseNumber(stats.highest))", "mmol/L",
-                            note: nil)
-                    measure("Låga perioder", "\(events.filter(\.isLow).count)", nil, note: "Minst 15 min under 3,9",
-                            good: events.filter(\.isLow).isEmpty)
-                    measure("Höga perioder", "\(events.filter { !$0.isLow }.count)", nil, note: "Minst 15 min över 10,0",
-                            good: events.filter { !$0.isLow }.isEmpty)
-                    measure("Sensordata", "\(Int((stats.coverage * 100).rounded())) %", "av tiden", note: "Mål minst 70 %",
-                            good: stats.isSufficient)
-                    measure("Mätvärden", stats.count.formatted(.number.locale(kostLocale)), nil, note: nil)
+                let targets = GlucoseTarget.make(stats)
+                TargetWheel(entries: targets, selection: $targetSelection, grown: grown) {
+                    targetCenter(targets)
+                }
+                .frame(maxWidth: 340)
+                .frame(maxWidth: .infinity)
+                targetLegend
+
+                Divider()
+                levelsRow(stats)
+                Divider()
+                gmiRow(stats)
+                Divider()
+                variationRow(stats)
+                Divider()
+                riskRow(stats)
+                Divider()
+                HStack(spacing: 8) {
+                    let lows = events.filter(\.isLow).count, highs = events.filter { !$0.isLow }.count
+                    chip(symbol: "arrow.down", color: lows == 0 ? KostPalette.good : GlucosePalette.band(.low),
+                         value: "\(lows)", title: lows == 1 ? "låg period" : "låga perioder")
+                    chip(symbol: "arrow.up", color: highs == 0 ? KostPalette.good : GlucosePalette.band(.high),
+                         value: "\(highs)", title: highs == 1 ? "hög period" : "höga perioder")
+                    chip(symbol: "dot.radiowaves.left.and.right",
+                         color: stats.isSufficient ? KostPalette.good : KostPalette.low,
+                         value: "\(Int((stats.coverage * 100).rounded())) %",
+                         title: "\(stats.count.formatted(.number.locale(kostLocale))) värden")
                 }
             }
         }
         .goalPanel()
     }
 
-    private func measure(_ title: String, _ value: String, _ unit: String?, note: String?, good: Bool? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    @ViewBuilder
+    private func targetCenter(_ targets: [GlucoseTarget]) -> some View {
+        if let selected = targets.first(where: { $0.id == targetSelection }) {
+            VStack(spacing: 1) {
+                Text(selected.title)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(selected.value)
+                    .font(.system(size: 20, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(KostPalette.status(selected.ratio))
+                Text("Mål \(selected.goal)")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        } else {
+            let met = targets.filter(\.met).count
+            VStack(spacing: 0) {
+                Text("\(met)/\(targets.count)")
+                    .font(.system(size: 28, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("mål nådda")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var targetLegend: some View {
+        HStack(spacing: 10) {
+            ForEach([(KostPalette.good, "Når målet"), (KostPalette.fair, "Nära"), (KostPalette.low, "En bit ifrån"),
+                     (KostPalette.poor, "Långt ifrån")], id: \.1) { color, title in
+                HStack(spacing: 3) {
+                    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+                    Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Circle()
+                    .strokeBorder(GoalStyle.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                    .frame(width: 10, height: 10)
+                Text("Mål").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .minimumScaleFactor(0.8)
+        .accessibilityHidden(true)
+    }
+
+    private func rowHeader(_ title: String, value: String, detail: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// The bands of the consensus report as zones on a glucose scale.
+    private var glucoseZones: [GlucoseScale.Zone] {
+        [.init(from: 2, to: 3.0, color: GlucosePalette.band(.veryLow)),
+         .init(from: 3.0, to: GlucoseBand.lowLimit, color: GlucosePalette.band(.low)),
+         .init(from: GlucoseBand.lowLimit, to: GlucoseBand.highLimit, color: GlucosePalette.band(.inRange)),
+         .init(from: GlucoseBand.highLimit, to: 13.9, color: GlucosePalette.band(.high)),
+         .init(from: 13.9, to: 16, color: GlucosePalette.band(.veryHigh))]
+    }
+
+    /// The lowest to the highest value, the mean with one standard deviation each side, and the night.
+    private func levelsRow(_ stats: GlucoseStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            rowHeader("Nivåer", value: glucoseNumber(stats.mean), detail: "mmol/L i snitt")
+            GlucoseScale(range: 2...16, zones: glucoseZones,
+                         span: stats.lowest...max(stats.lowest, stats.highest),
+                         band: max(2, stats.mean - stats.sd)...(stats.mean + stats.sd),
+                         markers: [.init(value: stats.mean)]
+                            + (stats.nightMean.map { [.init(value: $0, color: Color(red: 0.36, green: 0.33, blue: 0.62), size: 10, symbol: "moon.fill")] } ?? []),
+                         ticks: [(3.9, "3,9"), (7.8, "7,8"), (10, "10,0"), (13.9, "13,9")], grown: grown)
+                .padding(.top, 10)
+            levelsLegend(night: stats.nightMean != nil)
+            HStack(spacing: 0) {
+                levelStat("Lägst", glucoseNumber(stats.lowest))
+                levelStat("Natt 00–06", stats.nightMean.map(glucoseNumber) ?? "–")
+                levelStat("± 1 SD", "\(glucoseNumber(max(0, stats.mean - stats.sd)))–\(glucoseNumber(stats.mean + stats.sd))")
+                levelStat("Högst", glucoseNumber(stats.highest))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Medelvärde \(glucoseNumber(stats.mean)), lägst \(glucoseNumber(stats.lowest)), högst \(glucoseNumber(stats.highest)) millimol per liter")
+    }
+
+    private func levelsLegend(night: Bool) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 4) {
+                Capsule().fill(GlucosePalette.band(.inRange)).frame(width: 14, height: 5)
+                Text("Lägst–högst")
+            }
+            HStack(spacing: 4) {
+                Capsule().strokeBorder(GoalStyle.ink.opacity(0.75), lineWidth: 1.2).frame(width: 14, height: 8)
+                Text("± 1 SD")
+            }
+            HStack(spacing: 4) {
+                Circle().fill(GoalStyle.ink).frame(width: 7, height: 7)
+                Text("Snitt")
+            }
+            if night {
+                HStack(spacing: 3) {
+                    Image(systemName: "moon.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(Color(red: 0.36, green: 0.33, blue: 0.62))
+                    Text("Natt")
+                }
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+
+    private func levelStat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// GMI on the HbA1c scale: under 42 mmol/mol is normal in Sweden, 48 and above the level for diabetes.
+    private func gmiRow(_ stats: GlucoseStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            rowHeader("GMI, beräknat HbA1c", value: "\(Int(stats.gmiMmolMol.rounded())) mmol/mol",
+                      detail: stats.gmiPercent.formatted(.number.precision(.fractionLength(1)).locale(kostLocale)) + " %")
+            GlucoseScale(range: 30...65,
+                         zones: [.init(from: 30, to: 42, color: KostPalette.good),
+                                 .init(from: 42, to: 48, color: KostPalette.low),
+                                 .init(from: 48, to: 65, color: KostPalette.poor)],
+                         markers: [.init(value: stats.gmiMmolMol, color: KostPalette.status(42 / max(stats.gmiMmolMol, 1)))],
+                         ticks: [(36, "Normalt"), (45, "42–47"), (56.5, "48 och över")], grown: grown)
+            Text("Uppskattat från medelvärdet. Ett HbA1c-prov kan skilja sig.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The coefficient of variation against the consensus ceiling, with the spread and the swings.
+    private func variationRow(_ stats: GlucoseStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            rowHeader("Jämnhet", value: "\(Int(stats.cv.rounded())) %", detail: "variation (CV)")
+            GlucoseScale(range: 0...50,
+                         zones: [.init(from: 0, to: 36, color: KostPalette.good),
+                                 .init(from: 36, to: 50, color: KostPalette.low)],
+                         markers: [.init(value: stats.cv, color: stats.cv <= 36 ? KostPalette.good : KostPalette.low)],
+                         ticks: [(0, "0"), (36, "36 % mål"), (50, "50")], grown: grown)
+            Text("Standardavvikelse \(glucoseNumber(stats.sd)) · svängningar (MAGE) \(stats.mage.map(glucoseNumber) ?? "–") mmol/L")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The Glycemia Risk Index on its five zones.
+    private func riskRow(_ stats: GlucoseStats) -> some View {
+        let colors = [KostPalette.good, KostPalette.fair, KostPalette.low, GlucosePalette.band(.veryHigh), KostPalette.poor]
+        return VStack(alignment: .leading, spacing: 10) {
+            rowHeader("Riskindex (GRI)", value: "\(Int(stats.gri.rounded()))", detail: "zon \(stats.griZone)")
+            GlucoseScale(range: 0...100,
+                         zones: (0..<5).map { .init(from: Double($0) * 20, to: Double($0 + 1) * 20, color: colors[$0]) },
+                         markers: [.init(value: stats.gri, color: colors[min(4, Int(stats.gri / 20))])],
+                         ticks: ["A", "B", "C", "D", "E"].enumerated().map { (Double($0.offset) * 20 + 10, $0.element) },
+                         grown: grown)
+            Text("Väger ihop tiden med låga och höga värden. Zon A är lägst risk.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The title gets the whole width under the figure, so every chip keeps the same type size.
+    private func chip(symbol: String, color: Color, value: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(color, in: Circle())
                 Text(value)
-                    .font(.title3.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if let unit {
-                    Text(unit)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
             }
-            if let note {
-                HStack(spacing: 3) {
-                    if let good {
-                        Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundStyle(good ? KostPalette.good : KostPalette.low)
-                    }
-                    Text(note)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
+            Text(title)
                 .font(.caption2)
-            }
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
     }

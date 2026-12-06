@@ -529,6 +529,59 @@ struct GlucoseStats: Equatable {
     }
 }
 
+// MARK: - The targets
+
+/**
+ One measure against its target, for the wheel of key figures: 1 is the target met, more is better, capped at 1.5
+ like the nutrient wheel. Time in and out of range and the variation use the consensus targets; GMI uses the Swedish
+ upper limit for a normal HbA1c, 42 mmol/mol; the risk index zone A; and the sensor's data the consensus 70 percent.
+ */
+struct GlucoseTarget: Identifiable, Equatable {
+    let id: String
+    /// Around the wheel.
+    let label: String
+    let title: String
+    let value: String
+    let goal: String
+    let ratio: Double
+    /// Shorter value around the wheel, when the full one would crowd it.
+    var brief: String? = nil
+
+    static let ceiling = 1.5
+
+    var met: Bool { ratio >= 1 }
+
+    static func make(_ stats: GlucoseStats) -> [GlucoseTarget] {
+        func percent(_ share: Double) -> String {
+            share > 0 && share < 0.005 ? "< 1 %" : "\(Int((share * 100).rounded())) %"
+        }
+        /// Higher is better: the value over the target.
+        func atLeast(_ value: Double, _ target: Double) -> Double { min(ceiling, value / target) }
+        /// Lower is better: the target over the value, full when there is nothing.
+        func atMost(_ value: Double, _ target: Double) -> Double {
+            value <= target / 100 ? ceiling : min(ceiling, target / value)
+        }
+        return [
+            GlucoseTarget(id: "inRange", label: "I mål", title: "Tid i målområdet", value: percent(stats.inRange),
+                          goal: "över 70 %", ratio: atLeast(stats.inRange, 0.70)),
+            GlucoseTarget(id: "below", label: "Lågt", title: "Tid under 3,9", value: percent(stats.belowRange),
+                          goal: "under 4 %", ratio: atMost(stats.belowRange, 0.04)),
+            GlucoseTarget(id: "above", label: "Högt", title: "Tid över 10,0", value: percent(stats.aboveRange),
+                          goal: "under 25 %", ratio: atMost(stats.aboveRange, 0.25)),
+            GlucoseTarget(id: "cv", label: "Jämnhet", title: "Variation (CV)", value: "\(Int(stats.cv.rounded())) %",
+                          goal: "högst 36 %", ratio: atMost(stats.cv, 36)),
+            GlucoseTarget(id: "gmi", label: "GMI", title: "Beräknat HbA1c",
+                          value: "\(Int(stats.gmiMmolMol.rounded())) mmol/mol", goal: "under 42 mmol/mol",
+                          ratio: atMost(stats.gmiMmolMol, 42)),
+            GlucoseTarget(id: "gri", label: "Risk", title: "Riskindex (GRI)",
+                          value: "\(Int(stats.gri.rounded())) · zon \(stats.griZone)", goal: "under 20, zon A",
+                          ratio: atMost(stats.gri, 20), brief: "Zon \(stats.griZone)"),
+            GlucoseTarget(id: "coverage", label: "Data", title: "Sensordata", value: percent(stats.coverage),
+                          goal: "minst 70 % av tiden", ratio: atLeast(stats.coverage, 0.70))
+        ]
+    }
+}
+
 // MARK: - The glucose score
 
 /**

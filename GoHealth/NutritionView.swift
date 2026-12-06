@@ -11,12 +11,6 @@ struct NutritionDashboard: View {
     @ObservedObject var store: MealStore
     @ObservedObject var supplements: SupplementStore
     let reference: NutritionReference
-    /// Idag or the last seven days. Intag owns it, so answering the DH4 question can show today.
-    @Binding var span: NutritionSpan
-    /// How far today's DH4 has grown into the wheel, 0 to 1: Intag plays it after the patient answers yes.
-    var dh4Fill: CGFloat = 1
-    /// False while the wheel fills, so the count changes when the wedges have grown.
-    var dh4Counted = true
     /// The sensor's readings, for a meal's glucose answer.
     var glucose: GlucoseLog? = nil
     /// False when the profile lacks sex or age and the values are for an average adult.
@@ -37,6 +31,14 @@ struct NutritionDashboard: View {
     @State private var showsConsentWithdrawal = false
     @State private var showsAllDH4 = false
     @State private var showsDH4Content = false
+    @State private var span = NutritionSpan.week
+    /// How far today's DH4 has grown into the wheel, 0 to 1: it plays after the patient answers yes.
+    @State private var dh4Fill: CGFloat = 1
+    /// False while the wheel fills, so the count changes when the wedges have grown.
+    @State private var dh4Counted = true
+    /// True between the tap on Ja and the question folding away.
+    @State private var dh4Answering = false
+    @State private var dh4Task: Task<Void, Never>?
 
     private let now = Date.now
 
@@ -51,11 +53,9 @@ struct NutritionDashboard: View {
             } else if log.meals.isEmpty {
                 introPanel
                 dh4Panel(log)
-                    .id(IntakeDashboard.dh4Anchor)
             } else {
                 todayPanel(log)
                 nutrientPanel(log)
-                    .id(IntakeDashboard.dh4Anchor)
                 dh4Panel(log)
                 limitsPanel(log)
                 weekPanel(log)
@@ -64,8 +64,11 @@ struct NutritionDashboard: View {
             }
             footnote
         }
+        .onDisappear { dh4Task?.cancel() }
+        .sensoryFeedback(.success, trigger: dh4Counted) { _, counted in counted }
         .onAppear {
             store.load()
+            supplements.load()
             guard grown < 1 else { return }
             if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.9)) { grown = 1 } }
         }
@@ -326,6 +329,11 @@ struct NutritionDashboard: View {
         return VStack(alignment: .leading, spacing: 14) {
             KostSectionLabel("Vitaminer och mineraler")
             spanPicker()
+            if showsDH4Question {
+                dh4Question
+                    .transition(.asymmetric(insertion: .opacity,
+                                            removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .top))))
+            }
 
             NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown, boostShown: dh4Fill) {
                 wheelCenter(entries: entries, reached: reached, foodReached: foodReached, amounts: amounts)
@@ -421,6 +429,94 @@ struct NutritionDashboard: View {
                         .padding(.top, 2)
                 }
             }
+        }
+    }
+
+    // MARK: Today's DH4
+
+    /// Asked every day until the answer is yes; a yes is for the whole day.
+    private var showsDH4Question: Bool { dh4Answering || !supplements.taken(on: now) }
+
+    private var dh4Question: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "pills.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(KostPalette.dh4, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Har du tagit din \(product.name) idag?")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(dh4Answering ? "Registrerad för idag." : "Svara ja så ser du hur den fyller på.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+            }
+            Spacer(minLength: 6)
+            Button(action: takeDH4) {
+                // Same width answered or not, so the question never shifts or gets cut off.
+                ZStack {
+                    if dh4Answering {
+                        Image(systemName: "checkmark")
+                            .font(.subheadline.weight(.bold))
+                            .transition(.scale.combined(with: .opacity))
+                    } else {
+                        Text("Ja")
+                            .font(.subheadline.weight(.semibold))
+                            .transition(.opacity)
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 36)
+                .background(KostPalette.dh4, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(dh4Answering)
+            .accessibilityLabel("Ja, jag har tagit \(product.name) idag")
+        }
+        .padding(10)
+        .background(KostPalette.dh4.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(KostPalette.dh4.opacity(0.22))
+        }
+    }
+
+    /**
+     Yes for the day: the button confirms, the question folds away, the wheel shows today's food for a moment, then
+     DH4 grows into it and the count follows.
+     */
+    private func takeDH4() {
+        dh4Task?.cancel()
+        // The tablet counts from now, but its part of the wheel starts empty and the question stays a moment.
+        dh4Fill = 0
+        dh4Counted = false
+        dh4Answering = true
+        supplements.record(true)
+        guard !reduceMotion else {
+            dh4Answering = false
+            span = .today
+            dh4Fill = 1
+            dh4Counted = true
+            return
+        }
+        dh4Task = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.spring(duration: 0.5, bounce: 0.1)) {
+                dh4Answering = false
+                span = .today
+            }
+            try? await Task.sleep(for: .milliseconds(1_000))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(duration: 1.6, bounce: 0.12)) { dh4Fill = 1 }
+            try? await Task.sleep(for: .milliseconds(1_100))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy(duration: 0.5)) { dh4Counted = true }
         }
     }
 
@@ -522,6 +618,7 @@ struct NutritionDashboard: View {
                     }
                 }
             } else {
+                if showsDH4Question { dh4Question }
                 Text("En tablett ger \(product.nutrients.count) vitaminer och mineraler. Fotografera dina måltider så ser du vad den fyller på.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
