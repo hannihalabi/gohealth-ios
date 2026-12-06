@@ -2,11 +2,19 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet: today's goals against where the day stands, and the week against the same goals. Nothing else; the
- measurements live on Home. Each goal is a column that fills towards its goal at the top, with a tick where the day's
- pace says it should be by now. A tap on a column opens that measurement's history.
+ Aktivitet in two parts. Fysisk aktivitet: today's goals against where the day stands, then over a week or a month the
+ activity index, the trend of each goal and a calendar of active days. Återhämtning: this morning's recovery from HRV,
+ resting pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their
+ usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history.
  */
 struct ActivityDashboard<History: View>: View {
+    enum Segment: String, CaseIterable {
+        case physical = "Fysisk aktivitet"
+        case recovery = "Återhämtning"
+
+        var symbol: String { self == .physical ? "figure.run" : "bolt.heart" }
+    }
+
     @ObservedObject var health: HealthStore
     var isBeta = false
     var refresh: () async -> Void = {}
@@ -14,17 +22,39 @@ struct ActivityDashboard<History: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var weekGoal = DailyGoal.steps
-    /// 0 to 1 as the columns and bars rise when the page opens.
+    @SceneStorage("activitySegment") private var segment = Segment.physical
+    @SceneStorage("activityPeriod") private var period = BalancePeriod.week
+    @State private var trendGoal = DailyGoal.steps
+    @State private var trendSelection: Date?
+    @State private var calendarSelection: Date?
+    @State private var timelineSelection: Date?
+    @State private var showsAbout = false
+    /// 0 to 1 as today's columns rise when the page opens.
     @State private var grown: CGFloat = 0
 
     private let calendar = Calendar.current
+    private static var swedish: Locale { Locale(identifier: "sv_SE") }
 
     var body: some View {
+        let log = makeLog()
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                todayPanel
-                weekPanel
+                segmentPicker
+                switch segment {
+                case .physical:
+                    todayPanel
+                    periodPicker(log)
+                    activityIndexPanel(log)
+                    trendPanel(log)
+                    calendarPanel(log)
+                case .recovery:
+                    recoveryTodayPanel(log)
+                    periodPicker(log)
+                    balancePanel(log)
+                    mapPanel(log)
+                    signalsPanel(log)
+                    sleepPanel(log)
+                }
                 if isBeta {
                     Text("Testdata")
                         .font(.caption2)
@@ -45,6 +75,90 @@ struct ActivityDashboard<History: View>: View {
             guard grown < 1 else { return }
             if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8)) { grown = 1 } }
         }
+        .onChange(of: period) {
+            trendSelection = nil
+            calendarSelection = nil
+            timelineSelection = nil
+        }
+        .sheet(isPresented: $showsAbout) { BalanceAboutView() }
+    }
+
+    // MARK: Segments and period
+
+    private var segmentPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(Segment.allCases, id: \.self) { choice in
+                let selected = choice == segment
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { segment = choice }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: choice.symbol)
+                            .symbolVariant(selected ? .fill : .none)
+                        Text(choice.rawValue)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? GoalStyle.ink : .secondary)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(.white)
+                                .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    /// Week or month for everything under it, with the days it covers.
+    private func periodPicker(_ log: BalanceLog) -> some View {
+        let window = log.window(period)
+        return HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(period.span)
+                    .font(.subheadline.weight(.semibold))
+                if let first = window.first?.date, let last = window.last?.date {
+                    Text("\(Self.shortDate(first))–\(Self.shortDate(last))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 0) {
+                ForEach(BalancePeriod.allCases) { choice in
+                    let selected = choice == period
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { period = choice }
+                    } label: {
+                        Text(choice.title)
+                            .font(.footnote.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .white : .secondary)
+                            .frame(width: 72, height: 30)
+                            .background {
+                                if selected { Capsule().fill(GoalStyle.ink) }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(.white, in: Capsule())
+            .overlay { Capsule().strokeBorder(GoalStyle.hairline) }
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, 8)
     }
 
     // MARK: Today
@@ -59,7 +173,7 @@ struct ActivityDashboard<History: View>: View {
             HStack(alignment: .firstTextBaseline) {
                 sectionLabel("Dagens mål")
                 Spacer()
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(.swedish)))
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(Self.swedish)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -118,25 +232,96 @@ struct ActivityDashboard<History: View>: View {
         return min(max(share, 0), 1)
     }
 
-    // MARK: The week
+    // MARK: Fysisk aktivitet
 
-    private var weekPanel: some View {
-        let goal = weekGoal
-        let days = (0..<7).map { offset -> GoalDay in
-            let day = calendar.date(byAdding: .day, value: offset - 6, to: calendar.startOfDay(for: .now)) ?? .now
-            return GoalDay(date: day, value: value(goal, on: day))
+    private func activityIndexPanel(_ log: BalanceLog) -> some View {
+        let index = log.activityIndex(log.window(period))
+        let previous = log.activityIndex(log.window(period, back: 1))
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                sectionLabel("Aktivitetsindex")
+                Spacer()
+                aboutButton
+            }
+            if let index {
+                let band = IndexBand(index.total)
+                HStack(alignment: .center, spacing: 16) {
+                    RisingGauge(arcs: ActivityScore.Part.allCases.map {
+                        .init(color: BalancePalette.part($0), value: index.points[$0] ?? 0)
+                    }) { value in
+                        gaugeCenter(value, title: band.activityTitle, color: BalancePalette.band(band))
+                    }
+                    .frame(width: 142, height: 142)
+                    .id(period)
+                    VStack(alignment: .leading, spacing: 11) {
+                        ForEach(ActivityScore.Part.allCases) { part in
+                            partRow(part, average: index.averages[part], share: index.shares[part])
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Aktivitetsindex \(Int(index.total.rounded())) av 100, \(band.activityTitle)")
+                if let previous {
+                    change(index.total - previous.total, against: period.previous)
+                }
+                Text("Snitt per hel dag. Steg och aktiv energi ger upp till 35 poäng var, träning 30.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Indexet visas när det finns steg, aktiv energi eller träning från Apple Hälsa.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
-        let met = days.filter { ($0.value ?? 0) >= goal.target }.count
-        let measured = days.compactMap(\.value)
+        .goalPanel()
+    }
+
+    private func partRow(_ part: ActivityScore.Part, average: Double?, share: Double?) -> some View {
+        let color = BalancePalette.part(part)
+        let share = share ?? 0
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(part.title)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(average.map { "\(Self.number($0)) \(part.unit)/dag" } ?? "—")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(color.opacity(0.12))
+                    Capsule()
+                        .fill(LinearGradient(colors: [color.opacity(0.7), color], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geometry.size.width * share)
+                }
+            }
+            .frame(height: 6)
+            Text("i snitt \(Int((share * 100).rounded())) % av dagsmålet")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func trendPanel(_ log: BalanceLog) -> some View {
+        let goal = trendGoal
+        let window = log.window(period)
+        let values = window.map { goal.value(in: $0) }
+        let bars = zip(window, values).map { TrendBars.Bar(date: $0.date, value: $1) }
+        let met = values.filter { ($0 ?? 0) >= goal.target }.count
+        let measured = values.compactMap { $0 }
         let average = measured.isEmpty ? nil : measured.reduce(0, +) / Double(measured.count)
 
-        return VStack(alignment: .leading, spacing: 16) {
-            sectionLabel("Veckan")
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionLabel("Trend")
             picker(goal)
-
             HStack(alignment: .lastTextBaseline) {
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
-                    Text("\(met)/7")
+                    Text("\(met)/\(window.count)")
                         .font(.system(size: 30, weight: .semibold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -150,7 +335,7 @@ struct ActivityDashboard<History: View>: View {
                         Text(goal.format(average))
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
-                        Text("snitt \(goal.unit)")
+                        Text("snitt \(goal.unit) per dag")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -158,44 +343,542 @@ struct ActivityDashboard<History: View>: View {
             }
             .accessibilityElement(children: .combine)
 
-            Chart {
-                ForEach(days) { day in
-                    let reached = (day.value ?? 0) >= goal.target
-                    BarMark(x: .value("Dag", day.date, unit: .day), y: .value(goal.title, (day.value ?? 0) * grown),
-                            width: .ratio(0.5))
-                        .cornerRadius(2)
-                        .foregroundStyle(reached ? goal.color : goal.color.opacity(0.28))
-                }
-                RuleMark(y: .value("Mål", goal.target))
-                    .foregroundStyle(GoalStyle.ink.opacity(0.6))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                        Text("Mål \(goal.format(goal.target))")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
+            TrendBars(bars: bars, target: goal.target, color: goal.color,
+                      label: { "\(goal.format($0)) \(goal.unit)" }, goalLabel: "Mål \(goal.format(goal.target))",
+                      average: period == .month ? BalanceLog.rolling(values) : [],
+                      today: log.today?.date ?? .now, selection: $trendSelection)
+                .id("\(period.rawValue)-\(goal.rawValue)")
+
+            HStack(spacing: 12) {
+                legendSwatch(goal.color, "Nådde målet")
+                legendSwatch(goal.color.opacity(0.3), "Under målet")
+                if period == .month {
+                    HStack(spacing: 4) {
+                        Capsule().fill(GoalStyle.ink.opacity(0.78)).frame(width: 14, height: 2.5)
+                        Text("7 dagars snitt")
                     }
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
                 }
+                Spacer(minLength: 0)
             }
-            .chartYAxis(.hidden)
-            .chartYScale(domain: 0...max(goal.target * 1.25, (measured.max() ?? 0) * 1.1))
-            .environment(\.locale, .swedish)
-            .frame(height: 150)
-            .accessibilityLabel("\(goal.title): målet nått \(met) av 7 dagar")
+            .lineLimit(1)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
         .goalPanel()
+    }
+
+    private func calendarPanel(_ log: BalanceLog) -> some View {
+        let window = log.window(period)
+        let days = window.map { ActivityCalendar.Day(date: $0.date, index: ActivityScore($0)?.total) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Aktivitetskalender")
+                Spacer()
+                HStack(spacing: 3) {
+                    Text("Mindre")
+                    ForEach([10.0, 30, 50, 70, 90], id: \.self) { value in
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(BalancePalette.heat(value))
+                            .frame(width: 10, height: 10)
+                    }
+                    Text("Mer")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            ActivityCalendar(days: days, today: log.today?.date ?? .now, selection: $calendarSelection)
+                .id(period)
+            if let selected = calendarSelection, let day = window.first(where: { $0.date == selected }) {
+                dayDetail(day)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                Text("Varje ruta är en dag med dess aktivitetsindex. Tryck på en dag för att se vad den bestod av.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func dayDetail(_ day: BalanceDay) -> some View {
+        let score = ActivityScore(day)
+        let items: [(String, String, Color)] = [
+            ("figure.walk", day.steps.map { "\(Self.number($0)) steg" } ?? "—", BalancePalette.steps),
+            ("flame", day.energy.map { "\(Self.number($0)) kcal" } ?? "—", BalancePalette.energy),
+            ("stopwatch", day.training.map { "\(Self.number($0)) min" } ?? "—", BalancePalette.training),
+            ("point.topleft.down.to.point.bottomright.curvepath",
+             day.distance.map { "\($0.formatted(.number.precision(.fractionLength(1)).locale(Self.swedish))) km" } ?? "—",
+             BalancePalette.distance)
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                let title = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Self.swedish))
+                Text(title.prefix(1).uppercased() + title.dropFirst())
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if let score {
+                    Text("Index \(Int(score.total.rounded()))")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(BalancePalette.band(IndexBand(score.total)))
+                }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(items, id: \.0) { symbol, text, color in
+                    HStack(spacing: 6) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(color)
+                            .frame(width: 16)
+                        Text(text)
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Återhämtning
+
+    private func recoveryTodayPanel(_ log: BalanceLog) -> some View {
+        let today = log.today
+        let score = today.flatMap(log.recovery)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                sectionLabel("Återhämtning idag")
+                Spacer()
+                aboutButton
+            }
+            if let today, let score {
+                let band = IndexBand(score.total)
+                HStack(alignment: .center, spacing: 16) {
+                    RisingGauge(arcs: [.init(color: BalancePalette.recovery, value: score.total)],
+                                gradient: BalancePalette.recoveryGradient) { value in
+                        gaugeCenter(value, title: band.recoveryTitle, color: BalancePalette.band(band))
+                    }
+                    .frame(width: 142, height: 142)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(RecoveryScore.Part.allCases) { part in
+                            signalRow(part, score: score, today: today, log: log)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                verdict(score, sleep: today.sleep)
+            } else {
+                Text("Återhämtningen visas när klockan har mätt HRV, vilopuls eller sömn.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func signalRow(_ part: RecoveryScore.Part, score: RecoveryScore, today: BalanceDay,
+                           log: BalanceLog) -> some View {
+        let last = log.days.count - 1
+        let yesterday = last > 0 ? log.days[last - 1] : nil
+        let color = BalancePalette.signal(part)
+        let status = score.scores[part].map { BalancePalette.band(IndexBand($0)) } ?? .secondary
+        let value: String, detail: String
+        switch part {
+        case .hrv:
+            let hrv = today.hrv ?? yesterday?.hrv
+            let normal = log.normal(\.hrv, before: last)
+            value = hrv.map { "\(Int($0.rounded())) ms" } ?? "—"
+            detail = zip2(hrv, normal).map { hrv, normal in
+                let change = Int(((hrv / normal - 1) * 100).rounded())
+                return "\(change >= 0 ? "+" : "−")\(abs(change)) % mot normalt"
+            } ?? "ingen mätning"
+        case .restingHeartRate:
+            let resting = today.restingHeartRate ?? yesterday?.restingHeartRate
+            let normal = log.normal(\.restingHeartRate, before: last)
+            value = resting.map { "\(Int($0.rounded())) slag/min" } ?? "—"
+            detail = zip2(resting, normal).map { resting, normal in
+                let change = Int((resting - normal).rounded())
+                return change == 0 ? "som normalt" : "\(change > 0 ? "+" : "−")\(abs(change)) mot normalt"
+            } ?? "ingen mätning"
+        case .sleep:
+            value = today.sleep.map { SleepNights.duration($0 * 3600) } ?? "—"
+            detail = today.restorative.map { "djup + REM \(Int(($0 * 100).rounded())) %" }
+                ?? (today.sleep == nil ? "ingen natt" : "av 8 timmar")
+        }
+        return HStack(spacing: 8) {
+            Image(systemName: part == .hrv ? "waveform.path.ecg" : part == .restingHeartRate ? "heart.fill" : "moon.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(color, in: Circle())
+            VStack(alignment: .leading, spacing: 0) {
+                Text(part.title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(detail)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(status)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    private func verdict(_ score: RecoveryScore, sleep: Double?) -> some View {
+        let text: String, symbol: String
+        switch score.weakest {
+        case .hrv?:
+            (text, symbol) = ("HRV är lägre än ditt normala och drar ner återhämtningen idag.", "waveform.path.ecg")
+        case .restingHeartRate?:
+            (text, symbol) = ("Vilopulsen är högre än normalt och drar ner återhämtningen idag.", "heart")
+        case .sleep?:
+            (text, symbol) = ("Sömnen drar ner återhämtningen idag. Sikta på runt åtta timmar i natt.", "moon.zzz")
+        case nil where (sleep ?? RecoveryScore.sleepNeed) < 7:
+            (text, symbol) = ("HRV och vilopuls ser bra ut, men natten var kortare än sju timmar.", "moon.zzz")
+        case nil:
+            (text, symbol) = score.total >= 80
+                ? ("Alla signaler ser bra ut. Kroppen är redo för en aktiv dag.", "sparkles")
+                : ("Signalerna ligger nära din normala nivå.", "equal.circle")
+        }
+        let color = BalancePalette.band(IndexBand(score.total))
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 18)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(GoalStyle.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private func balancePanel(_ log: BalanceLog) -> some View {
+        let window = log.window(period)
+        let points = window.map { day in
+            BalanceTimeline.Point(date: day.date, activity: ActivityScore(day)?.total, recovery: log.recovery(day)?.total)
+        }
+        let selected = timelineSelection.flatMap { date in points.first { $0.date == date } }
+        let activity = selected.map(\.activity) ?? log.activityIndex(window)?.total
+        let recovery = selected.map(\.recovery) ?? log.recoveryIndex(window)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Aktivitet och återhämtning")
+                Spacer()
+                Text(selected.map { Self.shortDate($0.date) } ?? "snitt")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .bottom, spacing: 20) {
+                indexFigure("Aktivitet", activity, color: BalancePalette.activity)
+                indexFigure("Återhämtning", recovery, color: BalancePalette.recovery)
+                Spacer(minLength: 0)
+                if let activity, let recovery {
+                    zoneBadge(BalanceZone(activity: activity, recovery: recovery))
+                }
+            }
+            BalanceTimeline(points: points, today: log.today?.date ?? .now, selection: $timelineSelection)
+                .id(period)
+            HStack(spacing: 12) {
+                legendSwatch(BalancePalette.activity, "Aktivitet")
+                HStack(spacing: 4) {
+                    Capsule().fill(BalancePalette.recovery).frame(width: 14, height: 2.5)
+                    Text("Återhämtning")
+                }
+                HStack(spacing: 4) {
+                    Rectangle().fill(GoalStyle.ink.opacity(0.35)).frame(width: 12, height: 1)
+                    Text("60")
+                }
+                Spacer(minLength: 0)
+                Text("Dra för att läsa")
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            if let activity, let recovery {
+                let zone = BalanceZone(activity: activity, recovery: recovery)
+                Text(zone.advice)
+                    .font(.footnote)
+                    .foregroundStyle(GoalStyle.ink)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(BalanceMap.color(zone).opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }
+        .goalPanel()
+    }
+
+    private func mapPanel(_ log: BalanceLog) -> some View {
+        let window = log.window(period).filter { $0.date != log.today?.date }
+        let points = window.compactMap { day -> BalanceMap.Point? in
+            guard let activity = ActivityScore(day)?.total, let recovery = log.recovery(day)?.total else { return nil }
+            return BalanceMap.Point(date: day.date, activity: activity, recovery: recovery)
+        }
+        let newest = points.last.map { calendar.isDateInYesterday($0.date) ? "Igår" : Self.shortDate($0.date) } ?? ""
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Balanskarta")
+                Spacer()
+                Text("\(points.count) hela dagar")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if points.count >= 2 {
+                BalanceMap(points: points, newestLabel: newest)
+                    .id(period)
+                HStack {
+                    Label("Aktivitet", systemImage: "arrow.right")
+                    Spacer()
+                    Label("Återhämtning", systemImage: "arrow.up")
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                Text("Varje punkt är en hel dag. Den prickade linjen följer de senaste sju dagarna fram till den markerade.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Kartan visas när det finns minst två dagar med både aktivitet och återhämtning.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func signalsPanel(_ log: BalanceLog) -> some View {
+        let window = log.window(period)
+        let start = window.first?.date ?? .now
+        let end = calendar.date(byAdding: .day, value: 1, to: window.last?.date ?? .now) ?? .now
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionLabel("Kroppens signaler")
+            signalBlock("HRV", unit: "ms", key: \.hrv, color: BalancePalette.recovery, higherIsBetter: true,
+                        window: window, log: log, domain: start...end)
+            Divider()
+            signalBlock("Vilopuls", unit: "slag/min", key: \.restingHeartRate, color: BalancePalette.restingHeartRate,
+                        higherIsBetter: false, window: window, log: log, domain: start...end)
+            Text("Bandet är ditt normala: snittet ± en standardavvikelse de senaste 30 dagarna. Röda punkter ligger utanför åt det sämre hållet.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .goalPanel()
+    }
+
+    private func signalBlock(_ title: String, unit: String, key: KeyPath<BalanceDay, Double?>, color: Color,
+                             higherIsBetter: Bool, window: [BalanceDay], log: BalanceLog,
+                             domain: ClosedRange<Date>) -> some View {
+        let points = window.compactMap { day in
+            day[keyPath: key].map { SignalChart.Point(date: day.date.addingTimeInterval(43_200), value: $0) }
+        }
+        let usual = log.usualRange(key)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Circle().fill(color).frame(width: 8, height: 8)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                if let latest = points.last {
+                    Text("\(Int(latest.value.rounded())) \(unit)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(GoalStyle.ink.opacity(0.75))
+                }
+                Spacer()
+                if let usual {
+                    Text("normalt \(Int(usual.lowerBound.rounded()))–\(Int(usual.upperBound.rounded())) \(unit)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if points.isEmpty {
+                Text("Ingen mätning under perioden.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                let trend = period == .month
+                    ? zip(points, BalanceLog.centered(points.map(\.value))).compactMap { point, value in
+                        value.map { SignalChart.Point(date: point.date, value: $0) }
+                    }
+                    : []
+                SignalChart(points: points, usual: usual, color: color, higherIsBetter: higherIsBetter, domain: domain,
+                            trend: trend)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func sleepPanel(_ log: BalanceLog) -> some View {
+        let window = log.window(period)
+        let nights = Dictionary(health.sleepNights.map { (calendar.startOfDay(for: $0.wakeDay), $0) },
+                                uniquingKeysWith: { first, _ in first })
+        var parts: [SleepStagesChart.Part] = []
+        for day in window {
+            if let night = nights[day.date], night.hasStages {
+                for stage in SleepStagesChart.order {
+                    let hours = (stage == .awake ? night.awake : night.duration(stage)) / 3600
+                    if hours > 0.02 { parts.append(.init(date: day.date, stage: stage, hours: hours)) }
+                }
+            } else if let hours = day.sleep {
+                parts.append(.init(date: day.date, stage: .unspecified, hours: hours))
+            }
+        }
+        let slept = window.compactMap(\.sleep)
+        let average = slept.isEmpty ? nil : slept.reduce(0, +) / Double(slept.count)
+        let enough = slept.filter { $0 >= 7 }.count
+        let stages = Set(parts.map(\.stage))
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionLabel("Sömn")
+            if let average {
+                HStack(alignment: .lastTextBaseline) {
+                    HStack(alignment: .lastTextBaseline, spacing: 6) {
+                        Text(SleepNights.duration(average * 3600))
+                            .font(.system(size: 26, weight: .semibold))
+                            .monospacedDigit()
+                        Text("snitt per natt")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(enough)/\(slept.count) nätter")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                        Text("minst 7 timmar")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                SleepStagesChart(parts: parts, dense: period == .month)
+                    .id(period)
+                HStack(spacing: 10) {
+                    ForEach(SleepStagesChart.order.filter(stages.contains), id: \.self) { stage in
+                        legendSwatch(BalancePalette.stage(stage), stage.title)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            } else {
+                Text("Ingen sömn registrerad under perioden.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .goalPanel()
+    }
+
+    // MARK: Pieces
+
+    private func sectionLabel(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.caption.weight(.semibold))
+            .tracking(0.8)
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var aboutButton: some View {
+        Button { showsAbout = true } label: {
+            Label("Om indexen", systemImage: "info.circle")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(GoalStyle.ink)
+    }
+
+    private func gaugeCenter(_ value: Double, title: String, color: Color) -> some View {
+        VStack(spacing: 0) {
+            Text("\(Int(value.rounded()))")
+                .font(.system(size: 38, weight: .semibold))
+                .monospacedDigit()
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(color)
+            Text("av 100")
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private func change(_ difference: Double, against previous: String) -> some View {
+        let points = Int(difference.rounded())
+        let color = points > 0 ? KostPalette.good : points < 0 ? KostPalette.low : Color.secondary
+        return HStack(spacing: 6) {
+            Image(systemName: points > 0 ? "arrow.up.right" : points < 0 ? "arrow.down.right" : "arrow.right")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(color, in: Circle())
+            Text(points == 0 ? "Samma som \(previous)" : "\(points > 0 ? "+" : "−")\(abs(points)) mot \(previous)")
+                .font(.footnote.weight(.medium))
+        }
+    }
+
+    private func indexFigure(_ title: String, _ value: Double?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Text(value.map { "\(Int($0.rounded()))" } ?? "—")
+                .font(.system(size: 28, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .contentTransition(.numericText())
+        }
+    }
+
+    private func zoneBadge(_ zone: BalanceZone) -> some View {
+        let symbol = switch zone {
+        case .ready: "arrow.up.forward"
+        case .balanced: "checkmark"
+        case .strained: "exclamationmark"
+        case .recharge: "battery.25percent"
+        }
+        let color = BalanceMap.color(zone)
+        return HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+            Text(zone.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(color.opacity(0.12), in: Capsule())
+        .padding(.bottom, 4)
+    }
+
+    private func legendSwatch(_ color: Color, _ title: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+            Text(title)
+        }
     }
 
     /// A plain segmented control: the chosen goal on a white segment with a hairline, the others on grey.
     private func picker(_ selection: DailyGoal) -> some View {
         HStack(spacing: 0) {
-            ForEach(DailyGoal.weekChoices) { goal in
+            ForEach(DailyGoal.trendChoices) { goal in
                 let selected = goal == selection
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { weekGoal = goal }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        trendGoal = goal
+                        trendSelection = nil
+                    }
                 } label: {
                     Text(goal.title)
                         .font(.footnote.weight(selected ? .semibold : .regular))
@@ -220,16 +903,6 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    // MARK: Pieces
-
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.semibold))
-            .tracking(0.8)
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     /// A tap opens the goal's history, where there is one.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
@@ -246,7 +919,47 @@ struct ActivityDashboard<History: View>: View {
         }
     }
 
+    private static func shortDate(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).locale(swedish))
+    }
+
+    private static func number(_ value: Double) -> String {
+        Int(value.rounded()).formatted(.number.locale(swedish))
+    }
+
     // MARK: Data
+
+    /// The last 90 days from Apple Hälsa as the indexes need them.
+    private func makeLog() -> BalanceLog {
+        func samples(_ key: String) -> [BalanceLog.Sample] {
+            (health.metricHistory[key] ?? []).compactMap { entry in
+                entry.numericValue.map { BalanceLog.Sample(date: entry.date, value: $0) }
+            }
+        }
+        let nights: [BalanceLog.Night] = health.sleepNights.isEmpty
+            ? (health.metricHistory["sleep"] ?? []).compactMap { entry in
+                entry.numericValue.map { BalanceLog.Night(wakeDay: entry.date, hours: $0, restorative: nil) }
+            }
+            : health.sleepNights.map { night in
+                let asleep = night.asleep
+                let restorative = night.hasStages && asleep > 0
+                    ? (night.duration(.deep) + night.duration(.rem)) / asleep : nil
+                return BalanceLog.Night(wakeDay: night.wakeDay, hours: asleep / 3600, restorative: restorative)
+            }
+        let resting = health.restingHeartRateHistory.isEmpty
+            ? samples("resting-heart-rate")
+            : health.restingHeartRateHistory.map { BalanceLog.Sample(date: $0.date, value: $0.beatsPerMinute) }
+        return BalanceLog.make(
+            now: .now, calendar: calendar,
+            steps: health.stepHistory.map { BalanceLog.Sample(date: $0.date, value: $0.count) },
+            energy: samples("active-energy"), distance: samples("distance"),
+            workouts: health.workouts.compactMap { workout in
+                guard let start = workout.start, let minutes = workout.minutes else { return nil }
+                return BalanceLog.Sample(date: start, value: minutes)
+            },
+            nights: nights, hrv: samples("hrv"), restingHeartRate: resting
+        )
+    }
 
     /// The goal's value for a day: the day's total, training minutes from the workouts, or the night that ended that
     /// morning. nil where nothing was recorded.
@@ -269,6 +982,47 @@ struct ActivityDashboard<History: View>: View {
     }
 }
 
+/// Both values, or nil.
+private func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
+    guard let a, let b else { return nil }
+    return (a, b)
+}
+
+/// How the activity and recovery indexes are made, in plain Swedish.
+struct BalanceAboutView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let items: [(String, String)] = [
+        ("Aktivitetsindex", "Hur nära du kommer dina dagliga mål, från 0 till 100. Steg mot 10 000 och aktiv energi mot 500 kcal ger upp till 35 poäng var och träning mot 30 minuter upp till 30. Ett mått som saknas räknas bort och de andra väger mer. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
+        ("Återhämtningsindex", "Hur återhämtad kroppen är på morgonen, från 0 till 100. HRV ger 40 poäng och vilopuls 25, jämfört med ditt eget normala, och nattens sömn 35. På din normala nivå ger HRV och vilopuls 75 poäng var."),
+        ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
+        ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
+        ("Vilopuls", "Pulsen i vila. Några slag över det normala är ofta ett tidigt tecken på belastning. 5 % över det normala ger 50 poäng och 5 % under ger full poäng."),
+        ("Sömn", "Längden från 4 till 8 timmar ger upp till 70 poäng och djup sömn och REM upp till 40 % av natten upp till 30. Utan sömnstadier räknas bara längden."),
+        ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
+        ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List(items, id: \.0) { title, text in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(text).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+            .navigationTitle("Om indexen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Klar") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Goals
 
 private enum DailyGoal: String, CaseIterable, Identifiable {
@@ -276,7 +1030,8 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    static let weekChoices: [DailyGoal] = [.steps, .energy, .training, .sleep]
+    /// The goals the trend can show; sleep has its own panel under Återhämtning.
+    static let trendChoices: [DailyGoal] = [.steps, .energy, .distance, .training]
 
     var title: String {
         switch self {
@@ -326,12 +1081,12 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
     /// Muted, solid colours: one per goal, nothing glowing.
     var color: Color {
         switch self {
-        case .steps: Color(red: 0.16, green: 0.40, blue: 0.80)
-        case .energy: Color(red: 0.84, green: 0.40, blue: 0.16)
-        case .distance: Color(red: 0.12, green: 0.54, blue: 0.40)
+        case .steps: BalancePalette.steps
+        case .energy: BalancePalette.energy
+        case .distance: BalancePalette.distance
         case .flights: Color(red: 0.42, green: 0.36, blue: 0.74)
-        case .training: Color(red: 0.62, green: 0.18, blue: 0.40)
-        case .sleep: Color(red: 0.26, green: 0.30, blue: 0.56)
+        case .training: BalancePalette.training
+        case .sleep: BalancePalette.sleep
         }
     }
 
@@ -347,6 +1102,18 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .flights: "flights"
         case .sleep: "sleep"
         case .training: nil
+        }
+    }
+
+    /// The goal's value on a day of the log.
+    func value(in day: BalanceDay) -> Double? {
+        switch self {
+        case .steps: day.steps
+        case .energy: day.energy
+        case .distance: day.distance
+        case .training: day.training
+        case .sleep: day.sleep
+        case .flights: nil
         }
     }
 

@@ -108,7 +108,13 @@ final class HealthStore: ObservableObject {
         ]
         func value(_ id: String, _ daysAgo: Int) -> Double {
             guard let quantity = quantities[id] else { return 0 }
-            return quantity.base + variation(daysAgo) * quantity.amplitude
+            // The body answers the day before: after an active day HRV dips and the resting pulse rises.
+            let yesterday = wave[(daysAgo + 1) % wave.count] * 0.8
+            switch id {
+            case "hrv": return quantity.base + (-yesterday - Double(daysAgo) * 0.015) * quantity.amplitude
+            case "resting-heart-rate": return quantity.base + (yesterday - Double(daysAgo) * 0.015) * quantity.amplitude
+            default: return quantity.base + variation(daysAgo) * quantity.amplitude
+            }
         }
         metricHistoryErrors = [:]
         heartRateHistoryError = nil
@@ -193,7 +199,18 @@ final class HealthStore: ObservableObject {
             ("Löpning", 1, "35 min · 5,2 km", 35, 5.2, "figure.run"),
             ("Styrketräning", 2, "45 min", 45, nil, "figure.strengthtraining.traditional"),
             ("Promenad", 3, "52 min · 4,1 km", 52, 4.1, "figure.walk"),
-            ("Cykling", 5, "60 min · 22 km", 60, 22, "figure.outdoor.cycle")
+            ("Cykling", 5, "60 min · 22 km", 60, 22, "figure.outdoor.cycle"),
+            ("Löpning", 8, "40 min · 6,1 km", 40, 6.1, "figure.run"),
+            ("Styrketräning", 9, "45 min", 45, nil, "figure.strengthtraining.traditional"),
+            ("Cykling", 11, "75 min · 28 km", 75, 28, "figure.outdoor.cycle"),
+            ("Löpning", 13, "30 min · 4,8 km", 30, 4.8, "figure.run"),
+            ("Promenad", 15, "50 min · 4,0 km", 50, 4.0, "figure.walk"),
+            ("Styrketräning", 16, "40 min", 40, nil, "figure.strengthtraining.traditional"),
+            ("Löpning", 19, "45 min · 7,0 km", 45, 7.0, "figure.run"),
+            ("Cykling", 22, "60 min · 21 km", 60, 21, "figure.outdoor.cycle"),
+            ("Styrketräning", 23, "45 min", 45, nil, "figure.strengthtraining.traditional"),
+            ("Löpning", 26, "35 min · 5,4 km", 35, 5.4, "figure.run"),
+            ("Promenad", 28, "55 min · 4,4 km", 55, 4.4, "figure.walk")
         ]
         workouts = sessions.map { title, offset, summary, minutes, kilometers, symbol in
             WorkoutReading(id: UUID(), title: title,
@@ -735,9 +752,10 @@ final class HealthStore: ObservableObject {
     }
 
     private func recentWorkouts(end: Date) async -> [WorkoutReading] {
-        let start = Calendar.current.date(byAdding: .day, value: -30, to: end)!
+        // Two months: the month in Aktivitet and the month before it to compare with.
+        let start = Calendar.current.date(byAdding: .day, value: -62, to: end)!
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
-        return await samples(type: workoutType, predicate: predicate, limit: 10).compactMap { sample in
+        return await samples(type: workoutType, predicate: predicate, limit: 200).compactMap { sample in
             guard let workout = sample as? HKWorkout else { return nil }
             let distance = [HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming)]
                 .lazy.compactMap { workout.statistics(for: $0)?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) }
