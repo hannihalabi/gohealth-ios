@@ -11,8 +11,12 @@ struct NutritionDashboard: View {
     @ObservedObject var store: MealStore
     @ObservedObject var supplements: SupplementStore
     let reference: NutritionReference
-    /// Med DH4: the food plus one tablet a day. Intag owns it, so answering the daily question can switch it.
-    @Binding var withDH4: Bool
+    /// Idag or the last seven days. Intag owns it, so answering the DH4 question can show today.
+    @Binding var span: NutritionSpan
+    /// How far today's DH4 has grown into the wheel, 0 to 1: Intag plays it after the patient answers yes.
+    var dh4Fill: CGFloat = 1
+    /// False while the wheel fills, so the count changes when the wedges have grown.
+    var dh4Counted = true
     /// The sensor's readings, for a meal's glucose answer.
     var glucose: GlucoseLog? = nil
     /// False when the profile lacks sex or age and the values are for an average adult.
@@ -21,16 +25,10 @@ struct NutritionDashboard: View {
     @Binding var hasAIConsent: Bool
     let analyze: (Data, String?) async throws -> MealAnalysis
 
-    private enum Span: String, CaseIterable {
-        case today = "Idag"
-        case week = "7 dagar"
-    }
-
     private struct MealSelection: Identifiable { let id: UUID }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown: CGFloat = 0
-    @State private var span = Span.week
     @State private var wheelSelection: NutrientKind?
     @State private var detailNutrient: NutrientKind?
     @State private var openedMeal: MealSelection?
@@ -53,9 +51,11 @@ struct NutritionDashboard: View {
             } else if log.meals.isEmpty {
                 introPanel
                 dh4Panel(log)
+                    .id(IntakeDashboard.dh4Anchor)
             } else {
                 todayPanel(log)
                 nutrientPanel(log)
+                    .id(IntakeDashboard.dh4Anchor)
                 dh4Panel(log)
                 limitsPanel(log)
                 weekPanel(log)
@@ -265,7 +265,7 @@ struct NutritionDashboard: View {
 
     private func spanPicker() -> some View {
         HStack(spacing: 0) {
-            ForEach(Span.allCases, id: \.self) { choice in
+            ForEach(NutritionSpan.allCases, id: \.self) { choice in
                 let selected = choice == span
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { span = choice }
@@ -291,34 +291,49 @@ struct NutritionDashboard: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    /// The wheel's wedges: the food, and with DH4 one tablet on top.
-    private func wheelEntries(_ amounts: NutrientAmounts, withDH4: Bool) -> [NutrientWheelEntry] {
+    /// The wheel's wedges: the food, and on top what DH4 brings, `share` tablets a day.
+    private func wheelEntries(_ amounts: NutrientAmounts, dh4 share: Double) -> [NutrientWheelEntry] {
         NutrientKind.essentials.map { kind in
             let goal = reference.goal(kind)
             return NutrientWheelEntry(kind: kind, ratio: goal.ratio(amounts[kind]),
-                                      boost: withDH4 ? goal.ratio(product.amounts[kind]) : 0)
+                                      boost: goal.ratio(product.amounts[kind]) * share)
+        }
+    }
+
+    /// DH4 as it was taken: today one tablet or none; over seven days the share of the days with meals that had one,
+    /// since the food is averaged over those days.
+    private func dh4Share(_ log: NutritionLog) -> Double {
+        switch span {
+        case .today:
+            return supplements.taken(on: now) ? 1 : 0
+        case .week:
+            let days = Set(log.meals(in: log.lastSevenDays(now: now)).map { log.calendar.startOfDay(for: $0.date) })
+            guard !days.isEmpty else { return 0 }
+            return Double(days.filter { supplements.taken(on: $0) }.count) / Double(days.count)
         }
     }
 
     private func nutrientPanel(_ log: NutritionLog) -> some View {
         let amounts = spanAmounts(log)
-        let entries = wheelEntries(amounts, withDH4: withDH4)
-        let reached = entries.filter { $0.total >= 1 }.count
+        let share = dh4Share(log)
+        let entries = wheelEntries(amounts, dh4: share)
         let foodReached = entries.filter { $0.ratio >= 1 }.count
-        let lowest = entries.filter { $0.total < 1 }.sorted { $0.total < $1.total }.prefix(3)
+        // Until the wedges have grown, the count stays at the food's.
+        let reached = dh4Counted ? entries.filter { $0.total >= 1 }.count : foodReached
+        let lowest = entries.filter { (dh4Counted ? $0.total : $0.ratio) < 1 }
+            .sorted { (dh4Counted ? $0.total : $0.ratio) < (dh4Counted ? $1.total : $1.ratio) }.prefix(3)
 
         return VStack(alignment: .leading, spacing: 14) {
             KostSectionLabel("Vitaminer och mineraler")
             spanPicker()
-            dh4Picker
 
-            NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown, boostShown: withDH4 ? 1 : 0) {
+            NutrientWheel(entries: entries, selection: $wheelSelection, grown: grown, boostShown: dh4Fill) {
                 wheelCenter(entries: entries, reached: reached, foodReached: foodReached, amounts: amounts)
             }
             .frame(maxWidth: 340)
             .frame(maxWidth: .infinity)
 
-            wheelLegend
+            wheelLegend(dh4: share)
 
             if !lowest.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -333,10 +348,11 @@ struct NutritionDashboard: View {
                                         .font(.footnote.weight(.semibold))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.75)
-                                    Text("\(Int((entry.total * 100).rounded())) %")
+                                    let shown = dh4Counted ? entry.total : entry.ratio
+                                    Text("\(Int((shown * 100).rounded())) %")
                                         .font(.caption)
                                         .monospacedDigit()
-                                        .foregroundStyle(KostPalette.status(entry.total))
+                                        .foregroundStyle(KostPalette.status(shown))
                                 }
                                 .padding(10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -355,7 +371,7 @@ struct NutritionDashboard: View {
     private func wheelCenter(entries: [NutrientWheelEntry], reached: Int, foodReached: Int,
                              amounts: NutrientAmounts) -> some View {
         if let selected = wheelSelection, let entry = entries.first(where: { $0.kind == selected }) {
-            let intake = amounts[selected] + (entry.boost > 0 ? product.amounts[selected] : 0)
+            let intake = amounts[selected] + entry.boost * reference.goal(selected).amount
             Button { detailNutrient = selected } label: {
                 VStack(spacing: 1) {
                     Text(selected.title)
@@ -395,8 +411,10 @@ struct NutritionDashboard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                if withDH4 && reached != foodReached {
-                    Text("\(foodReached) utan DH4")
+                if reached > foodReached {
+                    Text("+\(reached - foodReached) från \(product.name)")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .font(.caption2.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(KostPalette.dh4)
@@ -406,44 +424,7 @@ struct NutritionDashboard: View {
         }
     }
 
-    /// Utan DH4 or Med DH4, for the wheel and the tiles under it.
-    private var dh4Picker: some View {
-        HStack(spacing: 0) {
-            ForEach([false, true], id: \.self) { choice in
-                let selected = withDH4 == choice
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.7, bounce: 0.15)) { withDH4 = choice }
-                } label: {
-                    HStack(spacing: 5) {
-                        if choice {
-                            Image(systemName: "pills.fill")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        Text(choice ? "Med \(product.name)" : "Utan \(product.name)")
-                            .font(.footnote.weight(selected ? .semibold : .regular))
-                    }
-                    .foregroundStyle(selected ? (choice ? .white : GoalStyle.ink) : .secondary)
-                    .frame(maxWidth: .infinity, minHeight: 30)
-                    .background {
-                        if selected {
-                            Capsule()
-                                .fill(choice ? KostPalette.dh4 : .white)
-                                .overlay { Capsule().strokeBorder(choice ? .clear : GoalStyle.hairline) }
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(GoalStyle.page, in: Capsule())
-        .frame(maxWidth: 260)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var wheelLegend: some View {
+    private func wheelLegend(dh4 share: Double) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 legendItem(KostPalette.good, "100 %+")
@@ -461,8 +442,8 @@ struct NutritionDashboard: View {
                         .fixedSize()
                 }
             }
-            if withDH4 {
-                legendItem(KostPalette.dh4, "Tillskott från en \(product.name) om dagen")
+            if share > 0 {
+                legendItem(KostPalette.dh4, span == .today ? "Från din \(product.name) idag" : "Från \(product.name) de dagar du tog den")
                     .transition(.opacity)
             }
         }
@@ -482,9 +463,9 @@ struct NutritionDashboard: View {
     /// and a check against the upper levels.
     private func dh4Panel(_ log: NutritionLog) -> some View {
         let amounts = spanAmounts(log)
-        let entries = wheelEntries(amounts, withDH4: true).filter { $0.boost > 0 }
-        let without = wheelEntries(amounts, withDH4: false).filter { $0.ratio >= 1 }.count
-        let with = wheelEntries(amounts, withDH4: true).filter { $0.total >= 1 }.count
+        let entries = wheelEntries(amounts, dh4: 1).filter { $0.boost > 0 }
+        let without = wheelEntries(amounts, dh4: 0).filter { $0.ratio >= 1 }.count
+        let with = wheelEntries(amounts, dh4: 1).filter { $0.total >= 1 }.count
         // The gaps the tablet fills come first.
         let ordered = entries.sorted { ($0.ratio < 1 ? 0 : 1, $0.ratio) < ($1.ratio < 1 ? 0 : 1, $1.ratio) }
         let shown = showsAllDH4 ? ordered : Array(ordered.prefix(6))
@@ -506,14 +487,14 @@ struct NutritionDashboard: View {
 
             if hasFood {
                 HStack(spacing: 10) {
-                    dh4Count("Utan \(product.name)", value: without, total: NutrientKind.essentials.count, highlighted: false)
+                    dh4Count("Maten", value: without, total: NutrientKind.essentials.count, highlighted: false)
                     Image(systemName: "arrow.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
-                    dh4Count("Med \(product.name)", value: with, total: NutrientKind.essentials.count, highlighted: true)
+                    dh4Count("Maten + \(product.name)", value: with, total: NutrientKind.essentials.count, highlighted: true)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Utan \(product.name) når \(without) av \(NutrientKind.essentials.count) näringsämnen målet, med \(product.name) \(with)")
+                .accessibilityLabel("Maten når \(without) av \(NutrientKind.essentials.count) näringsämnen målet, maten och en \(product.name) \(with)")
 
                 VStack(spacing: 10) {
                     HStack {
@@ -1194,4 +1175,10 @@ struct SupplementContentView: View {
         }
         .presentationDetents([.medium, .large])
     }
+}
+
+/// The period the vitamins and minerals are shown for.
+enum NutritionSpan: String, CaseIterable {
+    case today = "Idag"
+    case week = "7 dagar"
 }

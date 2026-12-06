@@ -325,7 +325,7 @@ private enum HealthGradeSource: CaseIterable {
         case .pulse: "heart"
         case .breathing: "lungs"
         case .activity: "figure.walk"
-        case .nutrition: "carrot"
+        case .nutrition: "leaf"
         case .glucose: "drop"
         case .bloodTests: "testtube.2"
         case .imaging: "viewfinder"

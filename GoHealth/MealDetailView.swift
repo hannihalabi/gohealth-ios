@@ -27,7 +27,7 @@ struct MealDetailView: View {
                 if let meal {
                     content(meal)
                 } else {
-                    ContentUnavailableView("Måltiden finns inte längre", systemImage: "carrot")
+                    ContentUnavailableView("Måltiden finns inte längre", systemImage: "leaf")
                 }
             }
             .background(GoalStyle.page.ignoresSafeArea())

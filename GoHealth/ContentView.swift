@@ -20,7 +20,7 @@ private enum DashboardTab: CaseIterable {
         switch self {
         case .home: "house"
         case .activity: "waveform.path.ecg"
-        case .nutrition: "carrot"
+        case .nutrition: "tray.and.arrow.down"
         case .recovery: "sparkles"
         case .more: "ellipsis"
         }
@@ -869,6 +869,10 @@ struct ContentView: View {
                         VStack(spacing: 5) {
                             if tab == .home {
                                 homeNavigationIcon(selected: selected, glass: glass)
+                            } else if tab == .nutrition {
+                                IntakeSymbol(filled: selected)
+                                    .frame(width: 25, height: 25)
+                                    .frame(height: 24)
                             } else {
                                 Image(systemName: tab.symbol)
                                     .font(.system(size: 21, weight: selected ? .semibold : .regular))

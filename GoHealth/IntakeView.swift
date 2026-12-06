@@ -8,14 +8,10 @@ struct IntakeDashboard: View {
     enum Segment: String, CaseIterable {
         case nutrition = "Kost"
         case glucose = "Blodsocker"
-
-        var symbol: String {
-            switch self {
-            case .nutrition: "carrot"
-            case .glucose: "drop"
-            }
-        }
     }
+
+    /// Where answering yes to DH4 scrolls: the vitamins and minerals, or DH4's panel before there are meals.
+    static let dh4Anchor = "intakeDH4"
 
     @ObservedObject var meals: MealStore
     @ObservedObject var supplements: SupplementStore
@@ -28,7 +24,11 @@ struct IntakeDashboard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SceneStorage("intakeSegment") private var segment = Segment.nutrition
-    @State private var withDH4: Bool
+    @State private var span = NutritionSpan.week
+    /// Today's DH4 in the wheel, 0 to 1, and whether the count includes it yet.
+    @State private var dh4Fill: CGFloat
+    @State private var dh4Counted: Bool
+    @State private var fill: Task<Void, Never>?
 
     init(meals: MealStore, supplements: SupplementStore, glucose: GlucoseStore, reference: NutritionReference,
          personalReference: Bool = true, isBeta: Bool = false, hasAIConsent: Binding<Bool>,
@@ -41,38 +41,84 @@ struct IntakeDashboard: View {
         self.isBeta = isBeta
         _hasAIConsent = hasAIConsent
         self.analyze = analyze
-        // Med DH4 from the start on a day the tablet is taken.
-        _withDH4 = State(initialValue: supplements.taken(on: .now))
+        _dh4Fill = State(initialValue: 1)
+        _dh4Counted = State(initialValue: true)
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                DH4CheckInCard(store: supplements) { taken in
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.7, bounce: 0.15)) { withDH4 = taken }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    DH4CheckInCard(store: supplements) { taken in answered(taken, proxy: proxy) }
+                    segmentPicker
+                    switch segment {
+                    case .nutrition:
+                        NutritionDashboard(
+                            store: meals, supplements: supplements, reference: reference, span: $span,
+                            dh4Fill: dh4Fill, dh4Counted: dh4Counted,
+                            glucose: glucose.readings.isEmpty ? nil : glucose.log,
+                            personalReference: personalReference, isBeta: isBeta, hasAIConsent: $hasAIConsent,
+                            analyze: analyze
+                        )
+                    case .glucose:
+                        GlucoseDashboard(store: glucose, meals: meals, reference: reference, isBeta: isBeta)
+                    }
                 }
-                segmentPicker
-                switch segment {
-                case .nutrition:
-                    NutritionDashboard(
-                        store: meals, supplements: supplements, reference: reference, withDH4: $withDH4,
-                        glucose: glucose.readings.isEmpty ? nil : glucose.log,
-                        personalReference: personalReference, isBeta: isBeta, hasAIConsent: $hasAIConsent,
-                        analyze: analyze
-                    )
-                case .glucose:
-                    GlucoseDashboard(store: glucose, meals: meals, reference: reference, isBeta: isBeta)
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
         }
         .background(GoalStyle.page.ignoresSafeArea())
         .refreshable { await glucose.load() }
         .onAppear { supplements.load() }
+        .onDisappear { fill?.cancel() }
+        .sensoryFeedback(.success, trigger: dh4Counted) { _, counted in counted }
+    }
+
+    /**
+     Yes: down to the vitamins and minerals, a moment to see where the food alone leaves them, then DH4 fills the
+     wheel and the count follows. Undoing takes DH4 out again.
+     */
+    private func answered(_ taken: Bool, proxy: ScrollViewProxy) {
+        fill?.cancel()
+        guard taken else {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) {
+                dh4Fill = 0
+                dh4Counted = false
+            }
+            return
+        }
+        // The tablet is recorded now, but its part of the wheel starts empty.
+        dh4Fill = 0
+        dh4Counted = false
+        if reduceMotion {
+            segment = .nutrition
+            span = .today
+            proxy.scrollTo(Self.dh4Anchor, anchor: .top)
+            dh4Fill = 1
+            dh4Counted = true
+            return
+        }
+        fill = Task { @MainActor in
+            if segment != .nutrition {
+                segment = .nutrition
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            withAnimation(.easeInOut(duration: 0.25)) { span = .today }
+            // Let the question fold away before scrolling.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.8)) { proxy.scrollTo(Self.dh4Anchor, anchor: .top) }
+            try? await Task.sleep(for: .milliseconds(1_800))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(duration: 1.6, bounce: 0.12)) { dh4Fill = 1 }
+            try? await Task.sleep(for: .milliseconds(1_100))
+            guard !Task.isCancelled else { return }
+            withAnimation(.snappy(duration: 0.5)) { dh4Counted = true }
+        }
     }
 
     private var segmentPicker: some View {
@@ -82,26 +128,119 @@ struct IntakeDashboard: View {
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { segment = choice }
                 } label: {
-                    Label(choice.rawValue, systemImage: choice.symbol)
-                        .symbolVariant(selected ? .fill : .none)
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? GoalStyle.ink : .secondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(.white)
-                                    .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
-                            }
+                    HStack(spacing: 7) {
+                        switch choice {
+                        case .nutrition:
+                            IntakeSymbol(filled: selected, showsArrow: false)
+                                .frame(width: 19, height: 19)
+                        case .glucose:
+                            Image(systemName: "drop")
+                                .symbolVariant(selected ? .fill : .none)
                         }
-                        .contentShape(Rectangle())
+                        Text(choice.rawValue)
+                    }
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? GoalStyle.ink : .secondary)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(.white)
+                                .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(choice.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(3)
         .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+}
+
+// MARK: - The symbol
+
+/**
+ Intag's own symbol: an arrow and a leaf going down into a bowl, for what goes in. Drawn on a 24-point grid with
+ SF Symbols' stroke weight, outlined when idle and filled when selected; without the arrow it is Kost's salad bowl.
+ */
+struct IntakeSymbol: View {
+    var filled = false
+    var showsArrow = true
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = min(geometry.size.width, geometry.size.height)
+            let line = side / 24
+            ZStack {
+                if filled {
+                    IntakeBowl().fill()
+                } else {
+                    IntakeBowl().stroke(style: StrokeStyle(lineWidth: 1.8 * line, lineJoin: .round))
+                }
+                if showsArrow {
+                    IntakeArrow()
+                        .stroke(style: StrokeStyle(lineWidth: 2 * line, lineCap: .round, lineJoin: .round))
+                        .offset(x: -3.5 * line)
+                }
+                Group {
+                    if filled {
+                        IntakeLeaf().fill()
+                    } else {
+                        IntakeLeaf().stroke(style: StrokeStyle(lineWidth: 1.5 * line, lineJoin: .round))
+                    }
+                }
+                .offset(x: (showsArrow ? 0.5 : -3) * line, y: showsArrow ? 0 : 1 * line)
+            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct IntakeBowl: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.move(to: p(2.5, 13))
+        path.addLine(to: p(21.5, 13))
+        path.addCurve(to: p(12, 21.5), control1: p(21.5, 18.2), control2: p(17.2, 21.5))
+        path.addCurve(to: p(2.5, 13), control1: p(6.8, 21.5), control2: p(2.5, 18.2))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct IntakeArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.move(to: p(12, 3))
+        path.addLine(to: p(12, 10))
+        path.move(to: p(8.6, 6.8))
+        path.addLine(to: p(12, 10.2))
+        path.addLine(to: p(15.4, 6.8))
+        return path
+    }
+}
+
+private struct IntakeLeaf: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.move(to: p(12, 10.5))
+        path.addCurve(to: p(18.5, 2.5), control1: p(12, 6), control2: p(14.5, 3))
+        path.addCurve(to: p(12, 10.5), control1: p(19.5, 7), control2: p(16.5, 10))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -204,7 +343,7 @@ struct DH4CheckInCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(product.name) tagen idag")
                     .font(.subheadline.weight(.semibold))
-                Text("Kl. \(answer.time.formatted(.dateTime.hour().minute().locale(kostLocale))) · räknas in i Med \(product.name)")
+                Text("Kl. \(answer.time.formatted(.dateTime.hour().minute().locale(kostLocale))) · fyller på vitaminer och mineraler")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
