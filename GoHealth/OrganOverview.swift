@@ -66,6 +66,22 @@ struct OrganMetric: Identifiable {
     }
 }
 
+/// The blood analyses shown on the organ pages, summed up for Hälsobetyg so both say the same.
+struct BloodTestGradeSnapshot: Equatable {
+    let analyses: Int
+    /// The analyses outside their reference interval, by name, in organ order.
+    let outside: [String]
+
+    var withinReference: Bool { outside.isEmpty }
+
+    /// Nil when no blood analysis has a value.
+    static func make(_ metrics: [OrganMetric]) -> Self? {
+        let blood = metrics.filter { $0.specimen == .blood && $0.status != .missing }
+        guard !blood.isEmpty else { return nil }
+        return Self(analyses: blood.count, outside: blood.filter { $0.status == .outside }.map(\.title))
+    }
+}
+
 struct ThyroidAntibodyResult: Identifiable {
     enum Marker: Hashable {
         case tpo, trak

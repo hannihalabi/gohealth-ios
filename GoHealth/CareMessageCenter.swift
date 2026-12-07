@@ -176,6 +176,17 @@ struct CareMessage: Decodable, Identifiable, Equatable {
              readAt: readAt ?? self.readAt, booking: booking ?? self.booking)
     }
 
+    /// The test profile's message as written by the doctor the patient chose.
+    func signed(by clinician: String) -> Self {
+        guard fromCareTeam else { return self }
+        let booking = booking.map {
+            CareBooking(id: $0.id, status: $0.status, visitType: $0.visitType, startsAt: $0.startsAt, endsAt: $0.endsAt,
+                        clinicianName: clinician, canUnbook: $0.canUnbook)
+        }
+        return Self(id: id, sender: sender, kind: kind, authorName: clinician, body: body, createdAt: createdAt,
+                    readAt: readAt, booking: booking)
+    }
+
     static let examples: [Self] = [
         Self(id: UUID(), sender: "clinician", kind: "booking", authorName: "Dr Sofia Lind",
              body: "Vi behöver ta om sköldkörtelprovet. Välj en tid för videosamtal nedan.",
@@ -241,6 +252,8 @@ final class CareMessageStore: ObservableObject {
     @Published private(set) var loadFailed = false
     @Published private(set) var isSending = false
     @Published private var dismissed: Set<UUID>
+    /// The test profile's portrait of the doctor the patient chose.
+    @Published private(set) var betaPortrait = "DemoClinicianPortrait"
     let isBeta: Bool
 
     private let preferences: UserDefaults
@@ -268,6 +281,17 @@ final class CareMessageStore: ObservableObject {
     func dismissNotice() {
         dismissed.formUnion(current.map(\.id))
         saveDismissals()
+    }
+
+    /// In the test profile the messages come from the doctor chosen at sign-up, not always the same one.
+    func useBetaClinician(_ name: String, portrait: String) {
+        guard isBeta else { return }
+        records = records.map { $0.signed(by: name) }
+        upcoming = upcoming.map {
+            CareBooking(id: $0.id, status: $0.status, visitType: $0.visitType, startsAt: $0.startsAt, endsAt: $0.endsAt,
+                        clinicianName: name, canUnbook: $0.canUnbook)
+        }
+        betaPortrait = portrait
     }
 
     func refresh() async {
@@ -403,6 +427,7 @@ struct CareMessageNotice: View {
     let firstName: String?
     let message: CareMessage
     let isBeta: Bool
+    var portrait = "DemoClinicianPortrait"
     let open: () -> Void
     let dismiss: () -> Void
 
@@ -417,7 +442,7 @@ struct CareMessageNotice: View {
             Button(action: open) {
                 HStack(spacing: 6) {
                     if isBeta, message.clinicianName != nil {
-                        CareMessageSenderImage(isBeta: isBeta, portraitSize: 26)
+                        CareMessageSenderImage(isBeta: isBeta, portrait: portrait, portraitSize: 26)
                     }
                     Text(greeting)
                         .font(.caption.weight(.medium))
@@ -618,7 +643,7 @@ struct CareMessageCenter: View {
                                 if message.isEvent {
                                     CareEventRow(message: message)
                                 } else {
-                                    CareMessageBubble(message: message, isBeta: store.isBeta,
+                                    CareMessageBubble(message: message, isBeta: store.isBeta, portrait: store.betaPortrait,
                                                       book: { bookingTarget = $0 },
                                                       unbook: { unbookTarget = $0 })
                                 }
@@ -685,13 +710,14 @@ struct CareMessageCenter: View {
 private struct CareMessageBubble: View {
     let message: CareMessage
     let isBeta: Bool
+    var portrait = "DemoClinicianPortrait"
     var book: (CareBooking) -> Void = { _ in }
     var unbook: (CareBooking) -> Void = { _ in }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if message.fromCareTeam {
-                CareMessageSenderImage(isBeta: isBeta, portraitSize: 30)
+                CareMessageSenderImage(isBeta: isBeta, portrait: portrait, portraitSize: 30)
             } else {
                 Spacer(minLength: 48)
             }
@@ -977,11 +1003,12 @@ struct CareBookingSheet: View {
 
 private struct CareMessageSenderImage: View {
     let isBeta: Bool
+    var portrait = "DemoClinicianPortrait"
     var portraitSize: CGFloat = 48
 
     var body: some View {
         if isBeta {
-            Image("DemoClinicianPortrait")
+            Image(portrait)
                 .resizable()
                 .scaledToFill()
                 .frame(width: portraitSize, height: portraitSize)

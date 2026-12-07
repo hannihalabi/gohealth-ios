@@ -405,6 +405,8 @@ private struct HealthGradeReport {
         let short: String
         let context: String
         var trend: [Double] = []
+        /// How many values were read, when known; otherwise the period's typical number.
+        var count: Int? = nil
         var id: HealthGradeSource { source }
     }
 
@@ -422,18 +424,26 @@ private struct HealthGradeReport {
     let requirements: [Requirement]
     /// The nutrient furthest from its recommendation in the meals, for the assistant to mention.
     var weakestNutrient: String? = nil
+    /// The blood analyses outside their reference, the same as on the organ pages. A needs none.
+    var bloodTestsOutside: [String] = []
 
     var title: String { grade.title }
-    var dataPoints: Int { HealthGradeSource.scanOrder.reduce(0) { $0 + $1.dataPoints(period) } }
+    var bloodTestsWithinReference: Bool { bloodTestsOutside.isEmpty }
+    var dataPoints: Int { HealthGradeSource.scanOrder.reduce(0) { $0 + count($1) } }
 
     func short(_ source: HealthGradeSource) -> String {
         metrics.first { $0.source == source }?.short ?? ""
     }
 
-    /// The example report, with the diet from the photographed meals and the glucose from the sensor when there are
-    /// enough of them.
+    func count(_ source: HealthGradeSource) -> Int {
+        metrics.first { $0.source == source }?.count ?? source.dataPoints(period)
+    }
+
+    /// The example report, with the diet from the photographed meals, the glucose from the sensor and the blood
+    /// analyses from the organ pages when there are enough of them.
     static func example(_ period: HealthGradePeriod, nutrition: NutritionGradeSnapshot? = nil,
-                        glucose: GlucoseGradeSnapshot? = nil) -> HealthGradeReport {
+                        glucose: GlucoseGradeSnapshot? = nil,
+                        bloodTests: BloodTestGradeSnapshot? = nil) -> HealthGradeReport {
         let sleep: [Double], pulse: [Double], breathing: [Double], activity: [Double], recovery: [Double]
         let diet: [Double]
         let values: (sleep: String, pulse: String, breathing: String, steps: String, hrv: String)
@@ -482,6 +492,17 @@ private struct HealthGradeReport {
         let glucoseMetric = Metric(source: .glucose, value: "\(timeInRange) % i målområdet", short: "\(timeInRange) % i mål",
                                    context: glucose.map { "Snitt \(glucoseNumber($0.mean)) mmol/L · 14 dagar" } ?? "Tid i målområdet",
                                    trend: glucose.map { $0.trend.count >= 2 ? $0.trend : [] } ?? [94, 95, 95, 96, 97, 96, 97])
+        let bloodMetric: Metric
+        if let bloodTests, !bloodTests.withinReference {
+            let outside = bloodTests.outside.count
+            bloodMetric = Metric(source: .bloodTests, value: "\(outside) av \(bloodTests.analyses) utanför referens",
+                                 short: "\(outside) utanför ref.", context: "Senaste provsvaren", count: bloodTests.analyses)
+        } else if let bloodTests {
+            bloodMetric = Metric(source: .bloodTests, value: "\(bloodTests.analyses) av \(bloodTests.analyses) inom referens",
+                                 short: "Inom ref.", context: "Senaste provsvaren", count: bloodTests.analyses)
+        } else {
+            bloodMetric = Metric(source: .bloodTests, value: "4 provtagningar", short: "Inom ref.", context: "I provhistoriken")
+        }
         return HealthGradeReport(
             period: period,
             grade: .b,
@@ -499,19 +520,20 @@ private struct HealthGradeReport {
                       context: "Pulsvariation i snitt", trend: recovery),
                 dietMetric,
                 glucoseMetric,
-                .init(source: .bloodTests, value: "4 provtagningar", short: "Inom ref.", context: "I provhistoriken"),
+                bloodMetric,
                 .init(source: .imaging, value: "3 undersökningar", short: "3 svar", context: "I röntgenhistoriken"),
                 .init(source: .vaccinations, value: "6 doser", short: "6 doser", context: "I vaccinationshistoriken")
             ],
             requirements: [
-                .init(title: "Blodprover inom referensintervallen", met: true),
+                .init(title: "Blodprover inom referensintervallen", met: bloodTests?.withinReference ?? true),
                 .init(title: "Stabil eller sjunkande vilopuls", met: true),
                 .init(title: "Regelbunden rörelse", met: true),
                 .init(title: "Näringsrik kost, kostbetyg 70 eller mer", met: dietScore >= 70),
                 .init(title: "Blodsocker i målområdet minst 70 % av tiden", met: timeInRange >= 70),
                 .init(title: "Jämn sömnrytm", met: false)
             ],
-            weakestNutrient: nutrition == nil ? "vitamin D" : nutrition?.weakest?.title.lowercased()
+            weakestNutrient: nutrition == nil ? "vitamin D" : nutrition?.weakest?.title.lowercased(),
+            bloodTestsOutside: bloodTests?.outside ?? []
         )
     }
 }
@@ -549,6 +571,8 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
     var nutrition: NutritionGradeSnapshot? = nil
     /// The glucose from the sensor; without it, the example's.
     var glucose: GlucoseGradeSnapshot? = nil
+    /// The blood analyses from the organ pages; without them, the example's.
+    var bloodTests: BloodTestGradeSnapshot? = nil
     @ViewBuilder var avatar: () -> Avatar
     @ViewBuilder var measurements: () -> Measurements
 
@@ -615,7 +639,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         // Dark text would vanish in the dark lab, where the scan now runs too, and the reveal fills the screen.
-        .statusBarHidden(phase != .results)
+        .statusBarHidden()
         .sensoryFeedback(.selection, trigger: stepIndex) { previous, current in current > previous && current >= 0 }
         .sensoryFeedback(.success, trigger: topUnlocked) { _, unlocked in unlocked }
         .task(id: run) { await playScan() }
@@ -1240,7 +1264,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         let alignment: HorizontalAlignment = source.labelOnLeft ? .leading : .trailing
         let shape = RoundedRectangle(cornerRadius: 12)
         let glow = source.resultTint
-        let total = source.dataPoints(period)
+        let total = pending?.count(source) ?? source.dataPoints(period)
         let golden = source == .bloodTests && topUnlocked
         let value: String
         let caption: String
@@ -1886,7 +1910,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
         demoRun = demo
         revealCards = false
         exploredGrade = nil
-        pending = .example(scanPeriod, nutrition: nutrition, glucose: glucose)
+        pending = .example(scanPeriod, nutrition: nutrition, glucose: glucose, bloodTests: bloodTests)
         report = nil
         stepIndex = -1
         stepStartedAt = .now
@@ -1923,7 +1947,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
             shownScan = scan.id
             period = scan.period
             exploredGrade = nil
-            report = .example(scan.period, nutrition: nutrition, glucose: glucose)
+            report = .example(scan.period, nutrition: nutrition, glucose: glucose, bloodTests: bloodTests)
         }
     }
 
@@ -1945,7 +1969,7 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
                 guard phase == .scanning else { return }
                 stepStartedAt = .now
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { stepIndex = index }
-                if steps[index] == .bloodTests {
+                if steps[index] == .bloodTests, pending?.bloodTestsWithinReference ?? true {
                     try await Task.sleep(for: .seconds(stepDuration * 0.75))
                     try Task.checkCancellation()
                     withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.6)) { topUnlocked = true }
@@ -1968,10 +1992,10 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 
     private func finishScan() {
         guard phase == .scanning else { return }
-        let finished = pending ?? .example(period, nutrition: nutrition, glucose: glucose)
+        let finished = pending ?? .example(period, nutrition: nutrition, glucose: glucose, bloodTests: bloodTests)
         report = finished
         keep(finished)
-        topUnlocked = true
+        topUnlocked = finished.bloodTestsWithinReference
         run += 1
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { phase = .reveal }
     }
@@ -1980,6 +2004,13 @@ struct HealthGradePreview<Avatar: View, Measurements: View>: View {
 // MARK: - Findings for the assistant
 
 private extension HealthGradeReport {
+    /// A blood analysis inside a sentence: "Totalkolesterol" becomes "totalkolesterol", "TSH" stays.
+    static func inSentence(_ name: String) -> String {
+        let letters = Array(name)
+        guard letters.count > 1, letters[1].isLowercase else { return name }
+        return name.prefix(1).lowercased() + name.dropFirst()
+    }
+
     /// What the assistant tells: each trend compared between the start and the end of the period, good news first.
     var revealFindings: [HealthRevealFinding] {
         func mean(_ values: ArraySlice<Double>) -> Double { values.reduce(0, +) / Double(max(values.count, 1)) }
@@ -2058,11 +2089,23 @@ private extension HealthGradeReport {
                 break
             }
         }
-        if let blood = metrics.first(where: { $0.source == .bloodTests }) {
+        if let blood = metrics.first(where: { $0.source == .bloodTests }), bloodTestsWithinReference {
             found.append(HealthRevealFinding(id: "bloodTests", symbol: HealthGradeSource.bloodTests.symbol,
                                              title: "Blodproverna är inom referens",
                                              speech: "Dina blodprover ligger inom referensintervallen. Det är ett krav för att kunna få betyg A.",
                                              value: blood.value, context: blood.context, change: nil, trend: [], tone: .good,
+                                             tint: HealthGradeSource.bloodTests.resultTint))
+        } else if let blood = metrics.first(where: { $0.source == .bloodTests }) {
+            let count = bloodTestsOutside.count
+            let names = bloodTestsOutside.map(Self.inSentence)
+            let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " och " + (names.last ?? "") : names.joined()
+            let word = ["Ett", "Två", "Tre", "Fyra", "Fem", "Sex"].indices.contains(count - 1)
+                ? ["Ett", "Två", "Tre", "Fyra", "Fem", "Sex"][count - 1] : "\(count)"
+            let interval = count == 1 ? "referensintervallet" : "referensintervallen"
+            found.append(HealthRevealFinding(id: "bloodTests", symbol: HealthGradeSource.bloodTests.symbol,
+                                             title: count == 1 ? "Ett blodvärde utanför referens" : "\(count) blodvärden utanför referens",
+                                             speech: "\(word) av dina blodvärden ligger utanför \(interval): \(list). Ditt vårdteam kan förklara vad det betyder för dig. Blodprover inom referens krävs för betyg A.",
+                                             value: blood.value, context: blood.context, change: nil, trend: [], tone: .watch,
                                              tint: HealthGradeSource.bloodTests.resultTint))
         }
         if let diet = metrics.first(where: { $0.source == .nutrition }), !found.contains(where: { $0.id == "\(HealthGradeSource.nutrition)" }) {

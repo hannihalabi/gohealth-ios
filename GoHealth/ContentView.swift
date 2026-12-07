@@ -702,7 +702,8 @@ struct ContentView: View {
                         HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
                                            scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
                                            allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot,
-                                           glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now)) {
+                                           glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now),
+                                           bloodTests: BloodTestGradeSnapshot.make(BodyOrgan.allCases.flatMap { displayedMetrics($0) })) {
                             if let avatar {
                                 BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
                                     .id(avatar.id)
@@ -755,6 +756,12 @@ struct ContentView: View {
             }
         }
         .onChange(of: selectedTab) { _, _ in gradeImmersive = false }
+        // The test profile's messages come from the doctor chosen at sign-up.
+        .onChange(of: chosenDoctorID, initial: true) { _, id in
+            guard isBeta else { return }
+            let doctor = DemoDoctor(rawValue: id) ?? .sofia
+            messages.useBetaClinician(doctor.name, portrait: doctor.portraitAsset)
+        }
         // Intag and Hälsobetyg both read the meals, the tablets and the sensor.
         .task {
             meals.load()
@@ -1050,7 +1057,7 @@ struct ContentView: View {
                 .overlay(alignment: .topTrailing) {
                     if let notice = visibleNotice {
                         CareMessageNotice(firstName: givenName, message: notice, isBeta: isBeta,
-                                          open: openMessageCenter, dismiss: messages.dismissNotice)
+                                          portrait: messages.betaPortrait, open: openMessageCenter, dismiss: messages.dismissNotice)
                             .frame(width: max(0, min(224, (geometry.size.width / 2 - 28) * 1.3)))
                             .padding(.trailing, 12)
                             .padding(.top, 7)
@@ -1302,7 +1309,7 @@ struct ContentView: View {
             if let organ = selectedOrgan {
                 OrganOverview(
                     organ: organ,
-                    metrics: usesDemoData && !isBeta ? organ.demoMetrics : organMetrics(organ),
+                    metrics: displayedMetrics(organ, usesDemoData: usesDemoData),
                     isDemo: usesDemoData,
                     healthLinked: healthLinked,
                     isLoading: health.isLoading,
@@ -1598,6 +1605,12 @@ struct ContentView: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) {
             selectedOrgan = organ
         }
+    }
+
+    /// What an organ page shows; Hälsobetyg reads the blood analyses from the same place as the home page.
+    /// The sign-up tour shows the example values to everyone.
+    private func displayedMetrics(_ organ: BodyOrgan, usesDemoData: Bool = false) -> [OrganMetric] {
+        usesDemoData && !isBeta ? organ.demoMetrics : organMetrics(organ)
     }
 
     private func organMetrics(_ organ: BodyOrgan) -> [OrganMetric] {
