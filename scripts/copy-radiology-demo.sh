@@ -8,7 +8,11 @@ fi
 
 source_path="${SRCROOT}/GoHealth/RadiologyDemo"
 destination_path="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/RadiologyDemo"
-test -f "${source_path}/manifest.json"
+# The test images are not in git (see .gitignore). A fresh clone builds without them; the demo series is then absent.
+if [ ! -f "${source_path}/manifest.json" ]; then
+    echo "warning: GoHealth/RadiologyDemo is missing; the Debug build has no bundled imaging demo."
+    exit 0
+fi
 
 # Write only declared output files. ditto can create undeclared .BC staging
 # files when replacing existing resources, which Xcode correctly rejects.

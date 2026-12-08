@@ -1,0 +1,37 @@
+#!/bin/sh
+# Compiles and runs every test in Tests/ with swiftc. Run from the repository root:
+#   scripts/run-tests.sh [path to gohealth-backend]   (default ../gohealth-backend)
+# The backend contract test needs a gohealth-backend checkout; the bundled imaging test needs the
+# gitignored GoHealth/RadiologyDemo folder and is skipped without it.
+set -eu
+backend="${1:-../gohealth-backend}"
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+failed=0
+run() {
+    name="$1"; shift
+    echo "== $name"
+    if swiftc -parse-as-library "$@" -o "$out/$name" && "$out/$name" $RUN_ARGS; then :; else failed=1; echo "FAILED: $name"; fi
+}
+RUN_ARGS=""
+run app-versions GoHealth/AppVersions.swift Tests/AppVersionsTests.swift
+run balance GoHealth/Balance.swift Tests/BalanceTests.swift
+run garmin-steps GoHealth/GarminSteps.swift Tests/GarminStepsTests.swift
+run glucose GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/Glucose.swift GoHealth/GlucoseSamples.swift GoHealth/Supplement.swift Tests/GlucoseTests.swift
+run nutrition GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/NutritionTests.swift
+run sleep-nights GoHealth/SleepNights.swift Tests/SleepNightsTests.swift
+run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift Tests/SleepStagesTests.swift
+run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
+run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
+run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
+run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift
+run image-archive GoHealth/ClinicalImageArchive.swift GoHealth/ImagingFrameBuffer.swift Tests/ClinicalImageArchiveTests.swift
+RUN_ARGS="$backend"
+run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/BackendContractTests.swift
+if [ -f GoHealth/RadiologyDemo/manifest.json ]; then
+    RUN_ARGS="GoHealth/RadiologyDemo"
+    run bundled-imaging-demo GoHealth/BundledImagingDemo.swift GoHealth/ImagingFrameBuffer.swift Tests/BundledImagingDemoTests.swift
+else
+    echo "== bundled-imaging-demo skipped: GoHealth/RadiologyDemo is not in git"
+fi
+[ "$failed" = 0 ] && echo "All iOS tests passed." || { echo "Some iOS tests failed."; exit 1; }
