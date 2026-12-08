@@ -40,17 +40,22 @@ func glucoseSegments(_ readings: [GlucoseReading]) -> [(id: Int, reading: Glucos
 
 // MARK: - The last 24 hours
 
-/// The last day as a line over the target range, with the meals along the top. Dragging shows the value at a time.
+/**
+ The last day as a line over the target range, with the meals along the top. Dragging shows the value at a time.
+ When the chart appears the line draws itself in from the left; the target range, the axes and the meals stay still.
+ */
 struct GlucoseDayChart: View {
     let readings: [GlucoseReading]
     let meals: [Meal]
     let start: Date
     let end: Date
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: Date?
+    /// How much of the line is drawn, from 0 to 1.
+    @State private var drawn: CGFloat = 0
 
     var body: some View {
-        let points = glucoseSegments(readings)
         let top = max(11, (readings.map(\.mmol).max() ?? 8) + 1.2)
         let selected = selection.flatMap { time in readings.min { abs($0.date.timeIntervalSince(time)) < abs($1.date.timeIntervalSince(time)) } }
         Chart {
@@ -60,18 +65,6 @@ struct GlucoseDayChart: View {
             RectangleMark(xStart: .value("Från", start), xEnd: .value("Till", end),
                           yStart: .value("Låg", GlucoseBand.lowLimit), yEnd: .value("Snäv", GlucoseBand.tightHigh))
                 .foregroundStyle(GlucosePalette.tight)
-            ForEach(points, id: \.reading.date) { point in
-                LineMark(x: .value("Tid", point.reading.date), y: .value("mmol/L", point.reading.mmol),
-                         series: .value("Del", point.id))
-                    .interpolationMethod(.catmullRom)
-                    .foregroundStyle(GoalStyle.ink)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            }
-            ForEach(readings.filter { GlucoseBand.of($0.mmol) != .inRange }, id: \.date) { reading in
-                PointMark(x: .value("Tid", reading.date), y: .value("mmol/L", reading.mmol))
-                    .foregroundStyle(GlucosePalette.value(reading.mmol))
-                    .symbolSize(18)
-            }
             ForEach(meals) { meal in
                 PointMark(x: .value("Måltid", meal.date), y: .value("mmol/L", top - 0.5))
                     .symbol {
@@ -99,9 +92,6 @@ struct GlucoseDayChart: View {
                         .background(.white, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
                     }
-                PointMark(x: .value("Vald", selected.date), y: .value("mmol/L", selected.mmol))
-                    .foregroundStyle(GlucosePalette.value(selected.mmol))
-                    .symbolSize(60)
             }
         }
         .chartXScale(domain: start...end)
@@ -121,7 +111,78 @@ struct GlucoseDayChart: View {
                 }
             }
         }
+        // The line on its own layer over the plot area, so only the line is masked while it draws in.
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let plot = proxy.plotFrame {
+                    let frame = geometry[plot]
+                    trace(top: top, selected: selected)
+                        .frame(width: frame.width, height: frame.height)
+                        .mask { GlucoseLineReveal(drawn: drawn) }
+                        .offset(x: frame.minX, y: frame.minY)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .onAppear {
+            guard drawn < 1 else { return }
+            if reduceMotion {
+                drawn = 1
+            } else {
+                withAnimation(.easeInOut(duration: 1.6).delay(0.15)) { drawn = 1 }
+            }
+        }
         .accessibilityLabel("Blodsockret de senaste 24 timmarna")
+    }
+
+    /// The line and the readings outside the range, on the same scales as the chart under them.
+    private func trace(top: Double, selected: GlucoseReading?) -> some View {
+        Chart {
+            ForEach(glucoseSegments(readings), id: \.reading.date) { point in
+                LineMark(x: .value("Tid", point.reading.date), y: .value("mmol/L", point.reading.mmol),
+                         series: .value("Del", point.id))
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(GoalStyle.ink)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            ForEach(readings.filter { GlucoseBand.of($0.mmol) != .inRange }, id: \.date) { reading in
+                PointMark(x: .value("Tid", reading.date), y: .value("mmol/L", reading.mmol))
+                    .foregroundStyle(GlucosePalette.value(reading.mmol))
+                    .symbolSize(18)
+            }
+            if let selected {
+                PointMark(x: .value("Vald", selected.date), y: .value("mmol/L", selected.mmol))
+                    .foregroundStyle(GlucosePalette.value(selected.mmol))
+                    .symbolSize(60)
+            }
+        }
+        .chartXScale(domain: start...end)
+        .chartYScale(domain: 2...top)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+    }
+}
+
+/// Uncovers the day's line from the left: solid behind the tip, a soft edge at it.
+private struct GlucoseLineReveal: View {
+    let drawn: CGFloat
+
+    /// How wide the soft edge at the tip is.
+    private static let edge: CGFloat = 56
+    /// The dots and the line's round ends reach a little past the plot area.
+    private static let slack: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width + 2 * Self.slack
+            HStack(spacing: 0) {
+                Rectangle().frame(width: width)
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Self.edge)
+            }
+            .offset(x: -Self.slack - (width + Self.edge) * (1 - drawn))
+        }
+        .padding(.vertical, -Self.slack)
     }
 }
 
