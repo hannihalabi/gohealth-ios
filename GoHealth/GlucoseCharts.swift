@@ -42,7 +42,7 @@ func glucoseSegments(_ readings: [GlucoseReading]) -> [(id: Int, reading: Glucos
 
 /**
  The last day as a line over the target range, with the meals along the top. Dragging shows the value at a time.
- When the chart appears the line draws itself in from the left; the target range, the axes and the meals stay still.
+ When the chart appears a pen draws the line in from the left; the target range, the axes and the meals stay still.
  */
 struct GlucoseDayChart: View {
     let readings: [GlucoseReading]
@@ -111,16 +111,24 @@ struct GlucoseDayChart: View {
                 }
             }
         }
-        // The line on its own layer over the plot area, so only the line is masked while it draws in.
+        // The line on its own layer over the plot area, so only the line is uncovered while the pen draws it.
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 if let plot = proxy.plotFrame {
                     let frame = geometry[plot]
-                    trace(top: top, selected: selected)
-                        .frame(width: frame.width, height: frame.height)
-                        .mask { GlucoseLineReveal(drawn: drawn) }
-                        .offset(x: frame.minX, y: frame.minY)
-                        .allowsHitTesting(false)
+                    let path = readings.compactMap { reading -> CGPoint? in
+                        guard let x = proxy.position(forX: reading.date), let y = proxy.position(forY: reading.mmol)
+                        else { return nil }
+                        return CGPoint(x: x, y: y)
+                    }
+                    ZStack(alignment: .topLeading) {
+                        trace(top: top, selected: selected)
+                            .mask { GlucoseLineReveal(drawn: drawn) }
+                        GlucosePenTip(drawn: drawn, path: path, width: frame.width)
+                    }
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .allowsHitTesting(false)
                 }
             }
         }
@@ -129,7 +137,7 @@ struct GlucoseDayChart: View {
             if reduceMotion {
                 drawn = 1
             } else {
-                withAnimation(.easeInOut(duration: 1.6).delay(0.15)) { drawn = 1 }
+                withAnimation(.easeInOut(duration: 1.6).delay(0.8)) { drawn = 1 }
             }
         }
         .accessibilityLabel("Blodsockret de senaste 24 timmarna")
@@ -163,26 +171,67 @@ struct GlucoseDayChart: View {
     }
 }
 
-/// Uncovers the day's line from the left: solid behind the tip, a soft edge at it.
+/// Uncovers the day's line from the left up to the pen, with a sharp edge so the line looks drawn by hand.
 private struct GlucoseLineReveal: View {
     let drawn: CGFloat
 
-    /// How wide the soft edge at the tip is.
-    private static let edge: CGFloat = 56
     /// The dots and the line's round ends reach a little past the plot area.
-    private static let slack: CGFloat = 12
+    static let slack: CGFloat = 12
+
+    /// Where the pen is: just left of the plot before it starts, just right of it when the line is drawn.
+    static func tip(_ drawn: CGFloat, width: CGFloat) -> CGFloat {
+        drawn * (width + 2 * slack) - slack
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width + 2 * Self.slack
-            HStack(spacing: 0) {
-                Rectangle().frame(width: width)
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: Self.edge)
-            }
-            .offset(x: -Self.slack - (width + Self.edge) * (1 - drawn))
+            let span = geometry.size.width + 2 * Self.slack
+            Rectangle()
+                .frame(width: span)
+                .offset(x: Self.tip(drawn, width: geometry.size.width) - span)
         }
         .padding(.vertical, -Self.slack)
+    }
+}
+
+/// The pen at the tip of the line while it draws: a small dot that follows the readings and lifts at the end.
+private struct GlucosePenTip: View, Animatable {
+    var drawn: CGFloat
+    /// The readings in the plot area's coordinates, from left to right.
+    let path: [CGPoint]
+    /// The plot area's width.
+    let width: CGFloat
+
+    var animatableData: CGFloat {
+        get { drawn }
+        set { drawn = newValue }
+    }
+
+    var body: some View {
+        if let first = path.first, let last = path.last {
+            let x = min(max(GlucoseLineReveal.tip(drawn, width: width), first.x), last.x)
+            Circle()
+                .fill(GoalStyle.ink)
+                .frame(width: 7, height: 7)
+                .padding(1.5)
+                .background(.white, in: Circle())
+                .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
+                .position(x: x, y: Self.height(at: x, on: path))
+                .opacity(Double(min(1, drawn / 0.02, (1 - drawn) / 0.05)))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The line's height at x, between the two readings around it.
+    static func height(at x: CGFloat, on path: [CGPoint]) -> CGFloat {
+        var low = 0, high = path.count - 1
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if path[middle].x <= x { low = middle } else { high = middle }
+        }
+        let a = path[low], b = path[high]
+        guard b.x > a.x else { return a.y }
+        return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
     }
 }
 

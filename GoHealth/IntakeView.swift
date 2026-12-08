@@ -47,8 +47,11 @@ struct IntakeDashboard: View {
                         personalReference: personalReference, isBeta: isBeta, hasAIConsent: $hasAIConsent,
                         analyze: analyze
                     )
+                    .transition(.identity)
                 case .glucose:
+                    // No cross-fade: the chart is simply there and only its line moves.
                     GlucoseDashboard(store: glucose, meals: meals, reference: reference, isBeta: isBeta)
+                        .transition(.identity)
                 }
             }
             .padding(.horizontal, 16)
