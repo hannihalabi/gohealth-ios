@@ -4,6 +4,8 @@
 # The backend contract test needs a gohealth-backend checkout; the bundled imaging test needs the
 # gitignored GoHealth/RadiologyDemo folder and is skipped without it.
 set -eu
+# The app and its tests assume Swedish time, as on the patients' phones; CI machines run in UTC.
+export TZ="${TZ:-Europe/Stockholm}"
 backend="${1:-../gohealth-backend}"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT

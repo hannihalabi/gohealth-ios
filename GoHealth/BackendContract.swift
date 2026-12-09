@@ -213,12 +213,15 @@ struct CareSlot: Decodable, Identifiable, Equatable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Stockholm") ?? .current
         let tomorrow = calendar.startOfDay(for: now.addingTimeInterval(86_400))
-        return (0..<3).flatMap { day in
-            [9 * 60, 9 * 60 + 20, 9 * 60 + 40, 13 * 60].map { minute in
-                let start = tomorrow.addingTimeInterval(Double(day * 86_400 + minute * 60))
-                return Self(id: UUID(), startsAt: start, endsAt: start.addingTimeInterval(20 * 60))
+        let minutes = [9 * 60, 9 * 60 + 20, 9 * 60 + 40, 13 * 60]
+        var slots: [Self] = []
+        for day in 0..<3 {
+            for minute in minutes {
+                let start = tomorrow.addingTimeInterval(TimeInterval(day * 86_400 + minute * 60))
+                slots.append(Self(id: UUID(), startsAt: start, endsAt: start.addingTimeInterval(20 * 60)))
             }
         }
+        return slots
     }
 }
 
