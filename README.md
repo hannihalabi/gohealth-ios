@@ -36,13 +36,21 @@ swiftc GoHealth/Spirometry.swift Tests/SpirometryTests.swift -o /tmp/gohealth-sp
 /tmp/gohealth-spirometry-tests
 ```
 
-## Nuvarande avgränsning
+## Backend och avgränsning
 
-HealthKit läses på användarens initiativ och mätvärdena synkroniseras ännu inte till Supabase. Supabase används för inloggning. Bilddiagnostik har separat autentiserad import och visning; se status nedan. Ingen klinisk larmfunktion är implementerad.
+Appen pratar direkt med Supabase-backenden i [gohealth-backend](https://github.com/hannihalabi/gohealth-backend), med den publika nyckeln och patientens inloggning. Mätvärden från Apple Hälsa skickas automatiskt till vårdteamet med `gohealth_sync_health_v3`, även i bakgrunden. Journal, meddelanden, bokning, kontoradering och måltidsanalys går via de funktioner som står i backendens `contracts/rpc.json`. Typerna för det appen skickar och tar emot ligger samlade i `GoHealth/BackendContract.swift`. Ingen klinisk larmfunktion är implementerad. Garmin-dataflödet måste verifieras på en fysisk iPhone.
 
-Release-bygge med iOS Simulator SDK kan verifieras med Xcode. Garmin-dataflödet måste verifieras på en fysisk iPhone.
+## Tester
 
-Nästa steg för HealthKit: verifiera Garmin-värden på fysisk iPhone och implementera en separat, autentiserad inkrementell synkronisering.
+Klona gohealth-backend bredvid det här repot och kör från repots rot:
+
+```sh
+scripts/run-tests.sh ../gohealth-backend
+```
+
+Skriptet kompilerar och kör alla tester i `Tests/` med `swiftc`. `BackendContractTests` avkodar backendens svarsexempel (`contracts/fixtures`) med appens egna typer och kontrollerar att synkens förfrågan har samma form som backendens exempel. Bildtestet körs bara om den gitignorerade mappen `GoHealth/RadiologyDemo` finns. Debug-bygget fungerar också utan mappen, men saknar då testbilderna.
+
+CI (GitHub Actions) kör samma tester och kontrollerar att appens anrop finns i backendens kontrakt. Den använder backendgrenen med samma namn som appgrenen, annars `main`.
 
 ## Bilddiagnostik
 

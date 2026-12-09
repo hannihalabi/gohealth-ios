@@ -47,6 +47,11 @@ struct ImagingFrameBuffer<Key: Hashable, Value> {
     private(set) var totalCost = 0
     var count: Int { entries.count }
 
+    // Spelled out: before Swift 6.4 the memberwise initializer is private because of the private properties.
+    init(costLimit: Int) {
+        self.costLimit = costLimit
+    }
+
     func contains(_ key: Key) -> Bool { entries[key] != nil }
 
     mutating func value(for key: Key) -> Value? {
