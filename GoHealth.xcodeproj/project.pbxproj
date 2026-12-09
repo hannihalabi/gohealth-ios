@@ -41,6 +41,8 @@
 		EBFFA1000000000000000001 /* ActivityDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA1000000000000000002 /* ActivityDashboard.swift */; };
 		EBFFA2000000000000000001 /* SleepStages.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA2000000000000000002 /* SleepStages.swift */; };
 		EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA3000000000000000002 /* SleepDetailView.swift */; };
+		EBFFC7000000000000000001 /* Training.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC7000000000000000002 /* Training.swift */; };
+		EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC8000000000000000002 /* TrainingDetailView.swift */; };
 		EBFFA4000000000000000001 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA4000000000000000002 /* Nutrition.swift */; };
 		EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA5000000000000000002 /* NutritionSamples.swift */; };
 		EBFFA6000000000000000001 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA6000000000000000002 /* NutritionView.swift */; };
@@ -97,6 +99,8 @@
 		EBFFA1000000000000000002 /* ActivityDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityDashboard.swift; sourceTree = "<group>"; };
 		EBFFA2000000000000000002 /* SleepStages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepStages.swift; sourceTree = "<group>"; };
 		EBFFA3000000000000000002 /* SleepDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepDetailView.swift; sourceTree = "<group>"; };
+		EBFFC7000000000000000002 /* Training.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Training.swift; sourceTree = "<group>"; };
+		EBFFC8000000000000000002 /* TrainingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingDetailView.swift; sourceTree = "<group>"; };
 		EBFFA4000000000000000002 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
 		EBFFA5000000000000000002 /* NutritionSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionSamples.swift; sourceTree = "<group>"; };
 		EBFFA6000000000000000002 /* NutritionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionView.swift; sourceTree = "<group>"; };
@@ -179,6 +183,8 @@
 				EBFFB1000000000000000002 /* Balance.swift */,
 				EBFFA2000000000000000002 /* SleepStages.swift */,
 				EBFFA3000000000000000002 /* SleepDetailView.swift */,
+				EBFFC7000000000000000002 /* Training.swift */,
+				EBFFC8000000000000000002 /* TrainingDetailView.swift */,
 				EBFFA4000000000000000002 /* Nutrition.swift */,
 				EBFFA5000000000000000002 /* NutritionSamples.swift */,
 				EBFFA6000000000000000002 /* NutritionView.swift */,
@@ -336,6 +342,8 @@
 				EBFFB1000000000000000001 /* Balance.swift in Sources */,
 				EBFFA2000000000000000001 /* SleepStages.swift in Sources */,
 				EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */,
+				EBFFC7000000000000000001 /* Training.swift in Sources */,
+				EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */,
 				EBFFA4000000000000000001 /* Nutrition.swift in Sources */,
 				EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */,
 				EBFFA6000000000000000001 /* NutritionView.swift in Sources */,
@@ -415,7 +423,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -490,7 +498,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

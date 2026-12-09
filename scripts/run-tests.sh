@@ -24,6 +24,7 @@ run nutrition GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/Nut
 run sleep-nights GoHealth/SleepNights.swift Tests/SleepNightsTests.swift
 run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift Tests/SleepStagesTests.swift
 run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
+run training GoHealth/Training.swift Tests/TrainingTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

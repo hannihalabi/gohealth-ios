@@ -195,28 +195,50 @@ final class HealthStore: ObservableObject {
         readings.append(HealthReading(id: "fev1-fvc", section: "Lungfunktion", title: "FEV₁/FVC", icon: "lungs.fill",
                                       value: histories["fev1-fvc"]?.first?.value ?? "—", unit: "%",
                                       detail: "Testdata · Beräknad kvot · Visa historik"))
-        let sessions: [(String, Int, String, Double, Double?, String)] = [
-            ("Löpning", 1, "35 min · 5,2 km", 35, 5.2, "figure.run"),
-            ("Styrketräning", 2, "45 min", 45, nil, "figure.strengthtraining.traditional"),
-            ("Promenad", 3, "52 min · 4,1 km", 52, 4.1, "figure.walk"),
-            ("Cykling", 5, "60 min · 22 km", 60, 22, "figure.outdoor.cycle"),
-            ("Löpning", 8, "40 min · 6,1 km", 40, 6.1, "figure.run"),
-            ("Styrketräning", 9, "45 min", 45, nil, "figure.strengthtraining.traditional"),
-            ("Cykling", 11, "75 min · 28 km", 75, 28, "figure.outdoor.cycle"),
-            ("Löpning", 13, "30 min · 4,8 km", 30, 4.8, "figure.run"),
-            ("Promenad", 15, "50 min · 4,0 km", 50, 4.0, "figure.walk"),
-            ("Styrketräning", 16, "40 min", 40, nil, "figure.strengthtraining.traditional"),
-            ("Löpning", 19, "45 min · 7,0 km", 45, 7.0, "figure.run"),
-            ("Cykling", 22, "60 min · 21 km", 60, 21, "figure.outdoor.cycle"),
-            ("Styrketräning", 23, "45 min", 45, nil, "figure.strengthtraining.traditional"),
-            ("Löpning", 26, "35 min · 5,4 km", 35, 5.4, "figure.run"),
-            ("Promenad", 28, "55 min · 4,4 km", 55, 4.4, "figure.walk")
-        ]
-        workouts = sessions.map { title, offset, summary, minutes, kilometers, symbol in
-            WorkoutReading(id: UUID(), title: title,
-                           detail: "\(date(offset).formatted(date: .abbreviated, time: .shortened)) · \(summary) · Testdata",
-                           start: date(offset), minutes: minutes, kilometers: kilometers, symbol: symbol)
+        // Seventeen weeks of workouts, Monday first: a run on Tuesday that gets longer and quicker, strength on
+        // Thursday, a ride on Saturday and on Sunday a walk or, every other week, a long run. Two light weeks break the
+        // streak, so the one going now is a week short of the record. This morning a short quick run: a new best pace.
+        var isoWeeks = Calendar(identifier: .iso8601)
+        isoWeeks.timeZone = calendar.timeZone
+        let monday = isoWeeks.dateInterval(of: .weekOfYear, for: now)?.start ?? day(0)
+        var sessions: [WorkoutReading] = []
+        func workout(_ title: String, _ symbol: String, weeksAgo: Int, weekday: Int, hour: Double, minutes: Double,
+                     kilometers: Double? = nil) {
+            guard let day = calendar.date(byAdding: .day, value: weekday - 7 * weeksAgo, to: monday) else { return }
+            let start = day.addingTimeInterval(hour * 3600)
+            guard start.addingTimeInterval(minutes * 60) <= now else { return }
+            let summary = ["\(integer(minutes)) min", kilometers.map { "\(oneDecimal($0)) km" }].compactMap { $0 }
+            sessions.append(WorkoutReading(id: UUID(), title: title,
+                                           detail: "\(start.formatted(date: .abbreviated, time: .shortened)) · \(summary.joined(separator: " · ")) · Testdata",
+                                           start: start, minutes: minutes, kilometers: kilometers, symbol: symbol))
         }
+        for weeksAgo in 0..<17 {
+            let progress = Double(16 - weeksAgo)
+            let swing = wave[weeksAgo % wave.count]
+            if weeksAgo == 6 {
+                workout("Promenad", "figure.walk", weeksAgo: 6, weekday: 6, hour: 11, minutes: 40, kilometers: 3.3)
+                continue
+            }
+            let kilometers = 4.6 + progress * 0.09 + swing * 0.3
+            workout("Löpning", "figure.run", weeksAgo: weeksAgo, weekday: 1, hour: 17.5,
+                    minutes: kilometers * (6.55 - progress * 0.042 + swing * 0.06), kilometers: kilometers)
+            guard weeksAgo != 10 else { continue }
+            workout("Styrketräning", "figure.strengthtraining.traditional", weeksAgo: weeksAgo, weekday: 3, hour: 18,
+                    minutes: 42 + swing * 6)
+            workout("Cykling", "figure.outdoor.cycle", weeksAgo: weeksAgo, weekday: 5, hour: 10, minutes: 62 + swing * 12,
+                    kilometers: 21 + swing * 4 + progress * 0.25)
+            if weeksAgo % 2 == 0 {
+                let long = 7.2 + progress * 0.16
+                workout("Löpning", "figure.run", weeksAgo: weeksAgo, weekday: 6, hour: 9.5,
+                        minutes: long * (6.75 - progress * 0.04), kilometers: long)
+            } else {
+                workout("Promenad", "figure.walk", weeksAgo: weeksAgo, weekday: 6, hour: 14, minutes: 50 + swing * 6,
+                        kilometers: 4.2 + swing * 0.4)
+            }
+        }
+        let weekday = calendar.dateComponents([.day], from: monday, to: day(0)).day ?? 0
+        workout("Löpning", "figure.run", weeksAgo: 0, weekday: weekday, hour: 7, minutes: 22, kilometers: 3.9)
+        workouts = sessions.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
         message = "Betaprofil med testvärden och 30 dagars historik."
     }
 
@@ -752,10 +774,10 @@ final class HealthStore: ObservableObject {
     }
 
     private func recentWorkouts(end: Date) async -> [WorkoutReading] {
-        // Two months: the month in Aktivitet and the month before it to compare with.
-        let start = Calendar.current.date(byAdding: .day, value: -62, to: end)!
+        // A year: the personal bests on Träning, and the months in Aktivitet with the ones before to compare with.
+        let start = Calendar.current.date(byAdding: .day, value: -366, to: end)!
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
-        return await samples(type: workoutType, predicate: predicate, limit: 200).compactMap { sample in
+        return await samples(type: workoutType, predicate: predicate, limit: 1000).compactMap { sample in
             guard let workout = sample as? HKWorkout else { return nil }
             let distance = [HKQuantityType(.distanceWalkingRunning), HKQuantityType(.distanceCycling), HKQuantityType(.distanceSwimming)]
                 .lazy.compactMap { workout.statistics(for: $0)?.sumQuantity()?.doubleValue(for: .meterUnit(with: .kilo)) }
