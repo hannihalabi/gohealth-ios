@@ -113,10 +113,17 @@ enum DailyLogTests {
         check(energy.records.first?.kind == .bestDay && near(energy.records.first?.value, 534)
               && energy.records.first?.isNew == true, "today is the best day so far")
 
+        // Distans: 8 km, levels at 4, 6 and 8. 8,0 km exactly reaches the goal; 7,9 does not.
+        let distance = DailyLog(days: [(at(12, 7), 7.9), (at(12, 8), 8.0), (at(12, 9, 16), 6.2)],
+                                goal: 8, edges: [4, 6, 8], now: now, calendar: calendar)
+        check(distance.streak == DailyLog.Streak(current: 1, best: 1, includesToday: false), "\(distance.streak)")
+        check(distance.level(7.9) == .active && distance.level(5.9) == .some && distance.level(3.9) == .low, "distance levels")
+        check(near(distance.average(2), 7.95) && distance.beaten(2) == (0, 2), "decimals average")
+
         let empty = DailyLog(days: [], goal: 10_000, edges: steps, now: now, calendar: calendar)
         check(empty.isEmpty && empty.records.isEmpty && empty.streak.best == 0 && empty.average(30) == nil
               && empty.year.days == 0, "nothing logged")
 
-        print("Daily log tests passed: steps and energy.")
+        print("Daily log tests passed: steps, energy and distance.")
     }
 }

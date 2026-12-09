@@ -64,10 +64,11 @@ struct ProgressRing: View, Animatable {
     }
 }
 
-/// A number that counts as it animates: "58", or with `grouped` "8 424".
+/// A number that counts as it animates: "58", with `grouped` "8 424", with a decimal "6,2".
 struct CountingText: View, Animatable {
     var value: Double
     var grouped = false
+    var decimals = 0
 
     var animatableData: Double {
         get { value }
@@ -75,8 +76,10 @@ struct CountingText: View, Animatable {
     }
 
     var body: some View {
+        let swedish = Locale(identifier: "sv_SE")
         let whole = Int(value.rounded())
-        Text(grouped ? whole.formatted(.number.locale(Locale(identifier: "sv_SE"))) : "\(whole)")
+        Text(decimals > 0 ? value.formatted(.number.precision(.fractionLength(decimals)).locale(swedish))
+             : grouped ? whole.formatted(.number.locale(swedish)) : "\(whole)")
             .monospacedDigit()
     }
 }

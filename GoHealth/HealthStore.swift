@@ -150,6 +150,19 @@ final class HealthStore: ObservableObject {
             return MetricHistoryEntry(id: "beta-active-energy-\(offset)", date: date, value: integer(kilocalories),
                                       detail: "Testdata · Dagssumma", numericValue: kilocalories)
         }
+        // Walking and running distance a year back the same way, in tenths of a kilometre.
+        histories["distance", default: []] += (30..<365).map { offset in
+            let date = day(offset)
+            let yearDay = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
+            let noise = sin(Double(offset) * 5.17)
+            var kilometers = 5.9 + cos(Double(yearDay - 196) / 365 * 2 * .pi) * 1.4
+                + wave[offset % wave.count] * 1.6 + noise * 0.8
+            if (190...201).contains(yearDay) { kilometers = max(kilometers, 8.6 + noise * 0.6 + Double(offset % 5) * 0.35) }
+            if yearDay == 197 { kilometers = 16.2 }
+            kilometers = (max(kilometers, 1.2) * 10).rounded() / 10
+            return MetricHistoryEntry(id: "beta-distance-\(offset)", date: date, value: oneDecimal(kilometers),
+                                      detail: "Testdata · Dagssumma", numericValue: kilometers)
+        }
         // Thirty test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups.
         sleepNights = (0..<30).map { offset -> SleepNight in
             let wake = day(offset)
