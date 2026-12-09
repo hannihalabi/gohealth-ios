@@ -6,7 +6,7 @@ import SwiftUI
  activity index, the trend of each goal and a calendar of active days. Återhämtning: this morning's recovery from HRV,
  resting pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their
  usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history; Träning, Steg,
- Energi and Distans open pages of their own with the streak and personal bests.
+ Energi, Distans and Trappor open pages of their own with the streak and personal bests.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -969,7 +969,7 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    /// A tap opens the goal's history, where there is one; Träning, Steg, Energi and Distans open pages of their own.
+    /// A tap opens the goal's history, where there is one; Träning, Steg, Energi, Distans and Trappor open pages of their own.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
         if goal == .training {
@@ -1178,6 +1178,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: .steps
         case .energy: .energy
         case .distance: .distance
+        case .flights: .flights
         default: nil
         }
     }

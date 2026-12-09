@@ -131,7 +131,8 @@ final class HealthStore: ObservableObject {
         }
         for metric in dailyMetrics {
             histories[metric.id] = (0..<30).map { offset in
-                let number = value(metric.id, offset)
+                // Floors are whole, as Apple Hälsa counts them.
+                let number = metric.id == "flights" ? value(metric.id, offset).rounded() : value(metric.id, offset)
                 return MetricHistoryEntry(id: "beta-\(metric.id)-\(offset)", date: day(offset),
                                           value: metric.transform(number), detail: "Testdata · Dagssumma",
                                           numericValue: number)
@@ -162,6 +163,18 @@ final class HealthStore: ObservableObject {
             kilometers = (max(kilometers, 1.2) * 10).rounded() / 10
             return MetricHistoryEntry(id: "beta-distance-\(offset)", date: date, value: oneDecimal(kilometers),
                                       detail: "Testdata · Dagssumma", numericValue: kilometers)
+        }
+        // Floors a year back the same way; on the July holiday a day in the mountains.
+        histories["flights", default: []] += (30..<365).map { offset in
+            let date = day(offset)
+            let yearDay = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
+            let noise = sin(Double(offset) * 3.71)
+            var floors = 8 + cos(Double(yearDay - 196) / 365 * 2 * .pi) * 2 + wave[offset % wave.count] * 4 + noise * 2
+            if (190...201).contains(yearDay) { floors = max(floors, 12 + noise * 2 + Double(offset % 4)) }
+            if yearDay == 197 { floors = 64 }
+            floors = max(floors, 0).rounded()
+            return MetricHistoryEntry(id: "beta-flights-\(offset)", date: date, value: integer(floors),
+                                      detail: "Testdata · Dagssumma", numericValue: floors)
         }
         // Thirty test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups.
         sleepNights = (0..<30).map { offset -> SleepNight in
