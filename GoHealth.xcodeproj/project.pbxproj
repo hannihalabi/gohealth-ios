@@ -44,8 +44,8 @@
 		EBFFC7000000000000000001 /* Training.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC7000000000000000002 /* Training.swift */; };
 		EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC8000000000000000002 /* TrainingDetailView.swift */; };
 		EBFFC9000000000000000001 /* DetailPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC9000000000000000002 /* DetailPanels.swift */; };
-		EBFFCA000000000000000001 /* Steps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCA000000000000000002 /* Steps.swift */; };
-		EBFFCB000000000000000001 /* StepsDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCB000000000000000002 /* StepsDetailView.swift */; };
+		EBFFCA000000000000000001 /* DailyLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCA000000000000000002 /* DailyLog.swift */; };
+		EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCB000000000000000002 /* DailyGoalDetailView.swift */; };
 		EBFFA4000000000000000001 /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA4000000000000000002 /* Nutrition.swift */; };
 		EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA5000000000000000002 /* NutritionSamples.swift */; };
 		EBFFA6000000000000000001 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA6000000000000000002 /* NutritionView.swift */; };
@@ -105,8 +105,8 @@
 		EBFFC7000000000000000002 /* Training.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Training.swift; sourceTree = "<group>"; };
 		EBFFC8000000000000000002 /* TrainingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingDetailView.swift; sourceTree = "<group>"; };
 		EBFFC9000000000000000002 /* DetailPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailPanels.swift; sourceTree = "<group>"; };
-		EBFFCA000000000000000002 /* Steps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Steps.swift; sourceTree = "<group>"; };
-		EBFFCB000000000000000002 /* StepsDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepsDetailView.swift; sourceTree = "<group>"; };
+		EBFFCA000000000000000002 /* DailyLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLog.swift; sourceTree = "<group>"; };
+		EBFFCB000000000000000002 /* DailyGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGoalDetailView.swift; sourceTree = "<group>"; };
 		EBFFA4000000000000000002 /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
 		EBFFA5000000000000000002 /* NutritionSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionSamples.swift; sourceTree = "<group>"; };
 		EBFFA6000000000000000002 /* NutritionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionView.swift; sourceTree = "<group>"; };
@@ -192,8 +192,8 @@
 				EBFFC7000000000000000002 /* Training.swift */,
 				EBFFC8000000000000000002 /* TrainingDetailView.swift */,
 				EBFFC9000000000000000002 /* DetailPanels.swift */,
-				EBFFCA000000000000000002 /* Steps.swift */,
-				EBFFCB000000000000000002 /* StepsDetailView.swift */,
+				EBFFCA000000000000000002 /* DailyLog.swift */,
+				EBFFCB000000000000000002 /* DailyGoalDetailView.swift */,
 				EBFFA4000000000000000002 /* Nutrition.swift */,
 				EBFFA5000000000000000002 /* NutritionSamples.swift */,
 				EBFFA6000000000000000002 /* NutritionView.swift */,
@@ -354,8 +354,8 @@
 				EBFFC7000000000000000001 /* Training.swift in Sources */,
 				EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
-				EBFFCA000000000000000001 /* Steps.swift in Sources */,
-				EBFFCB000000000000000001 /* StepsDetailView.swift in Sources */,
+				EBFFCA000000000000000001 /* DailyLog.swift in Sources */,
+				EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */,
 				EBFFA4000000000000000001 /* Nutrition.swift in Sources */,
 				EBFFA5000000000000000001 /* NutritionSamples.swift in Sources */,
 				EBFFA6000000000000000001 /* NutritionView.swift in Sources */,
@@ -435,7 +435,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -510,7 +510,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

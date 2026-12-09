@@ -2,34 +2,34 @@ import Charts
 import SwiftUI
 
 /**
- Steg, opened from the column on Aktivitet: today as a ring against 10 000, the streak of days that got there, personal
- bests and the year so far, steps over 30 days, 12 weeks or 12 months, which weekdays you walk the most, how the days
- spread over activity levels, and every day as a list. Each panel comes alive as it scrolls into view. The days come
- from Apple Hälsa, with Garmin's steps first while the watch is worn.
+ Steg or Energi, opened from its column on Aktivitet: today as a ring against the goal, the streak of days that got
+ there, personal bests and the year so far, the days over 30 days, 12 weeks or 12 months, the most active weekdays, how
+ the days spread over four levels, and every day as a list. Each panel comes alive as it scrolls into view. The days
+ come from Apple Hälsa as HealthStore has them, Garmin's steps first while the watch is worn.
  */
-struct StepsDetailView: View {
+struct DailyGoalDetailView: View {
     @ObservedObject var health: HealthStore
+    let page: DailyGoalPage
     var isBeta = false
 
     var body: some View {
-        let log = StepLog(days: health.stepHistory.map { ($0.date, $0.count) }, now: .now, calendar: .current)
+        let log = DailyLog(days: page.days(health), goal: page.goal, edges: page.edges, now: .now, calendar: .current)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if log.isEmpty {
-                    ContentUnavailableView("Inga steg ännu", systemImage: "figure.walk",
-                                           description: Text("Steg från telefonen och klockan i Apple Hälsa visas här."))
+                    ContentUnavailableView(page.empty.title, systemImage: page.symbol, description: Text(page.empty.text))
                         .padding(.top, 40)
                 } else {
-                    StepsTodayPanel(log: log, kilometers: kilometersToday)
-                    StepsStreakPanel(log: log)
+                    GoalTodayPanel(page: page, log: log, extra: page.todayFact(health))
+                    GoalStreakPanel(page: page, log: log)
                         .modifier(PanelEntrance())
-                    StepsRecordsPanel(log: log)
+                    GoalRecordsPanel(page: page, log: log)
                         .modifier(PanelEntrance())
-                    StepsTrendPanel(log: log)
+                    GoalTrendPanel(page: page, log: log)
                         .modifier(PanelEntrance())
-                    StepsWeekdayPanel(log: log)
+                    GoalWeekdayPanel(page: page, log: log)
                         .modifier(PanelEntrance())
-                    StepsLevelsPanel(log: log)
+                    GoalLevelsPanel(page: page, log: log)
                         .modifier(PanelEntrance())
                 }
                 allDays
@@ -47,62 +47,115 @@ struct StepsDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .background(GoalStyle.page.ignoresSafeArea())
-        .navigationTitle("Steg")
+        .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await health.refresh() }
     }
 
-    /// Today's distance from Apple Hälsa, where there is one.
-    private var kilometersToday: Double? {
-        health.metricHistory["distance"]?
-            .first { Calendar.current.isDateInToday($0.date) }?
-            .numericValue
-    }
-
     /// The plain list of every day, as before, and where the numbers come from.
+    @ViewBuilder
     private var allDays: some View {
         VStack(alignment: .leading, spacing: 8) {
-            NavigationLink {
-                StepHistoryView(health: health)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(StepsPalette.main)
-                        .frame(width: 32, height: 32)
-                        .background(StepsPalette.main.opacity(0.1), in: Circle())
-                    Text("Alla dagar")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(GoalStyle.ink)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+            switch page {
+            case .steps:
+                allDaysLink { StepHistoryView(health: health) }
+            case .energy:
+                if let reading = health.readings.first(where: { $0.id == "active-energy" }) {
+                    allDaysLink { MetricHistoryView(health: health, reading: reading) }
                 }
-                .goalPanel()
             }
-            .buttonStyle(.plain)
-            Text("Har du en Garmin-klocka räknas klockans steg när du bär den.")
+            Text(page.footnote)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
         }
     }
+
+    private func allDaysLink<Destination: View>(@ViewBuilder _ destination: () -> Destination) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(page.main)
+                    .frame(width: 32, height: 32)
+                    .background(page.main.opacity(0.1), in: Circle())
+                Text("Alla dagar")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(GoalStyle.ink)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .goalPanel()
+        }
+        .buttonStyle(.plain)
+    }
 }
 
-enum StepsPalette {
-    /// Aktivitet's colour for steps.
-    static let main = BalancePalette.steps
-    static let light = Color(red: 0.38, green: 0.64, blue: 0.98)
+/// What differs between the Steg and Energi pages: the goal, the colours, the words and where the days come from.
+enum DailyGoalPage {
+    case steps, energy
 
-    /// A chart bar: the level's colour, and a gradient for a day at the goal.
-    static func bar(_ level: StepLog.Level) -> AnyShapeStyle {
-        level == .goal
-            ? AnyShapeStyle(LinearGradient(colors: [light, main], startPoint: .top, endPoint: .bottom))
-            : AnyShapeStyle(self.level(level))
+    var title: String { self == .steps ? "Steg" : "Energi" }
+    var unit: String { self == .steps ? "steg" : "kcal" }
+    /// The goals Aktivitet already uses.
+    var goal: Double { self == .steps ? 10_000 : 500 }
+    /// Where Måttlig, Aktiv and Mycket aktiv begin.
+    var edges: [Double] { self == .steps ? [5_000, 7_500, 10_000] : [200, 350, 500] }
+    var symbol: String { self == .steps ? "figure.walk" : "flame.fill" }
+    var main: Color { self == .steps ? BalancePalette.steps : BalancePalette.energy }
+    var light: Color {
+        self == .steps ? Color(red: 0.38, green: 0.64, blue: 0.98) : Color(red: 0.98, green: 0.66, blue: 0.32)
+    }
+    /// The chart's step between values on the axis.
+    var stride: Double { self == .steps ? 5_000 : 250 }
+
+    var empty: (title: String, text: String) {
+        switch self {
+        case .steps: ("Inga steg ännu", "Steg från telefonen och klockan i Apple Hälsa visas här.")
+        case .energy: ("Ingen aktiv energi ännu", "Aktiv energi från klockan och telefonen i Apple Hälsa visas här.")
+        }
     }
 
-    static func name(_ level: StepLog.Level) -> String {
+    var footnote: String {
+        switch self {
+        case .steps: "Har du en Garmin-klocka räknas klockans steg när du bär den."
+        case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
+        }
+    }
+
+    /// "Redan fler steg än 19 av dina senaste 30 dagar."
+    func beaten(_ count: Int, of days: Int) -> String {
+        let more = self == .steps ? "Redan fler steg än" : "Redan mer än"
+        return count == days ? "\(more) alla dina senaste \(days) dagar." : "\(more) \(count) av dina senaste \(days) dagar."
+    }
+
+    /// What is left of today's goal as something to do. A brisk walk is about 100 steps and 4,5 kcal a minute above
+    /// rest for an adult.
+    func left(_ amount: Double) -> String {
+        switch self {
+        case .steps:
+            "\(DailyLog.number(amount)) steg kvar · ca \(DailyLog.minutes(amount, perMinute: 100)) min promenad"
+        case .energy:
+            "\(DailyLog.number(amount)) kcal kvar · ca \(DailyLog.minutes(amount, perMinute: 4.5)) min rask promenad"
+        }
+    }
+
+    /// "Under 5 000", "5 000–7 499" or "10 000 eller fler", with kcal for energy.
+    func range(_ level: DailyLog.Level, in log: DailyLog) -> String {
+        let suffix = self == .energy ? " kcal" : ""
+        switch log.range(level) {
+        case (nil, let below?): return "Under \(DailyLog.number(below))\(suffix)"
+        case (let from?, let below?): return "\(DailyLog.number(from))–\(DailyLog.number(below - 1))\(suffix)"
+        case (let from?, nil): return "\(DailyLog.number(from))\(suffix) eller fler"
+        default: return ""
+        }
+    }
+
+    func name(_ level: DailyLog.Level) -> String {
         switch level {
         case .low: "Låg"
         case .some: "Måttlig"
@@ -111,61 +164,111 @@ enum StepsPalette {
         }
     }
 
-    static func level(_ level: StepLog.Level) -> Color {
-        switch level {
-        case .low: Color(red: 0.86, green: 0.88, blue: 0.92)
-        case .some: Color(red: 0.70, green: 0.79, blue: 0.94)
-        case .active: light
-        case .goal: main
+    func color(_ level: DailyLog.Level) -> Color {
+        switch (self, level) {
+        case (.steps, .low): Color(red: 0.86, green: 0.88, blue: 0.92)
+        case (.steps, .some): Color(red: 0.70, green: 0.79, blue: 0.94)
+        case (.energy, .low): Color(red: 0.93, green: 0.89, blue: 0.86)
+        case (.energy, .some): Color(red: 0.97, green: 0.81, blue: 0.67)
+        case (_, .active): light
+        case (_, .goal): main
+        }
+    }
+
+    /// A chart bar: the level's colour, and a gradient for a day at the goal.
+    func bar(_ level: DailyLog.Level) -> AnyShapeStyle {
+        level == .goal
+            ? AnyShapeStyle(LinearGradient(colors: [light, main], startPoint: .top, endPoint: .bottom))
+            : AnyShapeStyle(color(level))
+    }
+
+    /// The days from HealthStore: steps with Garmin first, or the day's active energy.
+    @MainActor
+    func days(_ health: HealthStore) -> [(date: Date, value: Double)] {
+        switch self {
+        case .steps:
+            health.stepHistory.map { ($0.date, $0.count) }
+        case .energy:
+            (health.metricHistory["active-energy"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
+        }
+    }
+
+    /// A third number for today beside the goal and the average: the distance walked, or the minutes trained.
+    @MainActor
+    func todayFact(_ health: HealthStore) -> (title: String, value: String)? {
+        let calendar = Calendar.current
+        switch self {
+        case .steps:
+            guard let kilometers = health.metricHistory["distance"]?
+                .first(where: { calendar.isDateInToday($0.date) })?.numericValue else { return nil }
+            return ("Distans idag",
+                    kilometers.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "sv_SE"))) + " km")
+        case .energy:
+            let minutes = health.workouts
+                .filter { $0.start.map(calendar.isDateInToday) ?? false }
+                .compactMap(\.minutes)
+            return minutes.isEmpty ? nil : ("Träning idag", "\(Int(minutes.reduce(0, +).rounded())) min")
+        }
+    }
+
+    /// A third number for the year beside the total and the days at the goal.
+    func yearFact(_ year: (total: Double, goalDays: Int, days: Int)) -> (value: String, title: String) {
+        switch self {
+        case .steps:
+            // About 0,75 m a step for an adult.
+            ("ca \(DailyLog.number(year.total * 0.00075)) km", "till fots")
+        case .energy:
+            ("\(DailyLog.number(year.total / Double(max(year.days, 1)))) kcal", "om dagen i snitt")
         }
     }
 }
 
 private extension Locale {
-    static let swedishSteps = Locale(identifier: "sv_SE")
+    static let swedishGoal = Locale(identifier: "sv_SE")
 }
 
-private enum StepsDay {
+private enum DayName {
     /// "Idag", "Igår" or "lör 12 jul.".
-    static func name(_ date: Date, log: StepLog) -> String {
+    static func of(_ date: Date, log: DailyLog) -> String {
         if log.calendar.isDate(date, inSameDayAs: log.now) { return "Idag" }
         if log.calendar.isDate(date, inSameDayAs: log.day(1)) { return "Igår" }
-        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.swedishSteps))
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.swedishGoal))
     }
 
     static func short(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).locale(.swedishSteps))
+        date.formatted(.dateTime.day().month(.abbreviated).locale(.swedishGoal))
     }
 }
 
 // MARK: - Today
 
-private struct StepsTodayPanel: View {
-    let log: StepLog
-    let kilometers: Double?
+private struct GoalTodayPanel: View {
+    let page: DailyGoalPage
+    let log: DailyLog
+    /// A third number beside the goal and the average.
+    let extra: (title: String, value: String)?
     @State private var shown: CGFloat = 0
 
     var body: some View {
-        let steps = log.todaySteps
+        let value = log.todayValue
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
                 PanelLabel("Idag")
                 Spacer()
-                Text(log.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(.swedishSteps)))
+                Text(log.now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(.swedishGoal)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             HStack(alignment: .center, spacing: 22) {
                 ZStack {
-                    ProgressRing(progress: steps / StepLog.goal * shown, color: StepsPalette.main, lineWidth: 18,
-                                 startColor: StepsPalette.light)
+                    ProgressRing(progress: value / log.goal * shown, color: page.main, lineWidth: 18, startColor: page.light)
                     VStack(spacing: -1) {
-                        CountingText(value: steps * shown, grouped: true)
+                        CountingText(value: value * shown, grouped: true)
                             .font(.system(size: 27, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text("steg")
+                        Text(page.unit)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -173,30 +276,28 @@ private struct StepsTodayPanel: View {
                 }
                 .frame(width: 150, height: 150)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(StepLog.steps(steps)) av 10 000 steg i dag")
+                .accessibilityLabel("\(DailyLog.number(value)) av \(DailyLog.number(log.goal)) \(page.unit) i dag")
 
                 VStack(alignment: .leading, spacing: 13) {
-                    fact("Mål", StepLog.steps(StepLog.goal))
+                    fact("Mål", DailyLog.number(log.goal) + (page == .energy ? " kcal" : ""))
                     if let average = log.average(30) {
-                        fact("Snitt, 30 dagar", StepLog.steps(average))
+                        fact("Snitt, 30 dagar", DailyLog.number(average) + (page == .energy ? " kcal" : ""))
                     }
-                    if let kilometers {
-                        fact("Distans idag", kilometers.formatted(.number.precision(.fractionLength(1)).locale(.swedishSteps)) + " km")
+                    if let extra {
+                        fact(extra.title, extra.value)
                     }
                 }
                 Spacer(minLength: 0)
             }
 
-            milestone(steps)
+            milestone(value)
 
             let beaten = log.beaten(30)
             if beaten.beaten > 0 {
                 HStack(spacing: 7) {
                     Image(systemName: "chart.line.uptrend.xyaxis")
                         .foregroundStyle(DetailPalette.better)
-                    Text(beaten.beaten == beaten.of
-                         ? "Redan fler steg än alla dina senaste \(beaten.of) dagar."
-                         : "Redan fler steg än \(beaten.beaten) av dina senaste \(beaten.of) dagar.")
+                    Text(page.beaten(beaten.beaten, of: beaten.of))
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -214,46 +315,50 @@ private struct StepsTodayPanel: View {
             Text(value)
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func milestone(_ steps: Double) -> some View {
-        let left = StepLog.goal - steps
-        let symbol = left <= 0 ? "checkmark.seal.fill" : "figure.walk"
+    private func milestone(_ value: Double) -> some View {
+        let left = log.goal - value
+        let symbol = left <= 0 ? "checkmark.seal.fill" : page.symbol
         let text = left <= 0
-            ? (steps > StepLog.goal ? "Dagens mål är nått · \(StepLog.steps(-left)) extra" : "Dagens mål är nått")
-            : "\(StepLog.steps(left)) steg kvar · ca \(StepLog.walkMinutes(left)) min promenad"
+            ? (value > log.goal ? "Dagens mål är nått · \(DailyLog.number(-left)) \(page.unit) extra" : "Dagens mål är nått")
+            : page.left(left)
         return HStack(spacing: 8) {
             Image(systemName: symbol)
             Text(text)
                 .lineLimit(2)
         }
         .font(.footnote.weight(.semibold))
-        .foregroundStyle(StepsPalette.main)
+        .foregroundStyle(page.main)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(StepsPalette.main.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(page.main.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
 // MARK: - Streak
 
-private struct StepsStreakPanel: View {
-    let log: StepLog
+private struct GoalStreakPanel: View {
+    let page: DailyGoalPage
+    let log: DailyLog
     @State private var shown: CGFloat = 0
 
     var body: some View {
         let streak = log.streak
+        let goal = "\(DailyLog.number(log.goal)) \(page.unit)"
         VStack(alignment: .leading, spacing: 14) {
             PanelLabel("Svit")
             HStack(spacing: 14) {
                 StreakFlame(shown: shown)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(streak.current > 0 ? "\(StepLog.days(streak.current)) i rad" : "Starta en svit")
+                    Text(streak.current > 0 ? "\(DailyLog.days(streak.current)) i rad" : "Starta en svit")
                         .font(.title3.weight(.bold))
-                    Text(streak.current > 0 ? "med minst 10 000 steg om dagen" : "Nå 10 000 steg på en dag")
+                    Text(streak.current > 0 ? "med minst \(goal) om dagen" : "Nå \(goal) på en dag")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -261,7 +366,7 @@ private struct StepsStreakPanel: View {
             }
             if streak.best > 0 || streak.current > 0 {
                 StreakBar(current: streak.current, best: streak.best, pending: !streak.includesToday,
-                          partial: log.todaySteps / StepLog.goal, shown: shown, unit: "dagar")
+                          partial: log.todayValue / log.goal, shown: shown, unit: "dagar")
             }
             Text(note(streak))
                 .font(.footnote)
@@ -271,28 +376,30 @@ private struct StepsStreakPanel: View {
         .modifier(Reveal(shown: $shown, duration: 1.2))
     }
 
-    private func note(_ streak: StepLog.Streak) -> String {
-        let left = StepLog.steps(StepLog.goal - log.todaySteps)
+    private func note(_ streak: DailyLog.Streak) -> String {
+        let left = "\(DailyLog.number(log.goal - log.todayValue)) \(page.unit)"
         if !streak.includesToday {
             return streak.current > 0
-                ? "Håll sviten vid liv: \(left) steg kvar idag."
-                : "\(left) steg kvar idag för att starta en svit."
+                ? "Håll sviten vid liv: \(left) kvar idag."
+                : "\(left) kvar idag för att starta en svit."
         }
         if streak.current >= streak.best { return "Din längsta svit hittills." }
-        return "\(StepLog.days(streak.best - streak.current)) kvar till ditt rekord."
+        return "\(DailyLog.days(streak.best - streak.current)) kvar till ditt rekord."
     }
 }
 
 // MARK: - Personal bests
 
-private struct StepsRecordsPanel: View {
-    let log: StepLog
+private struct GoalRecordsPanel: View {
+    let page: DailyGoalPage
+    let log: DailyLog
     @State private var shown: CGFloat = 0
 
     var body: some View {
         let records = log.records
         let streak = log.streak
         let year = log.year
+        let extra = page.yearFact(year)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 PanelLabel("Personbästa")
@@ -304,8 +411,7 @@ private struct StepsRecordsPanel: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
                     RecordTile(symbol: symbol(record.kind), title: record.kind.title, value: value(record),
-                               detail: detail(record), badge: badge(record, streak), index: index,
-                               ongoingColor: StepsPalette.main)
+                               detail: detail(record), badge: badge(record, streak), index: index, ongoingColor: page.main)
                 }
             }
 
@@ -315,10 +421,9 @@ private struct StepsRecordsPanel: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
-                        stat(StepLog.compact(year.steps * shown), "steg")
-                        stat("ca \(Int((year.steps * StepLog.stride * shown).rounded()).formatted(.number.locale(.swedishSteps))) km",
-                             "till fots")
-                        stat("\(Int((Double(year.goalDays) * shown).rounded()))", "dagar över 10 000")
+                        stat(DailyLog.compact(year.total * shown), page.unit)
+                        stat(shown < 1 ? " " : extra.value, extra.title)
+                        stat("\(Int((Double(year.goalDays) * shown).rounded()))", "dagar över \(DailyLog.number(log.goal))")
                     }
                 }
                 .padding(.top, 2)
@@ -332,43 +437,43 @@ private struct StepsRecordsPanel: View {
     private var span: String {
         guard let oldest = log.days.keys.min() else { return "" }
         if oldest < log.day(330) { return "Senaste året" }
-        return "Sedan " + StepsDay.short(oldest)
+        return "Sedan " + DayName.short(oldest)
     }
 
-    private func symbol(_ kind: StepLog.RecordKind) -> String {
+    private func symbol(_ kind: DailyLog.RecordKind) -> String {
         switch kind {
-        case .bestDay: "figure.walk"
+        case .bestDay: page.symbol
         case .bestWeek: "calendar"
         case .bestMonth: "star.fill"
         case .longestStreak: "flame.fill"
         }
     }
 
-    private func value(_ record: StepLog.Record) -> (String, String) {
+    private func value(_ record: DailyLog.Record) -> (String, String) {
         switch record.kind {
-        case .bestDay: (StepLog.steps(record.value), "steg")
-        case .bestWeek, .bestMonth: (StepLog.steps(record.value), "steg/dag")
+        case .bestDay: (DailyLog.number(record.value), page.unit)
+        case .bestWeek, .bestMonth: (DailyLog.number(record.value), "\(page.unit)/dag")
         case .longestStreak: ("\(Int(record.value))", record.value == 1 ? "dag" : "dagar")
         }
     }
 
-    private func detail(_ record: StepLog.Record) -> String {
+    private func detail(_ record: DailyLog.Record) -> String {
         switch record.kind {
         case .bestDay:
-            return StepsDay.name(record.date, log: log)
+            return DayName.of(record.date, log: log)
         case .bestWeek:
             return "Vecka \(log.calendar.component(.weekOfYear, from: record.date))"
         case .bestMonth:
-            return record.date.formatted(.dateTime.month(.wide).year().locale(.swedishSteps))
+            return record.date.formatted(.dateTime.month(.wide).year().locale(.swedishGoal))
         case .longestStreak:
             let first = log.calendar.date(byAdding: .day, value: -(Int(record.value) - 1), to: record.date) ?? record.date
             let sameMonth = log.calendar.isDate(first, equalTo: record.date, toGranularity: .month)
-            let start = sameMonth ? "\(log.calendar.component(.day, from: first))" : StepsDay.short(first)
-            return "\(start)–\(StepsDay.short(record.date))"
+            let start = sameMonth ? "\(log.calendar.component(.day, from: first))" : DayName.short(first)
+            return "\(start)–\(DayName.short(record.date))"
         }
     }
 
-    private func badge(_ record: StepLog.Record, _ streak: StepLog.Streak) -> RecordTile.Badge? {
+    private func badge(_ record: DailyLog.Record, _ streak: DailyLog.Streak) -> RecordTile.Badge? {
         if record.kind == .longestStreak { return streak.current >= streak.best && streak.current > 0 ? .ongoing : nil }
         return record.isNew ? .new : nil
     }
@@ -397,7 +502,7 @@ private struct StepsRecordsPanel: View {
 
 // MARK: - Over time
 
-private struct StepsTrendPanel: View {
+private struct GoalTrendPanel: View {
     private enum Span: String, CaseIterable, Identifiable {
         case days = "30 dagar"
         case weeks = "12 veckor"
@@ -406,7 +511,8 @@ private struct StepsTrendPanel: View {
         var id: Self { self }
     }
 
-    let log: StepLog
+    let page: DailyGoalPage
+    let log: DailyLog
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var span = Span.days
     @State private var shown: CGFloat = 0
@@ -416,20 +522,20 @@ private struct StepsTrendPanel: View {
         let bars = bars(span)
         let names = bars.map { name($0, span) }
         let labelled = Set(names.enumerated().filter { (names.count - 1 - $0.offset) % (span == .days ? 7 : 3) == 0 }.map(\.element))
-        let means = span == .days ? StepLog.trailingMean(bars, window: 7) : []
-        let top = max(StepLog.goal * 1.25, (bars.compactMap(\.value).max() ?? 0) * 1.1)
+        let means = span == .days ? DailyLog.trailingMean(bars, window: 7) : []
+        let top = max(log.goal * 1.25, (bars.compactMap(\.value).max() ?? 0) * 1.1)
         let selected = names.firstIndex { $0 == selection }.map { bars[$0] }
         VStack(alignment: .leading, spacing: 14) {
-            PanelLabel("Steg över tid")
+            PanelLabel("\(page.title) över tid")
             picker
             summary(bars, selected: selected)
 
             Chart {
                 ForEach(Array(bars.enumerated()), id: \.element.id) { index, bar in
                     if let value = bar.value {
-                        BarMark(x: .value("Period", names[index]), y: .value("Steg", value * shown), width: .ratio(0.62))
+                        BarMark(x: .value("Period", names[index]), y: .value(page.title, value * shown), width: .ratio(0.62))
                             .cornerRadius(span == .days ? 2 : 3)
-                            .foregroundStyle(StepsPalette.bar(StepLog.Level(value)))
+                            .foregroundStyle(page.bar(log.level(value)))
                             .opacity(selected == nil || selected?.id == bar.id ? 1 : 0.35)
                     }
                 }
@@ -441,7 +547,7 @@ private struct StepsTrendPanel: View {
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
                 }
-                RuleMark(y: .value("Mål", StepLog.goal))
+                RuleMark(y: .value("Mål", log.goal))
                     .foregroundStyle(GoalStyle.ink.opacity(0.5))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
@@ -457,11 +563,11 @@ private struct StepsTrendPanel: View {
                 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading, values: .stride(by: 5_000)) { value in
+                AxisMarks(position: .leading, values: .stride(by: page.stride)) { value in
                     AxisGridLine().foregroundStyle(GoalStyle.hairline)
                     AxisValueLabel {
-                        if let steps = value.as(Double.self) {
-                            Text(StepLog.steps(steps))
+                        if let number = value.as(Double.self) {
+                            Text(DailyLog.number(number))
                         }
                     }
                 }
@@ -483,12 +589,12 @@ private struct StepsTrendPanel: View {
                 }
             }
             .frame(height: 190)
-            .accessibilityLabel("Steg \(span.rawValue)")
+            .accessibilityLabel("\(page.title) \(span.rawValue)")
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8, alignment: .leading)], alignment: .leading,
                       spacing: 6) {
-                ForEach(StepLog.Level.allCases.reversed()) { level in
-                    legend(StepsPalette.bar(level), StepsPalette.name(level))
+                ForEach(DailyLog.Level.allCases.reversed()) { level in
+                    legend(page.bar(level), page.name(level))
                 }
                 HStack(spacing: 5) {
                     Path { path in
@@ -497,7 +603,7 @@ private struct StepsTrendPanel: View {
                     }
                     .stroke(GoalStyle.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                     .frame(width: 14, height: 8)
-                    Text("Mål 10 000")
+                    Text("Mål \(DailyLog.number(log.goal))")
                 }
                 if span == .days {
                     HStack(spacing: 5) {
@@ -544,7 +650,7 @@ private struct StepsTrendPanel: View {
         .background(GoalStyle.page, in: Capsule())
     }
 
-    private func bars(_ span: Span) -> [StepLog.Bar] {
+    private func bars(_ span: Span) -> [DailyLog.Bar] {
         switch span {
         case .days: log.daily(30)
         case .weeks: log.periods(.weekOfYear, 12)
@@ -553,39 +659,39 @@ private struct StepsTrendPanel: View {
     }
 
     /// "9 dec.", "v. 47" or "jul" — unique within the chart, so a bar keeps its own slot.
-    private func name(_ bar: StepLog.Bar, _ span: Span) -> String {
+    private func name(_ bar: DailyLog.Bar, _ span: Span) -> String {
         switch span {
-        case .days: StepsDay.short(bar.start)
+        case .days: DayName.short(bar.start)
         case .weeks: "v. \(log.calendar.component(.weekOfYear, from: bar.start))"
-        case .months: bar.start.formatted(.dateTime.month(.abbreviated).locale(.swedishSteps))
+        case .months: bar.start.formatted(.dateTime.month(.abbreviated).locale(.swedishGoal))
         }
     }
 
     @ViewBuilder
-    private func summary(_ bars: [StepLog.Bar], selected: StepLog.Bar?) -> some View {
+    private func summary(_ bars: [DailyLog.Bar], selected: DailyLog.Bar?) -> some View {
         HStack(alignment: .lastTextBaseline, spacing: 8) {
             if let selected, let value = selected.value {
-                Text(StepLog.steps(value))
+                Text(DailyLog.number(value))
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text(span == .days ? "steg · \(StepsDay.name(selected.start, log: log))"
-                                   : "steg/dag · \(name(selected, span))")
+                Text(span == .days ? "\(page.unit) · \(DayName.of(selected.start, log: log))"
+                                   : "\(page.unit)/dag · \(name(selected, span))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                if value >= StepLog.goal {
+                if value >= log.goal {
                     Image(systemName: "checkmark.seal.fill")
-                        .foregroundStyle(StepsPalette.main)
+                        .foregroundStyle(page.main)
                 }
             } else {
                 // Whole days, weeks or months: the one going on is left out, as in the average at the top.
                 let values = bars.dropLast().compactMap(\.value)
                 let mean = span == .days ? (log.average(30) ?? 0)
                                          : values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
-                Text(StepLog.steps(mean))
+                Text(DailyLog.number(mean))
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text("steg/dag i snitt")
+                Text("\(page.unit)/dag i snitt")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -607,8 +713,9 @@ private struct StepsTrendPanel: View {
 
 // MARK: - Weekdays
 
-private struct StepsWeekdayPanel: View {
-    let log: StepLog
+private struct GoalWeekdayPanel: View {
+    let page: DailyGoalPage
+    let log: DailyLog
     @State private var shown: CGFloat = 0
 
     private static let short = ["mån", "tis", "ons", "tors", "fre", "lör", "sön"]
@@ -654,10 +761,10 @@ private struct StepsWeekdayPanel: View {
                     let mean = means[index]
                     let isMost = most?.0 == index
                     VStack(spacing: 6) {
-                        Text(mean.map { StepLog.steps($0) } ?? "–")
+                        Text(mean.map { DailyLog.number($0) } ?? "–")
                             .font(.system(size: 10, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(isMost ? StepsPalette.main : .secondary)
+                            .foregroundStyle(isMost ? page.main : .secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         ZStack(alignment: .bottom) {
@@ -665,9 +772,9 @@ private struct StepsWeekdayPanel: View {
                                 .fill(Color.black.opacity(0.035))
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(isMost
-                                      ? AnyShapeStyle(LinearGradient(colors: [StepsPalette.light, StepsPalette.main],
+                                      ? AnyShapeStyle(LinearGradient(colors: [page.light, page.main],
                                                                      startPoint: .top, endPoint: .bottom))
-                                      : AnyShapeStyle(StepsPalette.main.opacity(0.28)))
+                                      : AnyShapeStyle(page.main.opacity(0.28)))
                                 .frame(height: height * CGFloat((mean ?? 0) / top) * shown)
                         }
                         .frame(width: 26, height: height)
@@ -677,7 +784,7 @@ private struct StepsWeekdayPanel: View {
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(Self.long[index]): \(mean.map { StepLog.steps($0) } ?? "inga") steg i snitt")
+                    .accessibilityLabel("\(Self.long[index]): \(mean.map { DailyLog.number($0) } ?? "inga") \(page.unit) i snitt")
                 }
             }
         }
@@ -688,8 +795,9 @@ private struct StepsWeekdayPanel: View {
 
 // MARK: - Levels
 
-private struct StepsLevelsPanel: View {
-    let log: StepLog
+private struct GoalLevelsPanel: View {
+    let page: DailyGoalPage
+    let log: DailyLog
     @State private var shown: CGFloat = 0
 
     var body: some View {
@@ -705,11 +813,11 @@ private struct StepsLevelsPanel: View {
             }
             GeometryReader { geometry in
                 HStack(spacing: 2) {
-                    ForEach(StepLog.Level.allCases.reversed()) { level in
+                    ForEach(DailyLog.Level.allCases.reversed()) { level in
                         let share = CGFloat(counts[level] ?? 0) / CGFloat(total)
                         if share > 0 {
                             Rectangle()
-                                .fill(StepsPalette.level(level))
+                                .fill(page.color(level))
                                 .frame(width: max(0, (geometry.size.width - 6) * share * shown))
                         }
                     }
@@ -722,17 +830,19 @@ private struct StepsLevelsPanel: View {
             .accessibilityHidden(true)
 
             VStack(spacing: 9) {
-                ForEach(StepLog.Level.allCases.reversed()) { level in
+                ForEach(DailyLog.Level.allCases.reversed()) { level in
                     let count = counts[level] ?? 0
                     HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(StepsPalette.level(level)).frame(width: 10, height: 10)
-                        Text(StepsPalette.name(level))
+                        RoundedRectangle(cornerRadius: 3).fill(page.color(level)).frame(width: 10, height: 10)
+                        Text(page.name(level))
                             .font(.caption.weight(.semibold))
-                        Text(level.title)
+                        Text(page.range(level, in: log))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
-                        Text(StepLog.days(count))
+                        Text(DailyLog.days(count))
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                         Text("\(Int((Double(count) / Double(total) * 100).rounded())) %")
@@ -748,5 +858,4 @@ private struct StepsLevelsPanel: View {
         .goalPanel()
         .modifier(Reveal(shown: $shown, duration: 1.0))
     }
-
 }

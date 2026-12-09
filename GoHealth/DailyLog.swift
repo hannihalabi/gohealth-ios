@@ -1,25 +1,25 @@
 import Foundation
 
 /**
- Steg day by day: today against 10 000, days in a row that got there, personal bests, the days, weeks and months, which
- weekdays you walk the most and how the days spread over activity levels. The days come from HealthStore, where Garmin's
- steps already count before the phone's while the watch is worn. A day without data is missing, not zero. Weeks run
- Monday to Sunday. Foundation only, so the tests can run it with swiftc.
+ A daily goal day by day, for Steg and Energi: today against the goal, days in a row that got there, personal bests, the
+ days, weeks and months, which weekdays are the most active and how the days spread over four levels. The days come from
+ HealthStore as they are, Garmin's steps already first while the watch is worn. A day without data is missing, not zero.
+ Weeks run Monday to Sunday. Foundation only, so the tests can run it with swiftc.
  */
-struct StepLog {
-    /// The daily goal Aktivitet already uses.
-    static let goal = 10_000.0
-    /// Steps a minute in a brisk walk, for "about 15 minutes' walk".
-    static let perMinute = 100.0
-    /// Kilometres a step takes an adult, for a rough distance.
-    static let stride = 0.00075
-
+struct DailyLog {
+    /// The day's goal, as Aktivitet has it: 10 000 steps, 500 kcal.
+    let goal: Double
+    /// Where the levels above the lowest begin, rising; the last is the goal.
+    let edges: [Double]
     let now: Date
     let calendar: Calendar
-    /// Steps per day, keyed by the start of the day; nothing after today.
+    /// The value per day, keyed by the start of the day; nothing after today.
     let days: [Date: Double]
 
-    init(days: [(date: Date, steps: Double)], now: Date, calendar: Calendar) {
+    init(days: [(date: Date, value: Double)], goal: Double, edges: [Double], now: Date, calendar: Calendar) {
+        precondition(edges.count == 3, "three edges make four levels")
+        self.goal = goal
+        self.edges = edges
         var calendar = calendar
         calendar.firstWeekday = 2
         calendar.minimumDaysInFirstWeek = 4
@@ -29,14 +29,14 @@ struct StepLog {
         var byDay: [Date: Double] = [:]
         for day in days {
             let start = calendar.startOfDay(for: day.date)
-            if start <= today, day.steps >= 0 { byDay[start] = day.steps }
+            if start <= today, day.value >= 0 { byDay[start] = day.value }
         }
         self.days = byDay
     }
 
     var isEmpty: Bool { days.isEmpty }
     var today: Date { calendar.startOfDay(for: now) }
-    var todaySteps: Double { days[today] ?? 0 }
+    var todayValue: Double { days[today] ?? 0 }
 
     /// The day `back` days before today.
     func day(_ back: Int) -> Date {
@@ -54,10 +54,10 @@ struct StepLog {
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
-    /// How many of the whole days with data among the `count` before today had fewer steps than today so far.
+    /// How many of the whole days with data among the `count` before today had less than today so far.
     func beaten(_ count: Int) -> (beaten: Int, of: Int) {
         let values = previous(count)
-        return (values.filter { $0 < todaySteps }.count, values.count)
+        return (values.filter { $0 < todayValue }.count, values.count)
     }
 
     /// The mean of the last `count` whole days and of the `count` before them; nil until the log reaches that far.
@@ -85,15 +85,15 @@ struct StepLog {
         var result: [(Date, Bool)] = []
         var date = first
         while date <= today {
-            result.append((date, (days[date] ?? 0) >= Self.goal))
+            result.append((date, (days[date] ?? 0) >= goal))
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
             date = next
         }
         return result
     }
 
-    /// Days in a row with at least 10 000 steps. Today joins once it gets there; until then the streak runs to
-    /// yesterday and is still alive.
+    /// Days in a row at the goal. Today joins once it gets there; until then the streak runs to yesterday and is still
+    /// alive.
     var streak: Streak {
         let days = reached.map(\.reached)
         var best = 0, run = 0
@@ -130,7 +130,7 @@ struct StepLog {
 
     struct Record: Identifiable {
         let kind: RecordKind
-        /// Steps, steps a day for a week or month, or days for the streak.
+        /// The day's value, the mean a day for a week or month, or days for the streak.
         let value: Double
         /// The day; the Monday of the week; the first of the month; the last day of the streak.
         let date: Date
@@ -196,7 +196,7 @@ struct StepLog {
 
     struct Bar: Identifiable {
         let start: Date
-        /// Steps for a day; the mean a day for a week or month. nil without data.
+        /// The day's value; the mean a day for a week or month. nil without data.
         let value: Double?
         let days: Int
         var id: Date { start }
@@ -230,14 +230,14 @@ struct StepLog {
         }
     }
 
-    /// The mean steps per weekday, Monday first, over the whole days of the last `weeks` weeks.
+    /// The mean per weekday, Monday first, over the whole days of the last `weeks` weeks.
     func weekdays(weeks: Int) -> [Double?] {
         var sums = Array(repeating: 0.0, count: 7), counts = Array(repeating: 0, count: 7)
         for back in 1...(weeks * 7) {
             let date = day(back)
-            guard let steps = days[date] else { continue }
+            guard let value = days[date] else { continue }
             let index = (calendar.component(.weekday, from: date) + 5) % 7
-            sums[index] += steps
+            sums[index] += value
             counts[index] += 1
         }
         return (0..<7).map { counts[$0] == 0 ? nil : sums[$0] / Double(counts[$0]) }
@@ -245,50 +245,51 @@ struct StepLog {
 
     // MARK: Levels and the year
 
-    /// Daily steps in four steps of activity.
+    /// A day in four levels of activity, split at `edges`.
     enum Level: Int, CaseIterable, Identifiable {
         case low, some, active, goal
 
         var id: Self { self }
+    }
 
-        init(_ steps: Double) {
-            self = steps >= 10_000 ? .goal : steps >= 7_500 ? .active : steps >= 5_000 ? .some : .low
-        }
+    func level(_ value: Double) -> Level {
+        value >= edges[2] ? .goal : value >= edges[1] ? .active : value >= edges[0] ? .some : .low
+    }
 
-        var title: String {
-            switch self {
-            case .low: "Under 5 000"
-            case .some: "5 000–7 499"
-            case .active: "7 500–9 999"
-            case .goal: "10 000 eller fler"
-            }
+    /// Where a level begins and ends: (nil, 5 000) for under 5 000, (10 000, nil) for 10 000 or more.
+    func range(_ level: Level) -> (from: Double?, below: Double?) {
+        switch level {
+        case .low: (nil, edges[0])
+        case .some: (edges[0], edges[1])
+        case .active: (edges[1], edges[2])
+        case .goal: (edges[2], nil)
         }
     }
 
     /// How many of the whole days with data among the `count` before today fell in each level.
     func levels(_ count: Int) -> [Level: Int] {
         var result = Dictionary(uniqueKeysWithValues: Level.allCases.map { ($0, 0) })
-        for steps in previous(count) { result[Level(steps), default: 0] += 1 }
+        for value in previous(count) { result[level(value), default: 0] += 1 }
         return result
     }
 
-    /// Steps since 1 January, today included, and the days that reached the goal.
-    var year: (steps: Double, goalDays: Int, days: Int) {
+    /// The total since 1 January, today included, the days that reached the goal and the days with data.
+    var year: (total: Double, goalDays: Int, days: Int) {
         let january = start(of: .year, today)
         let values = days.filter { $0.key >= january }.map(\.value)
-        return (values.reduce(0, +), values.filter { $0 >= Self.goal }.count, values.count)
+        return (values.reduce(0, +), values.filter { $0 >= goal }.count, values.count)
     }
 
     // MARK: Words
 
     /// "8 424" with a Swedish space between the thousands.
-    static func steps(_ value: Double) -> String {
+    static func number(_ value: Double) -> String {
         Int(value.rounded()).formatted(.number.locale(Locale(identifier: "sv_SE")))
     }
 
-    /// "2,9 milj." from a million, otherwise as `steps`.
+    /// "2,9 milj." from a million, otherwise as `number`.
     static func compact(_ value: Double) -> String {
-        guard value >= 1_000_000 else { return steps(value) }
+        guard value >= 1_000_000 else { return number(value) }
         let millions = (value / 100_000).rounded() / 10
         return millions.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "sv_SE"))) + " milj."
     }
@@ -296,8 +297,8 @@ struct StepLog {
     /// "1 dag" or "4 dagar".
     static func days(_ count: Int) -> String { count == 1 ? "1 dag" : "\(count) dagar" }
 
-    /// Minutes of brisk walking for `steps`, rounded up to five.
-    static func walkMinutes(_ steps: Double) -> Int {
-        max(5, Int((steps / perMinute / 5).rounded(.up)) * 5)
+    /// Minutes rounded up to five, at least five: how long `amount` takes at `perMinute`.
+    static func minutes(_ amount: Double, perMinute: Double) -> Int {
+        max(5, Int((amount / perMinute / 5).rounded(.up)) * 5)
     }
 }

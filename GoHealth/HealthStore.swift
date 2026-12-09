@@ -137,6 +137,19 @@ final class HealthStore: ObservableObject {
                                           numericValue: number)
             }
         }
+        // Active energy a year back like the steps below: light in winter, more in summer, most on the July holiday.
+        histories["active-energy", default: []] += (30..<365).map { offset in
+            let date = day(offset)
+            let yearDay = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
+            let noise = sin(Double(offset) * 7.31)
+            var kilocalories = 450 + cos(Double(yearDay - 196) / 365 * 2 * .pi) * 110
+                + wave[offset % wave.count] * 140 + noise * 70
+            if (190...201).contains(yearDay) { kilocalories = max(kilocalories, 560 + noise * 50 + Double(offset % 5) * 30) }
+            if yearDay == 197 { kilocalories = 1_020 }
+            kilocalories = max(kilocalories, 120).rounded()
+            return MetricHistoryEntry(id: "beta-active-energy-\(offset)", date: date, value: integer(kilocalories),
+                                      detail: "Testdata · Dagssumma", numericValue: kilocalories)
+        }
         // Thirty test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups.
         sleepNights = (0..<30).map { offset -> SleepNight in
             let wake = day(offset)

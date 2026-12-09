@@ -2618,7 +2618,7 @@ struct MetricHistoryView: View {
         List {
             Section {
                 Text(health.isBeta
-                     ? "Betaprofilens testvärden från de senaste 30 dagarna, med senaste värdet först."
+                     ? "Betaprofilens testvärden, med senaste värdet först."
                      : "Hela den tillgängliga historiken från Apple Hälsa, med senaste värdet först. Saknade mätningar visas inte som noll.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if reading.id == "sleep" {
