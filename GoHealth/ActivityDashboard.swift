@@ -5,8 +5,8 @@ import SwiftUI
  Aktivitet in two parts. Fysisk aktivitet: today's goals against where the day stands, then over a week or a month the
  activity index, the trend of each goal and a calendar of active days. Återhämtning: this morning's recovery from HRV,
  resting pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their
- usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history; Träning opens its
- own page with the week, the streak and personal bests.
+ usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history; Träning and Steg
+ open pages of their own with the streak and personal bests.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -969,12 +969,20 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    /// A tap opens the goal's history, where there is one, and Träning its own page.
+    /// A tap opens the goal's history, where there is one; Träning and Steg open pages of their own.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
         if goal == .training {
             NavigationLink {
                 TrainingDetailView(health: health, isBeta: isBeta)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                label()
+            }
+            .buttonStyle(.plain)
+        } else if goal == .steps {
+            NavigationLink {
+                StepsDetailView(health: health, isBeta: isBeta)
                     .toolbar(.visible, for: .navigationBar)
             } label: {
                 label()

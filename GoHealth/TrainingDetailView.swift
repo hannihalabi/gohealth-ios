@@ -67,10 +67,8 @@ enum TrainingPalette {
     static let week = BalancePalette.training
     /// The day ring, a lighter shade of the same.
     static let today = Color(red: 0.91, green: 0.38, blue: 0.56)
-    static let gold = Color(red: 0.84, green: 0.60, blue: 0.10)
-    static let goldLight = Color(red: 0.98, green: 0.80, blue: 0.36)
-    static let flame = [Color(red: 0.98, green: 0.62, blue: 0.20), Color(red: 0.86, green: 0.24, blue: 0.32)]
-    static let better = Color(red: 0.12, green: 0.55, blue: 0.33)
+    static let gold = DetailPalette.gold
+    static let better = DetailPalette.better
 
     static func kind(_ kind: TrainingKind) -> Color {
         switch kind {
@@ -100,7 +98,7 @@ private struct TrainingWeekPanel: View {
         let today = log.minutes(on: log.now)
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline) {
-                TrainingLabel("Den här veckan")
+                PanelLabel("Den här veckan")
                 Spacer()
                 Text("Vecka \(log.weekNumber(log.now))")
                     .font(.caption)
@@ -109,9 +107,9 @@ private struct TrainingWeekPanel: View {
 
             HStack(alignment: .center, spacing: 22) {
                 ZStack {
-                    TrainingRing(progress: week.minutes / TrainingLog.weeklyGoal * shown, color: TrainingPalette.week,
+                    ProgressRing(progress: week.minutes / TrainingLog.weeklyGoal * shown, color: TrainingPalette.week,
                                  lineWidth: 16)
-                    TrainingRing(progress: today / TrainingLog.dailyGoal * shown, color: TrainingPalette.today,
+                    ProgressRing(progress: today / TrainingLog.dailyGoal * shown, color: TrainingPalette.today,
                                  lineWidth: 12)
                         .padding(21)
                     VStack(spacing: -2) {
@@ -237,55 +235,6 @@ private struct TrainingWeekPanel: View {
     }
 }
 
-/// A ring that fills clockwise from the top; past a full lap a second lap runs over the first.
-private struct TrainingRing: View, Animatable {
-    var progress: Double
-    let color: Color
-    let lineWidth: CGFloat
-
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    var body: some View {
-        let first = min(max(progress, 0), 1)
-        let lap = min(max(progress - 1, 0), 1)
-        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-        ZStack {
-            Circle().stroke(color.opacity(0.14), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: first)
-                .stroke(AngularGradient(colors: [color.opacity(0.6), color], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(first, 0.01))),
-                        style: style)
-                .rotationEffect(.degrees(-90))
-            if lap > 0 {
-                Circle()
-                    .trim(from: 0, to: lap)
-                    .stroke(color, style: style)
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: .black.opacity(0.22), radius: 2)
-            }
-        }
-        .padding(lineWidth / 2)
-    }
-}
-
-/// A whole number that counts as it animates.
-private struct CountingText: View, Animatable {
-    var value: Double
-
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
-    }
-
-    var body: some View {
-        Text("\(Int(value.rounded()))").monospacedDigit()
-    }
-}
-
 // MARK: - Streak
 
 private struct TrainingStreakPanel: View {
@@ -295,17 +244,9 @@ private struct TrainingStreakPanel: View {
     var body: some View {
         let streak = log.streak
         VStack(alignment: .leading, spacing: 14) {
-            TrainingLabel("Svit")
+            PanelLabel("Svit")
             HStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: TrainingPalette.flame, startPoint: .top, endPoint: .bottom))
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .scaleEffect(0.7 + 0.3 * shown, anchor: .bottom)
-                }
-                .frame(width: 50, height: 50)
-                .accessibilityHidden(true)
+                StreakFlame(shown: shown)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(streak.current > 0 ? "\(TrainingLog.weeks(streak.current)) i rad" : "Starta en svit")
                         .font(.title3.weight(.bold))
@@ -316,7 +257,8 @@ private struct TrainingStreakPanel: View {
                 Spacer(minLength: 0)
             }
             if streak.best > 0 || streak.current > 0 {
-                progress(streak)
+                StreakBar(current: streak.current, best: streak.best, pending: !streak.includesThisWeek,
+                          partial: log.thisWeek.minutes / TrainingLog.weeklyGoal, shown: shown, unit: "veckor")
             }
             Text(note(streak))
                 .font(.footnote)
@@ -336,63 +278,6 @@ private struct TrainingStreakPanel: View {
         if streak.current >= streak.best { return "Din längsta svit hittills." }
         return "\(TrainingLog.weeks(streak.best - streak.current)) kvar till ditt rekord."
     }
-
-    /// One segment per week up to the record, filled one after the other; this week fills as far as it has come.
-    private func progress(_ streak: TrainingLog.Streak) -> some View {
-        let pending = streak.includesThisWeek ? 0 : 1
-        let count = max(streak.best, streak.current + pending)
-        let partial = min(log.thisWeek.minutes / TrainingLog.weeklyGoal, 1)
-        func fill(_ index: Int) -> Double {
-            if index < streak.current { return 1 }
-            if index == streak.current && pending == 1 { return partial }
-            return 0
-        }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if count <= 12 {
-                    HStack(spacing: 4) {
-                        ForEach(0..<count, id: \.self) { index in
-                            segment(fill(index) * stagger(index, of: count), isThisWeek: index == streak.current && pending == 1)
-                        }
-                    }
-                } else {
-                    segment((Double(streak.current) + (pending == 1 ? partial : 0)) / Double(count) * shown, isThisWeek: false)
-                }
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(LinearGradient(colors: [TrainingPalette.goldLight, TrainingPalette.gold],
-                                                    startPoint: .top, endPoint: .bottom))
-            }
-            .frame(height: 18)
-            HStack {
-                Text("Nu \(streak.current)")
-                Spacer()
-                Text("Rekord \(max(streak.best, streak.current))")
-            }
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Svit \(streak.current) veckor, rekord \(streak.best) veckor")
-    }
-
-    /// 0 to 1 for a segment as `shown` sweeps across them all.
-    private func stagger(_ index: Int, of count: Int) -> Double {
-        min(max(Double(shown) * Double(count) - Double(index), 0), 1)
-    }
-
-    private func segment(_ fill: Double, isThisWeek: Bool) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.black.opacity(0.06))
-                Capsule()
-                    .fill(LinearGradient(colors: TrainingPalette.flame, startPoint: .leading, endPoint: .trailing))
-                    .opacity(isThisWeek ? 0.6 : 1)
-                    .frame(width: geometry.size.width * fill)
-            }
-        }
-        .frame(height: 10)
-    }
 }
 
 // MARK: - Personal bests
@@ -405,7 +290,7 @@ private struct TrainingRecordsPanel: View {
         let streak = log.streak
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                TrainingLabel("Personbästa")
+                PanelLabel("Personbästa")
                 Spacer()
                 Text(span)
                     .font(.caption)
@@ -413,8 +298,8 @@ private struct TrainingRecordsPanel: View {
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
-                    RecordTile(record: record, value: value(record), detail: detail(record),
-                               badge: badge(record, streak), index: index)
+                    RecordTile(symbol: symbol(record.kind), title: record.kind.title, value: value(record),
+                               detail: detail(record), badge: badge(record, streak), index: index)
                 }
             }
         }
@@ -426,6 +311,17 @@ private struct TrainingRecordsPanel: View {
         guard let oldest = log.sessions.last?.start else { return "" }
         if oldest < log.calendar.date(byAdding: .day, value: -330, to: log.now) ?? log.now { return "Senaste året" }
         return "Sedan " + oldest.formatted(.dateTime.day().month(.abbreviated).locale(.swedishTraining))
+    }
+
+    private func symbol(_ kind: TrainingLog.RecordKind) -> String {
+        switch kind {
+        case .longestSession: "stopwatch.fill"
+        case .bestWeek: "calendar"
+        case .longestStreak: "flame.fill"
+        case .fastestPace: "bolt.fill"
+        case .longestRun: "figure.run"
+        case .longestRide: "bicycle"
+        }
     }
 
     private func value(_ record: TrainingLog.Record) -> (String, String) {
@@ -461,111 +357,6 @@ private struct TrainingRecordsPanel: View {
     }
 }
 
-private struct RecordTile: View {
-    enum Badge {
-        case new, ongoing
-    }
-
-    let record: TrainingLog.Record
-    let value: (String, String)
-    let detail: String
-    let badge: Badge?
-    let index: Int
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-    @State private var shine: CGFloat = -0.8
-
-    private var symbol: String {
-        switch record.kind {
-        case .longestSession: "stopwatch.fill"
-        case .bestWeek: "calendar"
-        case .longestStreak: "flame.fill"
-        case .fastestPace: "bolt.fill"
-        case .longestRun: "figure.run"
-        case .longestRide: "bicycle"
-        }
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [TrainingPalette.goldLight, TrainingPalette.gold],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 30, height: 30)
-                .shadow(color: TrainingPalette.gold.opacity(0.3), radius: 3, y: 1)
-                Spacer(minLength: 4)
-                if let badge {
-                    Text(badge == .new ? "NYTT" : "PÅGÅR")
-                        .font(.system(size: 9, weight: .heavy))
-                        .tracking(0.6)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(badge == .new ? TrainingPalette.gold : TrainingPalette.week, in: Capsule())
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                (Text(value.0).font(.system(size: 24, weight: .bold, design: .rounded))
-                    + Text(" \(value.1)").font(.caption.weight(.semibold)).foregroundColor(.secondary))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(record.kind.title)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(detail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if badge == .new {
-                shape.fill(LinearGradient(colors: [TrainingPalette.goldLight.opacity(0.22), .white],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-            } else {
-                shape.fill(Color(red: 0.975, green: 0.976, blue: 0.982))
-            }
-        }
-        .overlay {
-            shape.strokeBorder(badge == .new ? TrainingPalette.gold.opacity(0.35) : GoalStyle.hairline)
-        }
-        .overlay {
-            if badge == .new && !reduceMotion {
-                GeometryReader { geometry in
-                    LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geometry.size.width * 0.45, height: geometry.size.height * 1.8)
-                        .rotationEffect(.degrees(18))
-                        .offset(x: geometry.size.width * shine, y: -geometry.size.height * 0.4)
-                }
-                .clipShape(shape)
-                .allowsHitTesting(false)
-            }
-        }
-        .opacity(shown ? 1 : 0)
-        .offset(y: shown ? 0 : 10)
-        .onAppear {
-            guard !shown else { return }
-            if reduceMotion { shown = true; return }
-            withAnimation(.easeOut(duration: 0.4).delay(0.06 * Double(index))) { shown = true }
-            withAnimation(.easeInOut(duration: 1.1).delay(0.5 + 0.06 * Double(index))) { shine = 1.6 }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(record.kind.title): \(value.0) \(value.1), \(detail)\(badge == .new ? ", nytt" : "")")
-    }
-}
-
 // MARK: - Weeks
 
 private struct TrainingWeeksPanel: View {
@@ -583,7 +374,7 @@ private struct TrainingWeeksPanel: View {
         let labelled = names.enumerated().filter { (names.count - 1 - $0.offset) % 3 == 0 }.map(\.element)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                TrainingLabel("Minuter per vecka")
+                PanelLabel("Minuter per vecka")
                 Spacer()
                 Text("12 veckor")
                     .font(.caption)
@@ -735,7 +526,7 @@ private struct TrainingMixPanel: View {
         let activeDays = Set(recent.map { log.calendar.startOfDay(for: $0.start) }).count
         let distance = recent.compactMap(\.kilometers).reduce(0, +)
         VStack(alignment: .leading, spacing: 16) {
-            TrainingLabel("Senaste 30 dagarna")
+            PanelLabel("Senaste 30 dagarna")
             if shares.isEmpty {
                 Text("Inga pass de senaste 30 dagarna.")
                     .font(.subheadline)
@@ -852,7 +643,7 @@ private struct TrainingPacePanel: View {
 
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                TrainingLabel("Löptempo")
+                PanelLabel("Löptempo")
                 Spacer()
                 Text("min per km")
                     .font(.caption)
@@ -954,7 +745,7 @@ private struct TrainingSessionsPanel: View {
         let latest = Array(log.sessions.prefix(8))
         let longest = latest.map(\.minutes).max() ?? 1
         VStack(alignment: .leading, spacing: 0) {
-            TrainingLabel("Senaste passen")
+            PanelLabel("Senaste passen")
                 .padding(.bottom, 10)
             ForEach(Array(latest.enumerated()), id: \.element.id) { index, session in
                 if index > 0 {
@@ -1015,22 +806,6 @@ private struct TrainingSessionsPanel: View {
     }
 }
 
-// MARK: - Shared
-
-private struct TrainingLabel: View {
-    let title: String
-
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.semibold))
-            .tracking(0.8)
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 private enum TrainingDay {
     /// "idag", "igår" or "tis 8 dec.".
     static func name(_ date: Date, log: TrainingLog) -> String {
@@ -1038,41 +813,5 @@ private enum TrainingDay {
         if let yesterday = log.calendar.date(byAdding: .day, value: -1, to: log.now),
            log.calendar.isDate(date, inSameDayAs: yesterday) { return "Igår" }
         return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.swedishTraining))
-    }
-}
-
-/// Runs `shown` from 0 to 1 when the view first appears, at once with reduced motion.
-private struct Reveal: ViewModifier {
-    @Binding var shown: CGFloat
-    var duration = 1.0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.onAppear {
-            guard shown < 1 else { return }
-            if reduceMotion {
-                shown = 1
-            } else {
-                withAnimation(.easeOut(duration: duration).delay(0.15)) { shown = 1 }
-            }
-        }
-    }
-}
-
-/// A panel rises into place as it scrolls up into view; leaving at the top it stays as it is.
-private struct PanelEntrance: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        if reduceMotion {
-            content
-        } else {
-            content.scrollTransition(.animated(.easeOut(duration: 0.45)).threshold(.visible(0.1))) { view, phase in
-                view
-                    .opacity(phase == .bottomTrailing ? 0 : 1)
-                    .offset(y: phase == .bottomTrailing ? 26 : 0)
-                    .scaleEffect(phase == .bottomTrailing ? 0.97 : 1)
-            }
-        }
     }
 }

@@ -179,7 +179,19 @@ final class HealthStore: ObservableObject {
             HeartRateReading(id: UUID(), date: date(offset), beatsPerMinute: value("resting-heart-rate", offset),
                              source: "Testdata · Betaprofil")
         }
-        stepHistory = (0..<30).map { StepDay(date: day($0), count: value("steps", $0)) }
+        // Before the last thirty days a year of steps: a light winter, a stronger summer and twelve days of holiday
+        // walking in July, so the bests and the longest streak have something to show.
+        let olderSteps = (30..<365).map { offset -> StepDay in
+            let date = day(offset)
+            let yearDay = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
+            let season = cos(Double(yearDay - 196) / 365 * 2 * .pi)
+            let noise = sin(Double(offset) * 12.9898)
+            var steps = 7_900 + season * 1_900 + wave[offset % wave.count] * 2_200 + noise * 1_100
+            if (190...201).contains(yearDay) { steps = max(steps, 11_300 + noise * 700 + Double(offset % 5) * 450) }
+            if yearDay == 197 { steps = 21_340 }
+            return StepDay(date: date, count: max(steps, 1_800).rounded())
+        }
+        stepHistory = (0..<30).map { StepDay(date: day($0), count: value("steps", $0)) } + olderSteps
         readings = latestMetrics.map { metric in
             HealthReading(id: metric.id, section: metric.section, title: metric.title, icon: metric.icon,
                           value: histories[metric.id]?.first?.value ?? "—", unit: metric.unitLabel,
