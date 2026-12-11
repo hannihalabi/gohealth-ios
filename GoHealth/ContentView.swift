@@ -1705,7 +1705,8 @@ struct ContentView: View {
                                                description: Text("Kontrollera GoHealths åtkomst i Apple Hälsa."))
                     }
                 } else {
-                    ActivityDashboard(health: health, isBeta: isBeta, refresh: { await syncHealth() }) { reading in
+                    ActivityDashboard(health: health, isBeta: isBeta, age: healthProfile?.age,
+                                      refresh: { await syncHealth() }) { reading in
                         historyView(for: reading)
                     }
                 }

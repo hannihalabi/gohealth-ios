@@ -26,6 +26,7 @@ run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift Tests/Sle
 run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
 run training GoHealth/Training.swift Tests/TrainingTests.swift
 run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
+run pulse-minutes GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

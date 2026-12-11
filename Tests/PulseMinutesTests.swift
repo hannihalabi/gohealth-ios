@@ -1,0 +1,59 @@
+import Foundation
+
+// Run from the repository root with swiftc -parse-as-library GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
+@main
+enum PulseMinutesTests {
+    static func main() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Stockholm")!
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+        }
+        func check(_ condition: Bool, _ message: String) {
+            if !condition { print("FAIL: \(message)"); exit(1) }
+        }
+        func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.001 } ?? false }
+        func pulse(_ date: Date, _ bpm: Double) -> PulseSample { PulseSample(date: date, bpm: bpm) }
+
+        // Without an age, 40: a maximum of 180, zones from 90, 108, 126, 144 and 162.
+        let zones = PulseZones(age: nil)
+        check(zones.maximum == 180 && PulseZones(age: 36).maximum == 184 && PulseZones(age: 5).maximum == 205,
+              "220 minus the age, 15 at the youngest")
+        check([89, 90, 107, 108, 126, 143, 144, 162].map(zones.zone) == [0, 1, 1, 2, 3, 3, 4, 5], "zone edges")
+        check(zones.weight(107) == 0 && zones.weight(108) == 1 && zones.weight(143) == 1 && zones.weight(144) == 2,
+              "60 % counts once, 80 % twice")
+        check(near(zones.floor(of: 2), 108) && near(zones.floor(of: 4), 144), "zone floors")
+
+        // Two minutes at 120, two at 150 and one at rest: 2 + 2 × 2 pulse minutes.
+        let run = [pulse(at(9, 10), 120), pulse(at(9, 10, 2), 150), pulse(at(9, 10, 4), 70)]
+        let scored = PulseMinutesLog.score(run, until: at(9, 10, 5), zones: zones)
+        check(near(scored.pulseMinutes, 6), "\(scored.pulseMinutes)")
+        check(near(scored.zoneMinutes[2], 2) && near(scored.zoneMinutes[4], 2) && scored.zoneMinutes[1] == nil,
+              "\(scored.zoneMinutes)")
+
+        // An hour without readings is not an hour at 130: a reading holds for ten minutes at most.
+        let gap = PulseMinutesLog.score([pulse(at(9, 12), 130), pulse(at(9, 13), 60)], zones: zones)
+        check(near(gap.pulseMinutes, 10) && near(gap.zoneMinutes[3], 10), "\(gap)")
+
+        // A reading counts on its own day, also the minutes after midnight it holds for.
+        let late = [pulse(at(8, 23, 58), 150), pulse(at(9, 0, 4), 80), pulse(at(9, 7), 110), pulse(at(9, 7, 3), 60)]
+        let days = PulseMinutesLog.days(late.reversed(), zones: zones, calendar: calendar)
+        check(near(days[at(8, 0)], 12) && near(days[at(9, 0)], 3), "\(days)")
+
+        let today = PulseMinutesLog.day(at(9, 15), late + run, zones: zones, calendar: calendar)
+        check(today.samples.count == 6 && today.samples.first?.date == at(9, 0, 4), "the day's own readings, in order")
+        check(near(today.pulseMinutes, 3 + 6), "\(today.pulseMinutes)")
+        check(today.peak == 150 && today.lowest == 60, "highest and lowest")
+        let morning = today.slice(from: at(9, 10), to: at(9, 10, 5), zones: zones)
+        check(morning.samples.count == 3 && near(morning.pulseMinutes, 6), "a workout's own minutes")
+        let yesterday = PulseMinutesLog.day(at(8, 12), late, zones: zones, calendar: calendar)
+        check(near(yesterday.pulseMinutes, 12), "the next day's first reading closes the last minutes: \(yesterday.pulseMinutes)")
+
+        let dense = (0..<1_000).map { pulse(at(9, 6).addingTimeInterval(Double($0) * 5), $0 == 517 ? 190 : 90) }
+        let thin = PulseMinutesLog.thinned(dense, to: 100)
+        check(thin.count == 100 && thin.contains { $0.bpm == 190 }, "a hundred points, the peak kept")
+        check(PulseMinutesLog.thinned(run, to: 100).count == 3, "few readings stay as they are")
+
+        print("Pulse minute tests passed.")
+    }
+}

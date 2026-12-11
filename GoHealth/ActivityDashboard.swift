@@ -6,7 +6,7 @@ import SwiftUI
  activity index, the trend of each goal and a calendar of active days. Återhämtning: this morning's recovery from HRV,
  resting pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their
  usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history; Träning, Steg,
- Energi, Distans and Trappor open pages of their own with the streak and personal bests.
+ Energi, Distans and Pulsminuter open pages of their own with the streak and personal bests.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -18,6 +18,8 @@ struct ActivityDashboard<History: View>: View {
 
     @ObservedObject var health: HealthStore
     var isBeta = false
+    /// For the pulse zones behind Pulsminuter; 40 when the profile has none.
+    var age: Int? = nil
     var refresh: () async -> Void = {}
     @ViewBuilder var history: (HealthReading) -> History
 
@@ -969,7 +971,7 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    /// A tap opens the goal's history, where there is one; Träning, Steg, Energi, Distans and Trappor open pages of their own.
+    /// A tap opens the goal's history, where there is one; Träning, Steg, Energi, Distans and Pulsminuter open pages of their own.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
         if goal == .training {
@@ -982,7 +984,7 @@ struct ActivityDashboard<History: View>: View {
             .buttonStyle(.plain)
         } else if let page = goal.page {
             NavigationLink {
-                DailyGoalDetailView(health: health, page: page, isBeta: isBeta)
+                DailyGoalDetailView(health: health, page: page, isBeta: isBeta, age: age)
                     .toolbar(.visible, for: .navigationBar)
             } label: {
                 label()
@@ -1043,10 +1045,18 @@ struct ActivityDashboard<History: View>: View {
         )
     }
 
-    /// The goal's value for a day: the day's total, training minutes from the workouts, or the night that ended that
-    /// morning. nil where nothing was recorded.
+    /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes from the
+    /// watch's pulse, or the night that ended that morning. nil where nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
+        case .pulse:
+            let start = calendar.startOfDay(for: day)
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+            let samples = health.heartRateHistory
+                .filter { $0.date >= start && $0.date < end.addingTimeInterval(PulseZones.reach) }
+                .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            let pulse = PulseMinutesLog.day(start, samples, zones: PulseZones(age: age), calendar: calendar)
+            return pulse.samples.isEmpty ? nil : pulse.pulseMinutes
         case .training:
             let minutes = health.workouts
                 .filter { $0.start.map { calendar.isDate($0, inSameDayAs: day) } ?? false }
@@ -1108,7 +1118,7 @@ struct BalanceAboutView: View {
 // MARK: - Goals
 
 private enum DailyGoal: String, CaseIterable, Identifiable {
-    case steps, energy, distance, flights, training, sleep
+    case steps, energy, distance, pulse, training, sleep
 
     var id: Self { self }
 
@@ -1120,7 +1130,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "Steg"
         case .energy: "Energi"
         case .distance: "Distans"
-        case .flights: "Trappor"
+        case .pulse: "Pulsminuter"
         case .training: "Träning"
         case .sleep: "Sömn"
         }
@@ -1131,7 +1141,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "steg"
         case .energy: "kcal"
         case .distance: "km"
-        case .flights: "vån."
+        case .pulse: "min"
         case .training: "min"
         case .sleep: "tim"
         }
@@ -1142,7 +1152,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "figure.walk"
         case .energy: "flame"
         case .distance: "point.topleft.down.to.point.bottomright.curvepath"
-        case .flights: "figure.stairs"
+        case .pulse: "heart.fill"
         case .training: "stopwatch"
         case .sleep: "moon"
         }
@@ -1154,7 +1164,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: 10_000
         case .energy: 500
         case .distance: 8
-        case .flights: 10
+        case .pulse: PulseZones.goal
         case .training: 30
         case .sleep: 8
         }
@@ -1166,7 +1176,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: BalancePalette.steps
         case .energy: BalancePalette.energy
         case .distance: BalancePalette.distance
-        case .flights: Color(red: 0.42, green: 0.36, blue: 0.74)
+        case .pulse: DailyGoalPage.pulse.main
         case .training: BalancePalette.training
         case .sleep: BalancePalette.sleep
         }
@@ -1178,7 +1188,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: .steps
         case .energy: .energy
         case .distance: .distance
-        case .flights: .flights
+        case .pulse: .pulse
         default: nil
         }
     }
@@ -1189,7 +1199,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "steps"
         case .energy: "active-energy"
         case .distance: "distance"
-        case .flights: "flights"
+        case .pulse: nil
         case .sleep: "sleep"
         case .training: nil
         }
@@ -1203,7 +1213,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: day.distance
         case .training: day.training
         case .sleep: day.sleep
-        case .flights: nil
+        case .pulse: nil
         }
     }
 

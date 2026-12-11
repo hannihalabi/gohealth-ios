@@ -2,8 +2,8 @@ import Charts
 import SwiftUI
 
 /**
- Steg, Energi, Distans or Trappor, opened from its column on Aktivitet: today as a ring against the goal, the streak of days that got
- there, personal bests and the year so far, the days over 30 days, 12 weeks or 12 months, the most active weekdays, how
+ Steg, Energi, Distans or Pulsminuter, opened from its column on Aktivitet: today as a ring against the goal, the streak
+ of days that got there, personal bests and the year so far, the days over 30 days, 12 weeks or 12 months, the most active weekdays, how
  the days spread over four levels, and every day as a list. Each panel comes alive as it scrolls into view. The days
  come from Apple Hälsa as HealthStore has them, Garmin's steps first while the watch is worn.
  */
@@ -11,16 +11,23 @@ struct DailyGoalDetailView: View {
     @ObservedObject var health: HealthStore
     let page: DailyGoalPage
     var isBeta = false
+    /// For the pulse zones; 40 when the profile has none.
+    var age: Int? = nil
 
     var body: some View {
-        let log = DailyLog(days: page.days(health), goal: page.goal, edges: page.edges, now: .now, calendar: .current)
+        let log = DailyLog(days: page.days(health, age: age), goal: page.goal, edges: page.edges, now: .now,
+                           calendar: .current)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if log.isEmpty {
                     ContentUnavailableView(page.empty.title, systemImage: page.symbol, description: Text(page.empty.text))
                         .padding(.top, 40)
                 } else {
-                    GoalTodayPanel(page: page, log: log, extra: page.todayFact(health))
+                    if page == .pulse {
+                        PulseDayPanel(health: health, zones: PulseZones(age: age))
+                    }
+                    GoalTodayPanel(page: page, log: log, extra: page.todayFact(health, age: age))
+                        .modifier(PanelEntrance())
                     GoalStreakPanel(page: page, log: log)
                         .modifier(PanelEntrance())
                     GoalRecordsPanel(page: page, log: log)
@@ -56,12 +63,15 @@ struct DailyGoalDetailView: View {
     @ViewBuilder
     private var allDays: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let key = page.historyKey {
-                if let reading = health.readings.first(where: { $0.id == key }) {
-                    allDaysLink { MetricHistoryView(health: health, reading: reading) }
+            switch page {
+            case .steps:
+                allDaysLink("Alla dagar") { StepHistoryView(health: health) }
+            case .pulse:
+                allDaysLink("Alla pulsmätningar") { HeartRateHistoryView(health: health) }
+            case .energy, .distance:
+                if let reading = health.readings.first(where: { $0.id == page.historyKey }) {
+                    allDaysLink("Alla dagar") { MetricHistoryView(health: health, reading: reading) }
                 }
-            } else {
-                allDaysLink { StepHistoryView(health: health) }
             }
             Text(page.footnote)
                 .font(.caption2)
@@ -70,7 +80,7 @@ struct DailyGoalDetailView: View {
         }
     }
 
-    private func allDaysLink<Destination: View>(@ViewBuilder _ destination: () -> Destination) -> some View {
+    private func allDaysLink<Destination: View>(_ title: String, @ViewBuilder _ destination: () -> Destination) -> some View {
         NavigationLink {
             destination()
         } label: {
@@ -80,7 +90,7 @@ struct DailyGoalDetailView: View {
                     .foregroundStyle(page.main)
                     .frame(width: 32, height: 32)
                     .background(page.main.opacity(0.1), in: Circle())
-                Text("Alla dagar")
+                Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(GoalStyle.ink)
                 Spacer()
@@ -94,17 +104,17 @@ struct DailyGoalDetailView: View {
     }
 }
 
-/// What differs between the Steg, Energi, Distans and Trappor pages: the goal, the colours, the words and where the days
-/// come from.
+/// What differs between the Steg, Energi, Distans and Pulsminuter pages: the goal, the colours, the words and where the
+/// days come from.
 enum DailyGoalPage {
-    case steps, energy, distance, flights
+    case steps, energy, distance, pulse
 
     var title: String {
         switch self {
         case .steps: "Steg"
         case .energy: "Energi"
         case .distance: "Distans"
-        case .flights: "Trappor"
+        case .pulse: "Pulsminuter"
         }
     }
 
@@ -113,7 +123,7 @@ enum DailyGoalPage {
         case .steps: "steg"
         case .energy: "kcal"
         case .distance: "km"
-        case .flights: "våningar"
+        case .pulse: "min"
         }
     }
 
@@ -123,7 +133,7 @@ enum DailyGoalPage {
         case .steps: 10_000
         case .energy: 500
         case .distance: 8
-        case .flights: 10
+        case .pulse: PulseZones.goal
         }
     }
 
@@ -133,7 +143,7 @@ enum DailyGoalPage {
         case .steps: [5_000, 7_500, 10_000]
         case .energy: [200, 350, 500]
         case .distance: [4, 6, 8]
-        case .flights: [3, 6, 10]
+        case .pulse: [10, 20, 30]
         }
     }
 
@@ -142,7 +152,7 @@ enum DailyGoalPage {
         case .steps: "figure.walk"
         case .energy: "flame.fill"
         case .distance: "point.topleft.down.to.point.bottomright.curvepath"
-        case .flights: "figure.stairs"
+        case .pulse: "heart.fill"
         }
     }
 
@@ -151,7 +161,7 @@ enum DailyGoalPage {
         case .steps: BalancePalette.steps
         case .energy: BalancePalette.energy
         case .distance: BalancePalette.distance
-        case .flights: Color(red: 0.42, green: 0.36, blue: 0.74)
+        case .pulse: Color(red: 0.86, green: 0.25, blue: 0.33)
         }
     }
 
@@ -160,7 +170,7 @@ enum DailyGoalPage {
         case .steps: Color(red: 0.38, green: 0.64, blue: 0.98)
         case .energy: Color(red: 0.98, green: 0.66, blue: 0.32)
         case .distance: Color(red: 0.30, green: 0.76, blue: 0.58)
-        case .flights: Color(red: 0.62, green: 0.56, blue: 0.93)
+        case .pulse: Color(red: 0.97, green: 0.50, blue: 0.52)
         }
     }
 
@@ -170,7 +180,7 @@ enum DailyGoalPage {
         case .steps: 5_000
         case .energy: 250
         case .distance: 2
-        case .flights: 5
+        case .pulse: 30
         }
     }
 
@@ -183,12 +193,12 @@ enum DailyGoalPage {
         return value.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "sv_SE")))
     }
 
-    /// The value with its unit: "1 568 steg", "34 kcal", "1,8 km", "1 våning" or "3 våningar".
+    /// The value with its unit: "1 568 steg", "34 kcal", "1,8 km" or "12 min".
     func quantity(_ value: Double) -> String {
-        self == .flights && format(value) == "1" ? "1 våning" : "\(format(value)) \(unit)"
+        "\(format(value)) \(unit)"
     }
 
-    /// The value with its unit where the number alone would be unclear: "10 000", "500 kcal", "8 km", "10 våningar".
+    /// The value with its unit where the number alone would be unclear: "10 000", "500 kcal", "8 km", "30 min".
     func amount(_ value: Double) -> String {
         self == .steps ? format(value) : quantity(value)
     }
@@ -198,7 +208,7 @@ enum DailyGoalPage {
         case .steps: ("Inga steg ännu", "Steg från telefonen och klockan i Apple Hälsa visas här.")
         case .energy: ("Ingen aktiv energi ännu", "Aktiv energi från klockan och telefonen i Apple Hälsa visas här.")
         case .distance: ("Ingen distans ännu", "Gång och löpning från telefonen och klockan i Apple Hälsa visas här.")
-        case .flights: ("Inga trappor ännu", "Våningar du gått uppför, enligt telefonen och klockan i Apple Hälsa, visas här.")
+        case .pulse: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här.")
         }
     }
 
@@ -207,7 +217,7 @@ enum DailyGoalPage {
         case .steps: "Har du en Garmin-klocka räknas klockans steg när du bär den."
         case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
-        case .flights: "En våning är ungefär tre meter uppåt, räknat av telefonen eller klockan."
+        case .pulse: "Minuter över 60 % av maxpulsen räknas, över 80 % dubbelt. Maxpulsen uppskattas som 220 minus din ålder."
         }
     }
 
@@ -217,7 +227,7 @@ enum DailyGoalPage {
         case .steps: "Redan fler steg än"
         case .energy: "Redan mer än"
         case .distance: "Redan längre än"
-        case .flights: "Redan fler våningar än"
+        case .pulse: "Redan fler pulsminuter än"
         }
         return count == days ? "\(more) alla dina senaste \(days) dagar." : "\(more) \(count) av dina senaste \(days) dagar."
     }
@@ -232,8 +242,9 @@ enum DailyGoalPage {
             "\(format(amount)) kcal kvar · ca \(DailyLog.minutes(amount, perMinute: 4.5)) min rask promenad"
         case .distance:
             "\(format(amount)) km kvar · ca \(DailyLog.minutes(amount, perMinute: 5.0 / 60)) min promenad"
-        case .flights:
-            "\(quantity(amount)) kvar · ta trappan i stället för hissen"
+        case .pulse:
+            "\(quantity(amount)) kvar · ca \(DailyLog.minutes(amount, perMinute: 1)) min rask promenad eller "
+                + "\(DailyLog.minutes(amount, perMinute: 2)) min löpning"
         }
     }
 
@@ -267,8 +278,8 @@ enum DailyGoalPage {
         case (.energy, .some): Color(red: 0.97, green: 0.81, blue: 0.67)
         case (.distance, .low): Color(red: 0.86, green: 0.91, blue: 0.89)
         case (.distance, .some): Color(red: 0.66, green: 0.85, blue: 0.76)
-        case (.flights, .low): Color(red: 0.89, green: 0.88, blue: 0.94)
-        case (.flights, .some): Color(red: 0.78, green: 0.75, blue: 0.93)
+        case (.pulse, .low): Color(red: 0.93, green: 0.88, blue: 0.89)
+        case (.pulse, .some): Color(red: 0.96, green: 0.76, blue: 0.77)
         case (_, .active): light
         case (_, .goal): main
         }
@@ -281,9 +292,10 @@ enum DailyGoalPage {
             : AnyShapeStyle(color(level))
     }
 
-    /// The days from HealthStore: steps with Garmin first, or the day's active energy or distance.
+    /// The days from HealthStore: steps with Garmin first, the day's active energy or distance, or the pulse minutes
+    /// from the watch's pulse.
     @MainActor
-    func days(_ health: HealthStore) -> [(date: Date, value: Double)] {
+    func days(_ health: HealthStore, age: Int?) -> [(date: Date, value: Double)] {
         func history(_ key: String) -> [(date: Date, value: Double)] {
             (health.metricHistory[key] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
         }
@@ -291,7 +303,9 @@ enum DailyGoalPage {
         case .steps: return health.stepHistory.map { ($0.date, $0.count) }
         case .energy: return history("active-energy")
         case .distance: return history("distance")
-        case .flights: return history("flights")
+        case .pulse:
+            let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            return PulseMinutesLog.days(samples, zones: PulseZones(age: age), calendar: .current).map { ($0.key, $0.value) }
         }
     }
 
@@ -301,13 +315,14 @@ enum DailyGoalPage {
         case .steps: nil
         case .energy: "active-energy"
         case .distance: "distance"
-        case .flights: "flights"
+        case .pulse: nil
         }
     }
 
-    /// A third number for today beside the goal and the average: the distance walked, the minutes trained or the steps.
+    /// A third number for today beside the goal and the average: the distance walked, the minutes trained, the steps or
+    /// the highest pulse.
     @MainActor
-    func todayFact(_ health: HealthStore) -> (title: String, value: String)? {
+    func todayFact(_ health: HealthStore, age: Int?) -> (title: String, value: String)? {
         let calendar = Calendar.current
         switch self {
         case .steps:
@@ -319,7 +334,11 @@ enum DailyGoalPage {
                 .filter { $0.start.map(calendar.isDateInToday) ?? false }
                 .compactMap(\.minutes)
             return minutes.isEmpty ? nil : ("Träning idag", "\(Int(minutes.reduce(0, +).rounded())) min")
-        case .distance, .flights:
+        case .pulse:
+            let start = calendar.startOfDay(for: .now)
+            guard let peak = health.heartRateHistory.filter({ $0.date >= start }).map(\.beatsPerMinute).max() else { return nil }
+            return ("Högsta puls idag", "\(Int(peak.rounded()))")
+        case .distance:
             guard let steps = health.stepHistory.first(where: { calendar.isDateInToday($0.date) })?.count else { return nil }
             return ("Steg idag", DailyLog.number(steps))
         }
@@ -331,11 +350,8 @@ enum DailyGoalPage {
         case .steps:
             // About 0,75 m a step for an adult.
             ("ca \(DailyLog.number(year.total * 0.00075)) km", "till fots")
-        case .energy, .distance:
+        case .energy, .distance, .pulse:
             (amount(year.total / Double(max(year.days, 1))), "om dagen i snitt")
-        case .flights:
-            // About three metres a floor; Mount Everest is 8 849 m.
-            ("ca \(DailyLog.number(year.total * 3)) m", year.total * 3 > 8_849 ? "högre än Everest" : "uppåt")
         }
     }
 }

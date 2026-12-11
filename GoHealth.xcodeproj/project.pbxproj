@@ -43,6 +43,8 @@
 		EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFA3000000000000000002 /* SleepDetailView.swift */; };
 		EBFFC7000000000000000001 /* Training.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC7000000000000000002 /* Training.swift */; };
 		EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC8000000000000000002 /* TrainingDetailView.swift */; };
+		EBFFCC000000000000000001 /* PulseMinutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCC000000000000000002 /* PulseMinutes.swift */; };
+		EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCD000000000000000002 /* PulseDayPanel.swift */; };
 		EBFFC9000000000000000001 /* DetailPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC9000000000000000002 /* DetailPanels.swift */; };
 		EBFFCA000000000000000001 /* DailyLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCA000000000000000002 /* DailyLog.swift */; };
 		EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCB000000000000000002 /* DailyGoalDetailView.swift */; };
@@ -104,6 +106,8 @@
 		EBFFA3000000000000000002 /* SleepDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepDetailView.swift; sourceTree = "<group>"; };
 		EBFFC7000000000000000002 /* Training.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Training.swift; sourceTree = "<group>"; };
 		EBFFC8000000000000000002 /* TrainingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingDetailView.swift; sourceTree = "<group>"; };
+		EBFFCC000000000000000002 /* PulseMinutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseMinutes.swift; sourceTree = "<group>"; };
+		EBFFCD000000000000000002 /* PulseDayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseDayPanel.swift; sourceTree = "<group>"; };
 		EBFFC9000000000000000002 /* DetailPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailPanels.swift; sourceTree = "<group>"; };
 		EBFFCA000000000000000002 /* DailyLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLog.swift; sourceTree = "<group>"; };
 		EBFFCB000000000000000002 /* DailyGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGoalDetailView.swift; sourceTree = "<group>"; };
@@ -191,6 +195,8 @@
 				EBFFA3000000000000000002 /* SleepDetailView.swift */,
 				EBFFC7000000000000000002 /* Training.swift */,
 				EBFFC8000000000000000002 /* TrainingDetailView.swift */,
+				EBFFCC000000000000000002 /* PulseMinutes.swift */,
+				EBFFCD000000000000000002 /* PulseDayPanel.swift */,
 				EBFFC9000000000000000002 /* DetailPanels.swift */,
 				EBFFCA000000000000000002 /* DailyLog.swift */,
 				EBFFCB000000000000000002 /* DailyGoalDetailView.swift */,
@@ -353,6 +359,8 @@
 				EBFFA3000000000000000001 /* SleepDetailView.swift in Sources */,
 				EBFFC7000000000000000001 /* Training.swift in Sources */,
 				EBFFC8000000000000000001 /* TrainingDetailView.swift in Sources */,
+				EBFFCC000000000000000001 /* PulseMinutes.swift in Sources */,
+				EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
 				EBFFCA000000000000000001 /* DailyLog.swift in Sources */,
 				EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */,
@@ -435,7 +443,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -510,7 +518,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

@@ -210,10 +210,6 @@ final class HealthStore: ObservableObject {
                                       detail: "Testdata · Beräknad FEV₁/FVC", numericValue: percent)
         }
         metricHistory = histories
-        heartRateHistory = (0..<120).map { offset in
-            HeartRateReading(id: UUID(), date: now.addingTimeInterval(-Double(offset) * 6 * 3600),
-                             beatsPerMinute: value("heart-rate", offset % 30), source: "Testdata · Betaprofil")
-        }
         restingHeartRateHistory = (0..<30).map { offset in
             HeartRateReading(id: UUID(), date: date(offset), beatsPerMinute: value("resting-heart-rate", offset),
                              source: "Testdata · Betaprofil")
@@ -290,7 +286,56 @@ final class HealthStore: ObservableObject {
         let weekday = calendar.dateComponents([.day], from: monday, to: day(0)).day ?? 0
         workout("Löpning", "figure.run", weeksAgo: 0, weekday: weekday, hour: 7, minutes: 22, kilometers: 3.9)
         workouts = sessions.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+        heartRateHistory = betaPulse(now: now, calendar: calendar, workouts: workouts)
         message = "Betaprofil med testvärden och 30 dagars historik."
+    }
+
+    /// A year of test pulse, newest first: every two minutes the last two weeks and every ten before. About 55 asleep,
+    /// 65–90 awake, a brisk walk to work on weekdays and up into the zones during each workout, running highest. The
+    /// test profile is 36, so a maximum of 184: pulse minutes from 110, twice from 147.
+    private func betaPulse(now: Date, calendar: Calendar, workouts: [WorkoutReading]) -> [HeartRateReading] {
+        let sessions = Dictionary(grouping: workouts.filter { $0.start != nil && $0.minutes != nil }) {
+            calendar.startOfDay(for: $0.start!)
+        }
+        var readings: [HeartRateReading] = []
+        readings.reserveCapacity(62_000)
+        for back in stride(from: 364, through: 0, by: -1) {
+            guard let start = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: now)),
+                  let end = calendar.date(byAdding: .day, value: 1, to: start) else { continue }
+            let step: TimeInterval = back < 14 ? 120 : 600
+            let weekday = calendar.component(.weekday, from: start)
+            let workday = (2...6).contains(weekday)
+            let today = sessions[start] ?? []
+            var time = start
+            while time < min(end, now) {
+                let hour = time.timeIntervalSince(start) / 3600
+                let seconds = time.timeIntervalSince1970
+                let jitter = sin(seconds / 97) * 3 + sin(seconds / 31) * 2 + sin(seconds / 7.3) * 1.5
+                var bpm = hour < 6.5 || hour >= 23
+                    ? 55 + jitter * 0.6
+                    : 74 + 8 * sin((hour - 9) / 14 * .pi) + jitter * 1.6
+                if workday && (7.75..<8.0).contains(hour) { bpm = 116 + jitter }
+                for workout in today {
+                    guard let begin = workout.start, let minutes = workout.minutes else { continue }
+                    let progress = time.timeIntervalSince(begin) / (minutes * 60)
+                    guard (0..<1).contains(progress) else { continue }
+                    let (steady, top): (Double, Double) = switch workout.symbol {
+                    case "figure.run": (150, 164)
+                    case "figure.outdoor.cycle": (128, 146)
+                    case "figure.strengthtraining.traditional": (112, 138)
+                    case "figure.walk": (104, 118)
+                    default: (120, 140)
+                    }
+                    let warm = min(progress / 0.15, 1)
+                    bpm = 92 + (steady - 92) * warm + (top - steady) * progress * progress + jitter * 1.4
+                    if workout.symbol == "figure.run" && progress > 0.9 { bpm = top + 6 + jitter * 0.6 }
+                }
+                readings.append(HeartRateReading(id: UUID(), date: time, beatsPerMinute: bpm.rounded(),
+                                                 source: "Testdata · Betaprofil"))
+                time = time.addingTimeInterval(step)
+            }
+        }
+        return readings.reversed()
     }
 
     private struct LatestMetric {
