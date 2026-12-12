@@ -290,7 +290,8 @@ final class HealthStore: ObservableObject {
         message = "Betaprofil med testvärden och 30 dagars historik."
     }
 
-    /// A year of test pulse, newest first: every two minutes the last two weeks and every ten before. About 55 asleep,
+    /// A year of test pulse, newest first: every two minutes the last two weeks, every twenty seconds during their
+    /// workouts, and every ten minutes before that. About 55 asleep,
     /// 65–90 awake, a brisk walk to work on weekdays and up into the zones during each workout, running highest. The
     /// test profile is 36, so a maximum of 184: pulse minutes from 110, twice from 147.
     private func betaPulse(now: Date, calendar: Calendar, workouts: [WorkoutReading]) -> [HeartRateReading] {
@@ -332,7 +333,11 @@ final class HealthStore: ObservableObject {
                 }
                 readings.append(HeartRateReading(id: UUID(), date: time, beatsPerMinute: bpm.rounded(),
                                                  source: "Testdata · Betaprofil"))
-                time = time.addingTimeInterval(step)
+                let training = back < 14 && today.contains { workout in
+                    guard let begin = workout.start, let minutes = workout.minutes else { return false }
+                    return time >= begin && time < begin.addingTimeInterval(minutes * 60)
+                }
+                time = time.addingTimeInterval(training ? 20 : step)
             }
         }
         return readings.reversed()

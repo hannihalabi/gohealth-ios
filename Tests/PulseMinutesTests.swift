@@ -44,8 +44,19 @@ enum PulseMinutesTests {
         check(today.samples.count == 6 && today.samples.first?.date == at(9, 0, 4), "the day's own readings, in order")
         check(near(today.pulseMinutes, 3 + 6), "\(today.pulseMinutes)")
         check(today.peak == 150 && today.lowest == 60, "highest and lowest")
-        let morning = today.slice(from: at(9, 10), to: at(9, 10, 5), zones: zones)
-        check(morning.samples.count == 3 && near(morning.pulseMinutes, 6), "a workout's own minutes")
+        let morning = PulseMinutesLog.session(from: at(9, 10), to: at(9, 10, 5), late + run.reversed(), zones: zones)
+        check(morning.samples == run && near(morning.pulseMinutes, 6), "a workout's own minutes, in order")
+        check(near(morning.mean, 340 / 3) && morning.peak == 150, "its mean and highest")
+        // Six minutes at 150 across midnight: two minutes of a workout that ends at 00:00, four of one that ends 00:02.
+        let toMidnight = PulseMinutesLog.session(from: at(8, 23, 50), to: at(9, 0), late, zones: zones)
+        let past = PulseMinutesLog.session(from: at(8, 23, 50), to: at(9, 0, 2), late, zones: zones)
+        check(near(toMidnight.pulseMinutes, 4) && near(past.pulseMinutes, 8), "a workout stops at its end, not at midnight")
+        check(PulseMinutesLog.session(from: at(9, 14), to: at(9, 15), run, zones: zones).mean == nil, "no readings, no mean")
+
+        check(PulseMinutesLog.parts([pulse(at(9, 8), 80), pulse(at(9, 8, 10), 80), pulse(at(9, 8, 21), 80)]) == [0, 0, 1],
+              "a break of more than ten minutes starts a new line")
+        check([10, 22, 36, 62, 132, 400].map { PulseMinutesLog.tickMinutes($0 * 60) } == [2, 5, 10, 10, 20, 60],
+              "marks on a workout's axis")
         let yesterday = PulseMinutesLog.day(at(8, 12), late, zones: zones, calendar: calendar)
         check(near(yesterday.pulseMinutes, 12), "the next day's first reading closes the last minutes: \(yesterday.pulseMinutes)")
 

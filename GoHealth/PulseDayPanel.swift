@@ -5,6 +5,8 @@ import SwiftUI
  The pulse through one day, as Garmin draws it: the line from midnight to midnight, blue when calm and red at the top,
  the workouts as bands behind it, the lowest and highest pulse and the day's pulse minutes, the minutes in each zone and
  each workout's own pulse. Arrows step back through the days. The line rises from the day's resting pulse as it opens.
+ A tap on a workout, its icon, band or row, widens its band until it fills the chart: the whole panel is then that
+ workout, with every reading, until "Hela dagen".
  */
 struct PulseDayPanel: View {
     @ObservedObject var health: HealthStore
@@ -14,6 +16,21 @@ struct PulseDayPanel: View {
     /// Days before today.
     @State private var back = 0
     @State private var shown: CGFloat = 0
+    /// The workout on show, kept until its band has closed again.
+    @State private var lens: Lens?
+    /// 0 for the day, 1 for the workout; runs between them as the band widens.
+    @State private var zoom: CGFloat = 0
+
+    /// A workout and where its band lies across the chart.
+    private struct Lens {
+        let workout: WorkoutReading
+        let begin: Date
+        let finish: Date
+        /// The band's width, as a share of the chart's.
+        let width: CGFloat
+        /// The point that stays put while the band grows to the full width.
+        let anchor: UnitPoint
+    }
 
     private let calendar = Calendar.current
     /// How far back the arrows go.
@@ -34,9 +51,16 @@ struct PulseDayPanel: View {
         }
         let oldest = health.heartRateHistory.map(\.date).min()
 
+        let open = zoom > 0 ? lens : nil
+        let session = lens.map { session($0) }
+
         VStack(alignment: .leading, spacing: 16) {
-            PanelLabel("Pulsen under dagen")
-            dayPicker(start, canGoBack: back < Self.days && (oldest.map { $0 < start } ?? false))
+            PanelLabel(open == nil ? "Pulsen under dagen" : "Pulsen under passet")
+            if let open {
+                sessionHeader(open)
+            } else {
+                dayPicker(start, canGoBack: back < Self.days && (oldest.map { $0 < start } ?? false))
+            }
 
             if day.samples.isEmpty {
                 Text("Ingen puls från klockan den här dagen.")
@@ -44,17 +68,38 @@ struct PulseDayPanel: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                chart(day, from: start, to: end, base: resting ?? 60, workouts: workouts)
-                HStack(spacing: 8) {
-                    stat(resting.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Vilo")
-                    stat(day.peak.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Hög")
-                    stat("\(Int(day.pulseMinutes.rounded()))", "min", "Pulsminuter", color: DailyGoalPage.pulse.main)
+                ZStack {
+                    chart(day, from: start, to: end, base: resting ?? 60, workouts: workouts)
+                        .scaleEffect(x: lens.map { 1 + (1 / $0.width - 1) * zoom } ?? 1, anchor: lens?.anchor ?? .center)
+                        .animation(.easeOut(duration: zoom > 0 ? 0.28 : 0.4)) { $0.opacity(zoom > 0 ? 0 : 1) }
+                        .allowsHitTesting(zoom == 0)
+                        .accessibilityHidden(zoom > 0)
+                    if let lens {
+                        PulseSessionChart(begin: lens.begin, finish: lens.finish, samples: around(lens), zones: zones)
+                            .scaleEffect(x: lens.width + (1 - lens.width) * zoom, anchor: lens.anchor)
+                            .opacity(zoom)
+                    }
                 }
-                zonesView(day)
-                if !workouts.isEmpty {
+                .frame(height: 236 + 54 * zoom)
+                .clipped()
+
+                let detail = open == nil ? day : session ?? day
+                HStack(spacing: 8) {
+                    stat((open == nil ? resting : detail.mean).map { "\(Int($0.rounded()))" } ?? "–", "slag/min",
+                         open == nil ? "Vilo" : "Snitt")
+                    stat(detail.peak.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Hög")
+                    stat("\(Int(detail.pulseMinutes.rounded()))", "min", "Pulsminuter", color: DailyGoalPage.pulse.main)
+                }
+                // Move as one while the chart grows, their numbers rolling in place.
+                .contentTransition(.numericText())
+                .geometryGroup()
+                zonesView(detail)
+                    .contentTransition(.numericText())
+                    .geometryGroup()
+                if open == nil, !workouts.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(workouts) { workout in
-                            workoutRow(workout, day: day)
+                            if let lens = makeLens(workout, from: start, to: end) { workoutRow(lens) }
                         }
                     }
                 }
@@ -62,6 +107,65 @@ struct PulseDayPanel: View {
         }
         .goalPanel()
         .modifier(Reveal(shown: $shown, duration: 1.2))
+    }
+
+    // MARK: A workout up close
+
+    private func makeLens(_ workout: WorkoutReading, from start: Date, to end: Date) -> Lens? {
+        guard let begin = workout.start, let minutes = workout.minutes, minutes > 0 else { return nil }
+        let finish = begin.addingTimeInterval(minutes * 60)
+        // The plot starts after the numbers on its left, about a tenth of the way in.
+        let lead = 0.1, length = end.timeIntervalSince(start)
+        func across(_ date: Date) -> Double { lead + (1 - lead) * min(max(date.timeIntervalSince(start) / length, 0), 1) }
+        let width = max(across(finish) - across(begin), 0.04)
+        let left = min(max((across(begin) + across(finish) - width) / 2, 0), 1 - width)
+        return Lens(workout: workout, begin: begin, finish: finish, width: width,
+                    anchor: UnitPoint(x: left / (1 - width), y: 0.5))
+    }
+
+    /// The workout's own readings, from the whole history so one past midnight is whole.
+    private func session(_ lens: Lens) -> PulseDay {
+        PulseMinutesLog.session(from: lens.begin, to: lens.finish, readings(from: lens.begin, to: lens.finish), zones: zones)
+    }
+
+    private func around(_ lens: Lens) -> [PulseSample] {
+        let margin = PulseSessionChart.margin(lens.finish.timeIntervalSince(lens.begin))
+        return readings(from: lens.begin.addingTimeInterval(-margin), to: lens.finish.addingTimeInterval(margin))
+            .sorted { $0.date < $1.date }
+    }
+
+    private func readings(from: Date, to: Date) -> [PulseSample] {
+        health.heartRateHistory
+            .filter { $0.date >= from && $0.date < to }
+            .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+    }
+
+    private func expand(_ lens: Lens) {
+        self.lens = lens
+        guard !reduceMotion else { zoom = 1; return }
+        // Once the workout's chart is in place over its band, let it grow.
+        DispatchQueue.main.async { withAnimation(.smooth(duration: 0.55)) { zoom = 1 } }
+    }
+
+    private func collapse() {
+        guard !reduceMotion else { zoom = 0; lens = nil; return }
+        withAnimation(.smooth(duration: 0.45)) { zoom = 0 } completion: { if zoom == 0 { lens = nil } }
+    }
+
+    private func sessionHeader(_ lens: Lens) -> some View {
+        HStack(spacing: 12) {
+            workoutTitle(lens)
+            Spacer(minLength: 8)
+            Button(action: collapse) {
+                Label("Hela dagen", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(GoalStyle.ink)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(GoalStyle.page, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: Day
@@ -109,48 +213,23 @@ struct PulseDayPanel: View {
     private func chart(_ day: PulseDay, from start: Date, to end: Date, base: Double,
                        workouts: [WorkoutReading]) -> some View {
         let points = PulseMinutesLog.thinned(day.samples, to: 360)
-        // A new line where the watch was off for longer than a reading holds.
-        var part = 0
-        let parts: [Int] = points.indices.map { index in
-            if index > 0, points[index].date.timeIntervalSince(points[index - 1].date) > PulseZones.reach { part += 1 }
-            return part
-        }
+        let parts = PulseMinutesLog.parts(points)
         let low = 40.0
         let high = max(200, (day.peak ?? 0) + 10)
-        // A line's gradient spans the line itself, from its lowest point to its highest, so each part gets stops
-        // placed by its own range: blue at rest, red only where the pulse really reaches zone 5.
-        let gradients: [Int: LinearGradient] = Dictionary(grouping: points.indices, by: { parts[$0] }).mapValues { indices in
-            let values = indices.map { points[$0].bpm }
-            let bottom = values.min() ?? low, top = values.max() ?? high
-            func at(_ bpm: Double) -> Double { top > bottom ? min(max((bpm - bottom) / (top - bottom), 0), 1) : 0 }
-            let stops = (0...5).map { zone -> Gradient.Stop in
-                .init(color: PulsePalette.zone(zone), location: zone == 0 ? 0 : at(zones.floor(of: zone)))
-            }
-            // A part that stays within one zone is that zone's colour.
-            return top > bottom ? LinearGradient(stops: stops, startPoint: .bottom, endPoint: .top)
-                : LinearGradient(colors: [PulsePalette.zone(zones.zone(top))], startPoint: .bottom, endPoint: .top)
-        }
+        let gradients = PulsePalette.gradients(points, parts: parts, zones: zones)
+        let lenses = workouts.compactMap { makeLens($0, from: start, to: end) }
 
         return Chart {
-            ForEach(workouts) { workout in
-                if let begin = workout.start, let minutes = workout.minutes {
-                    RectangleMark(xStart: .value("Start", begin), xEnd: .value("Slut", begin.addingTimeInterval(minutes * 60)),
-                                  yStart: .value("Puls", low), yEnd: .value("Puls", high))
-                        .foregroundStyle(PulsePalette.workout.opacity(0.10))
-                        .annotation(position: .top, alignment: .center, spacing: 2) {
-                            Image(systemName: workout.symbol)
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 18, height: 18)
-                                .background(PulsePalette.workout, in: Circle())
-                        }
-                }
+            ForEach(lenses, id: \.workout.id) { lens in
+                RectangleMark(xStart: .value("Start", lens.begin), xEnd: .value("Slut", min(lens.finish, end)),
+                              yStart: .value("Puls", low), yEnd: .value("Puls", high))
+                    .foregroundStyle(PulsePalette.workout.opacity(0.10))
             }
             ForEach([2, 4], id: \.self) { zone in
                 RuleMark(y: .value("Zon", zones.floor(of: zone)))
                     .foregroundStyle(GoalStyle.ink.opacity(0.35))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .annotation(position: .top, alignment: .trailing, spacing: 1) {
+                    .annotation(position: .top, alignment: .leading, spacing: 1) {
                         Text(zone == 2 ? "60 %" : "80 %")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -161,16 +240,16 @@ struct PulseDayPanel: View {
                          series: .value("Del", parts[index]))
                     .interpolationMethod(.linear)
                     .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(gradients[parts[index]] ?? LinearGradient(colors: [PulsePalette.zone(1)],
-                                                                                  startPoint: .bottom, endPoint: .top))
+                    .foregroundStyle(gradients[parts[index]] ?? PulsePalette.plain(1))
             }
         }
         .chartXScale(domain: start...end)
-        .chartYScale(domain: low...high)
+        // Room over the plot for the workouts' icons.
+        .chartYScale(domain: low...high, range: .plotDimension(startPadding: 0, endPadding: 28))
         .chartXAxis {
-            AxisMarks(values: .stride(by: .hour, count: 4)) { _ in
+            AxisMarks(values: stride(from: 0, to: 24, by: 4).compactMap { calendar.date(byAdding: .hour, value: $0, to: start) }) { value in
                 AxisGridLine().foregroundStyle(GoalStyle.hairline)
-                AxisValueLabel(format: .dateTime.hour(.twoDigits(amPM: .omitted)))
+                pulseTimeLabel(value, .dateTime.hour(.twoDigits(amPM: .omitted)))
             }
         }
         .chartYAxis {
@@ -179,9 +258,40 @@ struct PulseDayPanel: View {
                 AxisValueLabel()
             }
         }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let plot = proxy.plotFrame {
+                    ForEach(lenses, id: \.workout.id) { lens in
+                        if let left = proxy.position(forX: lens.begin), let right = proxy.position(forX: min(lens.finish, end)) {
+                            workoutButton(lens, width: max(right - left, 44), height: geometry[plot].height,
+                                          readable: day.samples.contains { $0.date >= lens.begin && $0.date < lens.finish })
+                                .position(x: geometry[plot].minX + (left + right) / 2, y: geometry[plot].midY)
+                                // Before the band grows, so the icon is not drawn out wide.
+                                .animation(.easeOut(duration: 0.12)) { $0.opacity(self.lens == nil ? 1 : 0) }
+                        }
+                    }
+                }
+            }
+        }
         .environment(\.locale, Locale(identifier: "sv_SE"))
-        .frame(height: 210)
         .accessibilityLabel("Pulsen under dagen, från \(Int((day.lowest ?? 0).rounded())) till \(Int((day.peak ?? 0).rounded())) slag per minut")
+    }
+
+    /// A workout's icon over its band; both open the workout, where the watch read the pulse.
+    private func workoutButton(_ lens: Lens, width: CGFloat, height: CGFloat, readable: Bool) -> some View {
+        Button { expand(lens) } label: {
+            Image(systemName: lens.workout.symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(PulsePalette.workout, in: Circle())
+                .shadow(color: PulsePalette.workout.opacity(0.35), radius: 3, y: 1)
+                .frame(width: width, height: height, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!readable)
+        .accessibilityLabel("\(lens.workout.title), visa pulsen under passet")
     }
 
     private func stat(_ value: String, _ unit: String, _ title: String, color: Color = GoalStyle.ink) -> some View {
@@ -253,41 +363,57 @@ struct PulseDayPanel: View {
 
     // MARK: Workouts
 
-    /// A workout with its own pulse: the mean and the highest while it lasted, and the pulse minutes it gave.
-    private func workoutRow(_ workout: WorkoutReading, day: PulseDay) -> some View {
-        let begin = workout.start ?? .now
-        let finish = begin.addingTimeInterval((workout.minutes ?? 0) * 60)
-        let slice = day.slice(from: begin, to: finish, zones: zones)
-        let mean = slice.samples.isEmpty ? nil : slice.samples.reduce(0) { $0 + $1.bpm } / Double(slice.samples.count)
-        let peak = slice.samples.map(\.bpm).max()
+    /// A workout with its own pulse: the mean and the highest while it lasted, and the pulse minutes it gave. A tap opens
+    /// it in the chart.
+    private func workoutRow(_ lens: Lens) -> some View {
+        let session = session(lens)
+        return Button { expand(lens) } label: {
+            HStack(spacing: 12) {
+                workoutTitle(lens)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let mean = session.mean, let peak = session.peak {
+                        Text("Snitt \(Int(mean.rounded())) · max \(Int(peak.rounded()))")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    Text("+\(Int(session.pulseMinutes.rounded())) pulsminuter")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(DailyGoalPage.pulse.main)
+                }
+                if !session.samples.isEmpty {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.samples.isEmpty)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Visar pulsen under passet")
+    }
+
+    private func workoutTitle(_ lens: Lens) -> some View {
         let time = Date.FormatStyle.dateTime.hour().minute().locale(Locale(identifier: "sv_SE"))
         return HStack(spacing: 12) {
-            Image(systemName: workout.symbol)
+            Image(systemName: lens.workout.symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(PulsePalette.workout, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(workout.title)
+                Text(lens.workout.title)
                     .font(.subheadline.weight(.semibold))
-                Text("\(begin.formatted(time))–\(finish.formatted(time)) · \(TrainingLog.duration(workout.minutes ?? 0))")
+                Text("\(lens.begin.formatted(time))–\(lens.finish.formatted(time)) · \(TrainingLog.duration(lens.workout.minutes ?? 0))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let mean, let peak {
-                    Text("Snitt \(Int(mean.rounded())) · max \(Int(peak.rounded()))")
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                }
-                Text("+\(Int(slice.pulseMinutes.rounded())) pulsminuter")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(DailyGoalPage.pulse.main)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -304,6 +430,26 @@ enum PulsePalette {
         case 2: Color(red: 0.16, green: 0.70, blue: 0.64)
         case 1: Color(red: 0.25, green: 0.56, blue: 0.95)
         default: Color(red: 0.42, green: 0.58, blue: 0.86)
+        }
+    }
+
+    static func plain(_ zone: Int) -> LinearGradient {
+        LinearGradient(colors: [self.zone(zone)], startPoint: .bottom, endPoint: .top)
+    }
+
+    /// A line's colours by zone, for each unbroken part of it. A line's gradient spans the line itself, from its lowest
+    /// point to its highest, so each part gets stops placed by its own range: blue at rest, red only where the pulse
+    /// really reaches zone 5.
+    static func gradients(_ points: [PulseSample], parts: [Int], zones: PulseZones) -> [Int: LinearGradient] {
+        Dictionary(grouping: points.indices, by: { parts[$0] }).mapValues { indices in
+            let values = indices.map { points[$0].bpm }
+            guard let bottom = values.min(), let top = values.max(), top > bottom else { return plain(zones.zone(values.first ?? 0)) }
+            // Only the zones the line reaches: a colour above its highest point would tint the top.
+            let stops = (0...zones.zone(top)).map { zone -> Gradient.Stop in
+                let location = zone == 0 ? 0 : (zones.floor(of: zone) - bottom) / (top - bottom)
+                return .init(color: self.zone(zone), location: min(max(location, 0), 1))
+            }
+            return LinearGradient(stops: stops, startPoint: .bottom, endPoint: .top)
         }
     }
 }

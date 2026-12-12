@@ -201,7 +201,7 @@ struct ActivityDashboard<History: View>: View {
             .accessibilityElement(children: .combine)
 
             // One column per goal; on large text they wrap into two rows.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top),
                                      count: typeSize.isAccessibilitySize ? 3 : goals.count),
                       alignment: .center, spacing: 16) {
                 ForEach(goals) { goal in

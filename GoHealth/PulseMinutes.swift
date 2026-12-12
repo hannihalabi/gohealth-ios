@@ -44,21 +44,16 @@ struct PulseSample: Equatable {
     let bpm: Double
 }
 
-/// One day's pulse in detail.
+/// The pulse through a day, or through one workout, in detail.
 struct PulseDay {
-    /// The day's readings, oldest first.
+    /// The readings, oldest first.
     let samples: [PulseSample]
     /// Minutes in zones 1 to 5, by zone.
     let zoneMinutes: [Int: Double]
     let pulseMinutes: Double
     var peak: Double? { samples.map(\.bpm).max() }
     var lowest: Double? { samples.map(\.bpm).min() }
-
-    /// The readings and pulse minutes between two times, for a workout.
-    func slice(from start: Date, to end: Date, zones: PulseZones) -> (samples: [PulseSample], pulseMinutes: Double) {
-        let inside = samples.filter { $0.date >= start && $0.date < end }
-        return (inside, PulseMinutesLog.score(inside, until: end, zones: zones).pulseMinutes)
-    }
+    var mean: Double? { samples.isEmpty ? nil : samples.reduce(0) { $0 + $1.bpm } / Double(samples.count) }
 }
 
 enum PulseMinutesLog {
@@ -100,6 +95,29 @@ enum PulseMinutesLog {
         let after = samples.filter { $0.date >= end }.map(\.date).min()
         let scored = score(inside, until: after ?? inside.last.map { $0.date.addingTimeInterval(60) }, zones: zones)
         return PulseDay(samples: inside, zoneMinutes: scored.zoneMinutes, pulseMinutes: scored.pulseMinutes)
+    }
+
+    /// A workout in detail, from readings in any order: only those from its start to its end, also past midnight.
+    static func session(from start: Date, to end: Date, _ samples: [PulseSample], zones: PulseZones) -> PulseDay {
+        let inside = samples.filter { $0.date >= start && $0.date < end }.sorted { $0.date < $1.date }
+        let scored = score(inside, until: end, zones: zones)
+        return PulseDay(samples: inside, zoneMinutes: scored.zoneMinutes, pulseMinutes: scored.pulseMinutes)
+    }
+
+    /// Which unbroken stretch each reading belongs to: a new one where the watch was off for longer than a reading
+    /// holds, so a chart does not draw a line across the gap.
+    static func parts(_ samples: [PulseSample]) -> [Int] {
+        var part = 0
+        return samples.indices.map { index in
+            if index > 0, samples[index].date.timeIntervalSince(samples[index - 1].date) > PulseZones.reach { part += 1 }
+            return part
+        }
+    }
+
+    /// Minutes between the marks on a workout's time axis, for four to seven of them.
+    static func tickMinutes(_ length: TimeInterval) -> Int {
+        let minutes = length / 60
+        return [2, 5, 10, 15, 20, 30, 60, 120].first { minutes / Double($0) <= 7 } ?? 240
     }
 
     /// At most `count` points for a chart: the mean of each run of readings, so a day of readings every few seconds
