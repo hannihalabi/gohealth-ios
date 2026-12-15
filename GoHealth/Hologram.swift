@@ -120,7 +120,7 @@ struct DotBatch {
 /// Where a label sits beside the hologram, and the line from it to the part it names.
 enum HologramLabel {
     static func slot(left: Bool, at fraction: CGFloat, in size: CGSize) -> CGRect {
-        let width: CGFloat = min(96, size.width * 0.27), height: CGFloat = 34
+        let width: CGFloat = min(112, size.width * 0.31), height: CGFloat = 34
         let x: CGFloat = left ? 4 : size.width - width - 4
         return CGRect(x: x, y: size.height * fraction - height / 2, width: width, height: height)
     }
@@ -217,6 +217,8 @@ struct HologramTag: View {
                     .foregroundStyle(active ? color : Color.secondary)
                 Text(status)
                     .font(.system(size: 9.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .foregroundStyle(alarm ? Color(red: 0.85, green: 0.2, blue: 0.2) : .secondary)
                     .monospacedDigit()
             }

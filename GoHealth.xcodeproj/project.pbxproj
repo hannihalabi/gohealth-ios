@@ -50,8 +50,8 @@
 		EBFFD0000000000000000001 /* GroundingListening.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD0000000000000000002 /* GroundingListening.swift */; };
 		EBFFD2000000000000000001 /* BrainModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD2000000000000000002 /* BrainModel.swift */; };
 		EBFFD4000000000000000001 /* Hologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD4000000000000000002 /* Hologram.swift */; };
-		EBFFD5000000000000000001 /* BodyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* BodyModel.swift */; };
-		EBFFD6000000000000000001 /* BodyHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* BodyHologram.swift */; };
+		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
+		EBFFD6000000000000000001 /* HeartHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* HeartHologram.swift */; };
 		EBFFD3000000000000000001 /* BrainHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD3000000000000000002 /* BrainHologram.swift */; };
 		EBFFD1000000000000000001 /* nerver-prov.m4a in Resources */ = {isa = PBXBuildFile; fileRef = EBFFD1000000000000000002 /* nerver-prov.m4a */; };
 		EBFFC9000000000000000001 /* DetailPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC9000000000000000002 /* DetailPanels.swift */; };
@@ -122,8 +122,8 @@
 		EBFFD0000000000000000002 /* GroundingListening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingListening.swift; sourceTree = "<group>"; };
 		EBFFD2000000000000000002 /* BrainModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainModel.swift; sourceTree = "<group>"; };
 		EBFFD4000000000000000002 /* Hologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hologram.swift; sourceTree = "<group>"; };
-		EBFFD5000000000000000002 /* BodyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyModel.swift; sourceTree = "<group>"; };
-		EBFFD6000000000000000002 /* BodyHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyHologram.swift; sourceTree = "<group>"; };
+		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
+		EBFFD6000000000000000002 /* HeartHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartHologram.swift; sourceTree = "<group>"; };
 		EBFFD3000000000000000002 /* BrainHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainHologram.swift; sourceTree = "<group>"; };
 		EBFFD1000000000000000002 /* nerver-prov.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "nerver-prov.m4a"; sourceTree = "<group>"; };
 		EBFFC9000000000000000002 /* DetailPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailPanels.swift; sourceTree = "<group>"; };
@@ -222,8 +222,8 @@
 				EBFFD2000000000000000002 /* BrainModel.swift */,
 				EBFFD3000000000000000002 /* BrainHologram.swift */,
 				EBFFD4000000000000000002 /* Hologram.swift */,
-				EBFFD5000000000000000002 /* BodyModel.swift */,
-				EBFFD6000000000000000002 /* BodyHologram.swift */,
+				EBFFD5000000000000000002 /* HeartModel.swift */,
+				EBFFD6000000000000000002 /* HeartHologram.swift */,
 				EBFFC9000000000000000002 /* DetailPanels.swift */,
 				EBFFCA000000000000000002 /* DailyLog.swift */,
 				EBFFCB000000000000000002 /* DailyGoalDetailView.swift */,
@@ -395,8 +395,8 @@
 				EBFFD2000000000000000001 /* BrainModel.swift in Sources */,
 				EBFFD3000000000000000001 /* BrainHologram.swift in Sources */,
 				EBFFD4000000000000000001 /* Hologram.swift in Sources */,
-				EBFFD5000000000000000001 /* BodyModel.swift in Sources */,
-				EBFFD6000000000000000001 /* BodyHologram.swift in Sources */,
+				EBFFD5000000000000000001 /* HeartModel.swift in Sources */,
+				EBFFD6000000000000000001 /* HeartHologram.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
 				EBFFCA000000000000000001 /* DailyLog.swift in Sources */,
 				EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */,
@@ -479,7 +479,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -554,7 +554,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

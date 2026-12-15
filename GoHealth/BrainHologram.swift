@@ -4,7 +4,7 @@ import simd
 /**
  Grounding's brain as a hologram: the grey bust from Hem, see-through, turning slowly, with the brain inside. The five
  parts that grounding works on light up in turn as today's ten minutes fill; the amygdala starts as a red alarm and
- calms. A scan line sweeps the head as on Hem. Drag to turn it; a tap on a label turns to that part.
+ calms. A scan line sweeps the head as on Hem. It turns by itself; a tap on a label turns to that part.
  */
 struct BrainHologram: View {
     /// Today's share of the goal, 0 to 1.
@@ -15,7 +15,6 @@ struct BrainHologram: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var spin = HologramSpin()
-    @State private var dragFrom: Float?
     @State private var onScreen = true
 
     var body: some View {
@@ -59,8 +58,6 @@ struct BrainHologram: View {
                     }
                 }
             }
-            .contentShape(Rectangle())
-            .gesture(drag)
         }
         .onScreen($onScreen)
         // A part chosen before the view was made again, after a change of tab: turn to it at once.
@@ -79,22 +76,8 @@ struct BrainHologram: View {
         .accessibilityLabel("Hjärnan med fem områden som grounding tränar")
     }
 
-    private var autoTurns: Bool { selected == nil && dragFrom == nil && !reduceMotion }
-
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                let now = Date()
-                if dragFrom == nil {
-                    dragFrom = spin.value(at: now, auto: autoTurns)
-                }
-                spin.set(dragFrom! + Float(value.translation.width) * 0.012, at: now)
-            }
-            .onEnded { _ in
-                spin.hold(at: Date(), auto: false)
-                dragFrom = nil
-            }
-    }
+    /// It turns only by itself or towards a chosen part, never by a finger, so a scroll that starts on it scrolls.
+    private var autoTurns: Bool { selected == nil && !reduceMotion }
 
     private func label(_ region: BrainRegion, alignment: HorizontalAlignment) -> some View {
         let activation = region.activation(progress)

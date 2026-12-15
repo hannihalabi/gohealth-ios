@@ -2,8 +2,8 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the body walking, each goal lighting its part,
- then today's goals for steps, energy, distance, pulse minutes and training, and over a week or a month the activity
+ Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart, lungs and great vessels, each goal
+ lighting its part, with the day as one gauge; then today's goals for steps, energy, distance, pulse minutes and training, and over a week or a month the activity
  index, the trend of each goal and a calendar of active days. Återhämtning: Grounding's brain, then today's goals for the
  autonomic nervous system (sleep, Grounding, calm pulse and HRV), this morning's recovery from HRV, resting
  pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their usual
@@ -41,7 +41,7 @@ struct ActivityDashboard<History: View>: View {
     /// 0 to 1 as today's columns rise when the page opens.
     @State private var grown: CGFloat = 0
     /// The part chosen in each hologram.
-    @State private var bodyPart: BodyRegion?
+    @State private var circulationPart: CirculationRegion?
     @State private var brainPart: BrainRegion?
 
     private let calendar = Calendar.current
@@ -54,7 +54,7 @@ struct ActivityDashboard<History: View>: View {
                 segmentPicker
                 switch segment {
                 case .physical:
-                    bodyHero
+                    circulationHero
                     goalsPanel(DailyGoal.physical)
                     periodPicker(log)
                     activityIndexPanel(log)
@@ -178,45 +178,64 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Today
 
-    /// First on Fysisk aktivitet: the body as a hologram, each goal lighting its part as the day fills it.
-    private var bodyHero: some View {
+    /// First on Fysisk aktivitet: the heart, lungs and great vessels as a hologram, each goal lighting its part, and
+    /// the whole day's goals as one gauge.
+    private var circulationHero: some View {
         let goals = DailyGoal.physical
-        var progress: [BodyRegion: Double] = [:]
+        var shares: [DailyGoal: Double] = [:]
         for goal in goals {
-            if let region = goal.bodyRegion, let value = value(goal, on: .now) { progress[region] = value / target(goal) }
+            if let value = value(goal, on: .now) { shares[goal] = value / target(goal) }
         }
-        let overall = goals.map { min(progress[$0.bodyRegion!] ?? 0, 1) }.reduce(0, +) / Double(goals.count)
-        let chosen = bodyPart.flatMap { part in goals.first { $0.bodyRegion == part } }
+        var progress: [CirculationRegion: Double] = [:]
+        for goal in goals {
+            if let region = goal.circulation, let share = shares[goal] { progress[region] = share }
+        }
+        let chosen = circulationPart.flatMap { part in goals.first { $0.circulation == part } }
+        let vo2Max = health.metricHistory["vo2-max"]?.first?.numericValue
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                sectionLabel("Din kropp idag")
+            HStack(alignment: .center) {
+                sectionLabel("Ditt kretslopp idag")
                 Spacer()
-                Text("\(Int((overall * 100).rounded())) % av dagens mål")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(overall >= 1 ? GroundingPalette.accent : .secondary)
+                dayGauge(goals, shares: shares)
             }
             ZStack {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
                                center: .center, startRadius: 0, endRadius: 230)
-                BodyHologram(progress: progress, selected: $bodyPart)
+                HeartHologram(progress: progress, vo2Max: vo2Max, selected: $circulationPart)
             }
-            .frame(height: 440)
+            .frame(height: 420)
             .padding(.horizontal, -6)
-            if let chosen {
-                link(chosen) { heroDetail(chosen, share: progress[chosen.bodyRegion!]) }
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            } else {
-                Text("Tryck på en del för att se målet. Dra för att vrida.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity)
+            if let chosen, let part = chosen.circulation {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(part == .lungs ? vo2Max.map { "\(part.text) Ditt VO₂ max: \(HeartHologram.number($0)) ml/kg/min." } ?? part.text : part.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    link(chosen) { heroDetail(chosen, share: shares[chosen]) }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: bodyPart)
+        .animation(.easeInOut(duration: 0.25), value: circulationPart)
         .goalPanel()
     }
 
-    /// A chosen goal under the body: where it stands and a way to its page.
+    /// The day's goals as one gauge, as Aktivitetsindex draws its parts: each goal's colour for its share, up to a
+    /// fifth each.
+    private func dayGauge(_ goals: [DailyGoal], shares: [DailyGoal: Double]) -> some View {
+        let parts = goals.map { goal in (goal.color, min(shares[goal] ?? 0, 1) * 100 / Double(goals.count)) }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        return RisingGauge(arcs: parts.map { .init(color: $0.0, value: $0.1) }, lineWidth: 6) { value in
+            Text("\(Int(value.rounded()))")
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+        }
+        .frame(width: 62, height: 62)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Int(total.rounded())) procent av dagens mål")
+    }
+
+    /// A chosen goal under the hologram: where it stands and a way to its page.
     private func heroDetail(_ goal: DailyGoal, share: Double?) -> some View {
         let value = value(goal, on: .now)
         return HStack(spacing: 12) {
@@ -1360,14 +1379,13 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The part of the body the goal lights on Fysisk aktivitet.
-    var bodyRegion: BodyRegion? {
+    /// The part of the circulation the goal lights on Fysisk aktivitet; Distans has none.
+    var circulation: CirculationRegion? {
         switch self {
-        case .steps: .steps
-        case .energy: .energy
-        case .distance: .distance
-        case .pulse: .pulse
-        case .training: .training
+        case .pulse: .heart
+        case .training: .lungs
+        case .energy: .arteries
+        case .steps: .veins
         default: nil
         }
     }
