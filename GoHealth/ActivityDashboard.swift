@@ -4,7 +4,7 @@ import SwiftUI
 /**
  Aktivitet in two parts. Fysisk aktivitet: today's goals for steps, energy, distance, pulse minutes and training, then
  over a week or a month the activity index, the trend of each goal and a calendar of active days. Återhämtning: today's
- goals for the autonomic nervous system (sleep, Nerver, calm pulse and HRV), this morning's recovery from HRV, resting
+ goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), this morning's recovery from HRV, resting
  pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their usual
  range and the nights' sleep stages. A tap on a goal's column opens a page of its own with the streak and personal bests;
  Sömn opens the nights.
@@ -23,7 +23,7 @@ struct ActivityDashboard<History: View>: View {
     var age: Int? = nil
     var refresh: () async -> Void = {}
     @ViewBuilder var history: (HealthReading) -> History
-    @ObservedObject private var nerves = NerveStore.shared
+    @ObservedObject private var grounding = GroundingStore.shared
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -81,7 +81,7 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page.ignoresSafeArea())
         .refreshable { await refresh() }
         .onAppear {
-            nerves.use(beta: isBeta)
+            grounding.use(beta: isBeta)
             guard grown < 1 else { return }
             if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8)) { grown = 1 } }
         }
@@ -1061,8 +1061,8 @@ struct ActivityDashboard<History: View>: View {
     /// nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
-        case .nerves:
-            return NerveStore.shared.log.seconds(on: day, calendar: calendar) / 60
+        case .grounding:
+            return GroundingStore.shared.log.seconds(on: day, calendar: calendar) / 60
         case .calm:
             let start = calendar.startOfDay(for: day)
             let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
@@ -1114,7 +1114,7 @@ struct BalanceAboutView: View {
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
         ("Vilopuls", "Pulsen i vila. Några slag över det normala är ofta ett tidigt tecken på belastning. 5 % över det normala ger 50 poäng och 5 % under ger full poäng."),
         ("Sömn", "Längden från 4 till 8 timmar ger upp till 70 poäng och djup sömn och REM upp till 40 % av natten upp till 30. Utan sömnstadier räknas bara längden."),
-        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Nerver: tio minuter om dagen med ett klipp i appen; bara riktig uppspelning med ljud räknas. Vilopuls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse."),
+        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Grounding: tio minuter om dagen med ett klipp i appen; bara riktig uppspelning med ljud räknas. Vilopuls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1142,13 +1142,13 @@ struct BalanceAboutView: View {
 // MARK: - Goals
 
 private enum DailyGoal: String, CaseIterable, Identifiable {
-    case steps, energy, distance, pulse, training, sleep, nerves, calm, hrv
+    case steps, energy, distance, pulse, training, sleep, grounding, calm, hrv
 
     var id: Self { self }
 
     /// Fysisk aktivitet's goals, and Återhämtning's for the autonomic nervous system.
     static let physical: [DailyGoal] = [.steps, .energy, .distance, .pulse, .training]
-    static let recovery: [DailyGoal] = [.sleep, .nerves, .calm, .hrv]
+    static let recovery: [DailyGoal] = [.sleep, .grounding, .calm, .hrv]
 
     /// The goals the trend can show; sleep has its own panel under Återhämtning.
     static let trendChoices: [DailyGoal] = [.steps, .energy, .distance, .training]
@@ -1161,7 +1161,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "Pulsminuter"
         case .training: "Träning"
         case .sleep: "Sömn"
-        case .nerves: "Nerver"
+        case .grounding: "Grounding"
         case .calm: "Vilopuls"
         case .hrv: "HRV"
         }
@@ -1173,7 +1173,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .energy: "kcal"
         case .distance: "km"
         case .pulse: "min"
-        case .training, .nerves: "min"
+        case .training, .grounding: "min"
         case .sleep, .calm: "tim"
         case .hrv: "ms"
         }
@@ -1187,7 +1187,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "heart.fill"
         case .training: "stopwatch"
         case .sleep: "moon"
-        case .nerves: "brain.head.profile"
+        case .grounding: "brain.head.profile"
         case .calm: "heart.circle"
         case .hrv: "waveform.path.ecg"
         }
@@ -1202,7 +1202,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: PulseZones.goal
         case .training: 30
         case .sleep: 8
-        case .nerves: ListeningMeter.goal / 60
+        case .grounding: ListeningMeter.goal / 60
         case .calm: CalmPulse.goal
         case .hrv: 50
         }
@@ -1217,7 +1217,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: DailyGoalPage.pulse.main
         case .training: BalancePalette.training
         case .sleep: BalancePalette.sleep
-        case .nerves: DailyGoalPage.nerves.main
+        case .grounding: DailyGoalPage.grounding.main
         case .calm: DailyGoalPage.calm.main
         case .hrv: DailyGoalPage.hrv.main
         }
@@ -1230,7 +1230,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .energy: .energy
         case .distance: .distance
         case .pulse: .pulse
-        case .nerves: .nerves
+        case .grounding: .grounding
         case .calm: .calm
         case .hrv: .hrv
         default: nil
@@ -1245,7 +1245,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: "distance"
         case .pulse: nil
         case .sleep: "sleep"
-        case .training, .nerves, .calm, .hrv: nil
+        case .training, .grounding, .calm, .hrv: nil
         }
     }
 
@@ -1258,7 +1258,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .training: day.training
         case .sleep: day.sleep
         case .hrv: day.hrv
-        case .pulse, .nerves, .calm: nil
+        case .pulse, .grounding, .calm: nil
         }
     }
 

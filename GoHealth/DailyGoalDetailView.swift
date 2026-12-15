@@ -3,11 +3,11 @@ import SwiftUI
 
 /**
  A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or Pulsminuter under Fysisk aktivitet,
- Nerver, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
+ Grounding, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
  bests and the year so far, the days over 30 days, 12 weeks or 12 months, the best weekdays, how the days spread over four
- levels, and every day as a list. Nerver has its player on top, Pulsminuter its pulse through the day. Each panel comes
+ levels, and every day as a list. Grounding has its player on top, Pulsminuter its pulse through the day. Each panel comes
  alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has them, Garmin's steps first while the
- watch is worn; Nerver's from this phone.
+ watch is worn; Grounding's from this phone.
  */
 struct DailyGoalDetailView: View {
     @ObservedObject var health: HealthStore
@@ -15,7 +15,7 @@ struct DailyGoalDetailView: View {
     var isBeta = false
     /// For the pulse zones; 40 when the profile has none.
     var age: Int? = nil
-    @ObservedObject private var nerves = NerveStore.shared
+    @ObservedObject private var grounding = GroundingStore.shared
 
     var body: some View {
         let goal = page.goal(health)
@@ -23,8 +23,8 @@ struct DailyGoalDetailView: View {
                            calendar: .current)
         ScrollView {
             // The player outside the lazy stack, so scrolling down to the history does not stop the clip.
-            if page == .nerves {
-                NervePanel()
+            if page == .grounding {
+                GroundingPanel()
                     .padding([.horizontal, .top], 16)
                     .padding(.bottom, -4)
                     .frame(maxWidth: 640)
@@ -69,7 +69,7 @@ struct DailyGoalDetailView: View {
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await health.refresh() }
-        .onAppear { nerves.use(beta: isBeta) }
+        .onAppear { grounding.use(beta: isBeta) }
     }
 
     /// The plain list of every day, as before, and where the numbers come from.
@@ -81,7 +81,7 @@ struct DailyGoalDetailView: View {
                 allDaysLink("Alla dagar") { StepHistoryView(health: health) }
             case .pulse, .calm:
                 allDaysLink("Alla pulsmätningar") { HeartRateHistoryView(health: health) }
-            case .nerves:
+            case .grounding:
                 EmptyView()
             case .energy, .distance, .hrv:
                 if let reading = health.readings.first(where: { $0.id == page.historyKey }) {
@@ -120,9 +120,9 @@ struct DailyGoalDetailView: View {
 }
 
 /// What differs between the pages that open from Dagens mål: the goal, the colours, the words and where the days come
-/// from. Steg, Energi, Distans and Pulsminuter under Fysisk aktivitet; Nerver, Vilopuls and HRV under Återhämtning.
+/// from. Steg, Energi, Distans and Pulsminuter under Fysisk aktivitet; Grounding, Vilopuls and HRV under Återhämtning.
 enum DailyGoalPage {
-    case steps, energy, distance, pulse, nerves, calm, hrv
+    case steps, energy, distance, pulse, grounding, calm, hrv
 
     var title: String {
         switch self {
@@ -130,7 +130,7 @@ enum DailyGoalPage {
         case .energy: "Energi"
         case .distance: "Distans"
         case .pulse: "Pulsminuter"
-        case .nerves: "Nerver"
+        case .grounding: "Grounding"
         case .calm: "Vilopuls"
         case .hrv: "HRV"
         }
@@ -141,7 +141,7 @@ enum DailyGoalPage {
         case .steps: "steg"
         case .energy: "kcal"
         case .distance: "km"
-        case .pulse, .nerves: "min"
+        case .pulse, .grounding: "min"
         case .calm: "tim"
         case .hrv: "ms"
         }
@@ -155,7 +155,7 @@ enum DailyGoalPage {
         case .energy: 500
         case .distance: 8
         case .pulse: PulseZones.goal
-        case .nerves: ListeningMeter.goal / 60
+        case .grounding: ListeningMeter.goal / 60
         case .calm: CalmPulse.goal
         case .hrv: HRVGoal.target(before: .now, Self.hrvDays(health), calendar: .current) ?? 50
         }
@@ -168,7 +168,7 @@ enum DailyGoalPage {
         case .energy: [200, 350, 500]
         case .distance: [4, 6, 8]
         case .pulse: [10, 20, 30]
-        case .nerves: [1, 5, 10]
+        case .grounding: [1, 5, 10]
         case .calm: [4, 6, 8]
         case .hrv: [(goal * 0.8).rounded(), (goal * 0.9).rounded(), goal.rounded()]
         }
@@ -180,7 +180,7 @@ enum DailyGoalPage {
         case .energy: "flame.fill"
         case .distance: "point.topleft.down.to.point.bottomright.curvepath"
         case .pulse: "heart.fill"
-        case .nerves: "brain.head.profile"
+        case .grounding: "brain.head.profile"
         case .calm: "heart.circle"
         case .hrv: "waveform.path.ecg"
         }
@@ -192,7 +192,7 @@ enum DailyGoalPage {
         case .energy: BalancePalette.energy
         case .distance: BalancePalette.distance
         case .pulse: Color(red: 0.86, green: 0.25, blue: 0.33)
-        case .nerves: NervePalette.main
+        case .grounding: GroundingPalette.main
         case .calm: BalancePalette.restingHeartRate
         case .hrv: BalancePalette.recovery
         }
@@ -204,7 +204,7 @@ enum DailyGoalPage {
         case .energy: Color(red: 0.98, green: 0.66, blue: 0.32)
         case .distance: Color(red: 0.30, green: 0.76, blue: 0.58)
         case .pulse: Color(red: 0.97, green: 0.50, blue: 0.52)
-        case .nerves: NervePalette.light
+        case .grounding: GroundingPalette.light
         case .calm: Color(red: 0.95, green: 0.55, blue: 0.58)
         case .hrv: Color(red: 0.36, green: 0.78, blue: 0.74)
         }
@@ -217,7 +217,7 @@ enum DailyGoalPage {
         case .energy: 250
         case .distance: 2
         case .pulse: 30
-        case .nerves: 5
+        case .grounding: 5
         case .calm: 4
         case .hrv: 20
         }
@@ -245,10 +245,10 @@ enum DailyGoalPage {
         self == .steps ? format(value) : quantity(value)
     }
 
-    /// What is left as an amount: "4 min" for Nerver, "24 min" for under an hour of calm pulse, otherwise with the unit.
+    /// What is left as an amount: "4 min" for Grounding, "24 min" for under an hour of calm pulse, otherwise with the unit.
     func remaining(_ amount: Double) -> String {
         switch self {
-        case .nerves: "\(max(Int(amount.rounded(.up)), 1)) min"
+        case .grounding: "\(max(Int(amount.rounded(.up)), 1)) min"
         case .calm where amount < 1: "\(max(Int((amount * 60).rounded(.up)), 1)) min"
         default: quantity(amount)
         }
@@ -263,7 +263,7 @@ enum DailyGoalPage {
         case .energy: ("Ingen aktiv energi ännu", "Aktiv energi från klockan och telefonen i Apple Hälsa visas här.")
         case .distance: ("Ingen distans ännu", "Gång och löpning från telefonen och klockan i Apple Hälsa visas här.")
         case .pulse: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här.")
-        case .nerves: ("Inget lyssnat ännu", "Starta ett klipp ovan. Tio minuter om dagen fyller målet.")
+        case .grounding: ("Inget lyssnat ännu", "Starta ett klipp ovan. Tio minuter om dagen fyller målet.")
         case .calm: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här, natten med.")
         case .hrv: ("Ingen HRV ännu", "HRV visas här när klockan skriver den till Apple Hälsa.")
         }
@@ -275,7 +275,7 @@ enum DailyGoalPage {
         case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
         case .pulse: "Minuter över 60 % av maxpulsen räknas, över 80 % dubbelt. Maxpulsen uppskattas som 220 minus din ålder."
-        case .nerves: "Bara tid då klippet spelas med ljud i den öppna appen räknas. Att spola framåt ger ingen tid."
+        case .grounding: "Bara tid då klippet spelas med ljud i den öppna appen räknas. Att spola framåt ger ingen tid."
         case .calm: "Timmar med puls mellan 40 och 70. Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
         case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
         }
@@ -285,7 +285,7 @@ enum DailyGoalPage {
     func beaten(_ count: Int, of days: Int) -> String {
         let more = switch self {
         case .steps: "Redan fler steg än"
-        case .energy, .nerves: "Redan mer än"
+        case .energy, .grounding: "Redan mer än"
         case .distance: "Redan längre än"
         case .pulse: "Redan fler pulsminuter än"
         case .calm: "Redan mer lugn puls än"
@@ -307,7 +307,7 @@ enum DailyGoalPage {
         case .pulse:
             "\(quantity(amount)) kvar · ca \(DailyLog.minutes(amount, perMinute: 1)) min rask promenad eller "
                 + "\(DailyLog.minutes(amount, perMinute: 2)) min löpning"
-        case .nerves:
+        case .grounding:
             "\(remaining(amount)) kvar att lyssna idag"
         case .calm:
             "\(remaining(amount)) kvar · natten och lugna stunder räknas"
@@ -331,10 +331,10 @@ enum DailyGoalPage {
 
     func name(_ level: DailyLog.Level) -> String {
         switch (self, level) {
-        case (.nerves, .low): "Knappt"
-        case (.nerves, .some): "En stund"
-        case (.nerves, .active): "Nästan"
-        case (.nerves, .goal): "Hela målet"
+        case (.grounding, .low): "Knappt"
+        case (.grounding, .some): "En stund"
+        case (.grounding, .active): "Nästan"
+        case (.grounding, .goal): "Hela målet"
         case (.calm, .low): "Lite vila"
         case (.calm, .some): "Viss vila"
         case (.calm, .active): "God vila"
@@ -353,7 +353,7 @@ enum DailyGoalPage {
     /// The levels panel's title.
     var levelsTitle: String {
         switch self {
-        case .nerves: "Lyssnande"
+        case .grounding: "Lyssnande"
         case .calm: "Vila"
         case .hrv: "Återhämtning"
         default: "Aktivitetsnivå"
@@ -363,7 +363,7 @@ enum DailyGoalPage {
     /// The weekday panel's words for the highest and the lowest weekday.
     var weekdayWords: (most: String, least: String) {
         switch self {
-        case .nerves: ("Mest lyssnat", "Minst")
+        case .grounding: ("Mest lyssnat", "Minst")
         case .calm: ("Mest vila", "Minst vila")
         case .hrv: ("Högst", "Lägst")
         default: ("Mest aktiv", "Lugnast")
@@ -380,8 +380,8 @@ enum DailyGoalPage {
         case (.distance, .some): Color(red: 0.66, green: 0.85, blue: 0.76)
         case (.pulse, .low), (.calm, .low): Color(red: 0.93, green: 0.88, blue: 0.89)
         case (.pulse, .some), (.calm, .some): Color(red: 0.96, green: 0.76, blue: 0.77)
-        case (.nerves, .low): Color(red: 0.90, green: 0.88, blue: 0.95)
-        case (.nerves, .some): Color(red: 0.80, green: 0.75, blue: 0.95)
+        case (.grounding, .low): Color(red: 0.90, green: 0.88, blue: 0.95)
+        case (.grounding, .some): Color(red: 0.80, green: 0.75, blue: 0.95)
         case (.hrv, .low): Color(red: 0.86, green: 0.91, blue: 0.91)
         case (.hrv, .some): Color(red: 0.64, green: 0.86, blue: 0.84)
         case (_, .active): light
@@ -415,8 +415,8 @@ enum DailyGoalPage {
             return CalmPulse.days(samples, calendar: .current).map { ($0.key, $0.value) }
         case .hrv:
             return Self.hrvDays(health).map { ($0.key, $0.value) }
-        case .nerves:
-            return NerveStore.shared.log.minutes(calendar: .current)
+        case .grounding:
+            return GroundingStore.shared.log.minutes(calendar: .current)
         }
     }
 
@@ -473,7 +473,7 @@ enum DailyGoalPage {
             let mean = prior.reduce(0, +) / Double(prior.count)
             let sd = (prior.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(prior.count - 1)).squareRoot()
             return ("Ditt normala", "\(format(mean - sd))–\(format(mean + sd)) ms")
-        case .nerves:
+        case .grounding:
             return nil
         }
     }

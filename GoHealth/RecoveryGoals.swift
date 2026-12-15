@@ -1,7 +1,7 @@
 import Foundation
 
 /**
- Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Nerver as real listening time, Vilopuls
+ Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as real listening time, Vilopuls
  as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run it with swiftc
  (together with PulseMinutes.swift for the pulse readings).
  */
@@ -80,7 +80,7 @@ enum HRVGoal {
     }
 }
 
-// MARK: - Nerver
+// MARK: - Grounding
 
 /// Real listening time, from looks at the player a couple of times a second. Only the time the clip actually plays and
 /// can be heard counts: never more than the clock moved, never more than the clip moved, so skipping ahead, a paused
@@ -132,7 +132,7 @@ struct ListeningDays: Codable, Equatable {
         seconds[Self.key(date, calendar: calendar)] ?? 0
     }
 
-    /// Minutes per day, for the Nerver page.
+    /// Minutes per day, for the Grounding page.
     func minutes(calendar: Calendar) -> [(date: Date, value: Double)] {
         seconds.compactMap { key, value in
             let parts = key.split(separator: "-").compactMap { Int($0) }
