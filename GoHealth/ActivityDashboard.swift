@@ -2,9 +2,10 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts. Fysisk aktivitet: today's goals for steps, energy, distance, pulse minutes and training, then
- over a week or a month the activity index, the trend of each goal and a calendar of active days. Återhämtning: today's
- goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), this morning's recovery from HRV, resting
+ Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the body walking, each goal lighting its part,
+ then today's goals for steps, energy, distance, pulse minutes and training, and over a week or a month the activity
+ index, the trend of each goal and a calendar of active days. Återhämtning: Grounding's brain, then today's goals for the
+ autonomic nervous system (sleep, Grounding, calm pulse and HRV), this morning's recovery from HRV, resting
  pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their usual
  range and the nights' sleep stages. A tap on a goal's column opens a page of its own with the streak and personal bests;
  Sömn opens the nights.
@@ -39,6 +40,9 @@ struct ActivityDashboard<History: View>: View {
     @State private var showsAbout = false
     /// 0 to 1 as today's columns rise when the page opens.
     @State private var grown: CGFloat = 0
+    /// The part chosen in each hologram.
+    @State private var bodyPart: BodyRegion?
+    @State private var brainPart: BrainRegion?
 
     private let calendar = Calendar.current
     private static var swedish: Locale { Locale(identifier: "sv_SE") }
@@ -50,12 +54,14 @@ struct ActivityDashboard<History: View>: View {
                 segmentPicker
                 switch segment {
                 case .physical:
+                    bodyHero
                     goalsPanel(DailyGoal.physical)
                     periodPicker(log)
                     activityIndexPanel(log)
                     trendPanel(log)
                     calendarPanel(log)
                 case .recovery:
+                    brainHero
                     goalsPanel(DailyGoal.recovery)
                     recoveryTodayPanel(log)
                     periodPicker(log)
@@ -171,6 +177,137 @@ struct ActivityDashboard<History: View>: View {
     }
 
     // MARK: Today
+
+    /// First on Fysisk aktivitet: the body as a hologram, each goal lighting its part as the day fills it.
+    private var bodyHero: some View {
+        let goals = DailyGoal.physical
+        var progress: [BodyRegion: Double] = [:]
+        for goal in goals {
+            if let region = goal.bodyRegion, let value = value(goal, on: .now) { progress[region] = value / target(goal) }
+        }
+        let overall = goals.map { min(progress[$0.bodyRegion!] ?? 0, 1) }.reduce(0, +) / Double(goals.count)
+        let chosen = bodyPart.flatMap { part in goals.first { $0.bodyRegion == part } }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Din kropp idag")
+                Spacer()
+                Text("\(Int((overall * 100).rounded())) % av dagens mål")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(overall >= 1 ? GroundingPalette.accent : .secondary)
+            }
+            ZStack {
+                RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
+                               center: .center, startRadius: 0, endRadius: 230)
+                BodyHologram(progress: progress, selected: $bodyPart)
+            }
+            .frame(height: 440)
+            .padding(.horizontal, -6)
+            if let chosen {
+                link(chosen) { heroDetail(chosen, share: progress[chosen.bodyRegion!]) }
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else {
+                Text("Tryck på en del för att se målet. Dra för att vrida.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: bodyPart)
+        .goalPanel()
+    }
+
+    /// A chosen goal under the body: where it stands and a way to its page.
+    private func heroDetail(_ goal: DailyGoal, share: Double?) -> some View {
+        let value = value(goal, on: .now)
+        return HStack(spacing: 12) {
+            Image(systemName: goal.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(goal.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(goal.title)
+                    .font(.subheadline.weight(.semibold))
+                Text(value.map { "\(goal.format($0)) av \(goal.format(target(goal))) \(goal.unit)" } ?? "Ingen mätning idag")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer()
+            Text(share.map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                .font(.subheadline.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(goal.color)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(10)
+        .background(goal.color.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    /// First on Återhämtning: Grounding's brain, lit by today's minutes, with the way to Grounding.
+    private var brainHero: some View {
+        let today = grounding.liveToday
+        let progress = min(today / ListeningMeter.goal, 1)
+        let lit = BrainRegion.allCases.filter { $0.activation(progress) >= 1 }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Ditt nervsystem idag")
+                Spacer()
+                Text(lit == 5 ? "Alla fem aktiva" : "\(lit) av 5 aktiva")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(lit == 5 ? GroundingPalette.accent : .secondary)
+            }
+            ZStack {
+                RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
+                               center: .center, startRadius: 0, endRadius: 220)
+                BrainHologram(progress: progress, selected: $brainPart)
+            }
+            .frame(height: 390)
+            .padding(.horizontal, -6)
+            if let part = brainPart {
+                HStack(alignment: .top, spacing: 10) {
+                    Circle().fill(BrainRenderer.color(part.rgb)).frame(width: 8, height: 8).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(part.title) · \(part.role)")
+                            .font(.footnote.weight(.semibold))
+                        Text(part.text)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .transition(.opacity)
+            }
+            GroundingBar(progress: progress)
+            link(.grounding) {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(GroundingPalette.accent, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(progress >= 1 ? "Dagens grounding är klar" : "Fortsätt med grounding")
+                            .font(.subheadline.weight(.semibold))
+                        Text("\(GroundingPanel.clock(today)) av 10 min idag")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: brainPart)
+        .goalPanel()
+    }
 
     /// Today's goals as columns: those for physical activity, or those for the autonomic nervous system.
     private func goalsPanel(_ goals: [DailyGoal]) -> some View {
@@ -1220,6 +1357,18 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .grounding: DailyGoalPage.grounding.main
         case .calm: DailyGoalPage.calm.main
         case .hrv: DailyGoalPage.hrv.main
+        }
+    }
+
+    /// The part of the body the goal lights on Fysisk aktivitet.
+    var bodyRegion: BodyRegion? {
+        switch self {
+        case .steps: .steps
+        case .energy: .energy
+        case .distance: .distance
+        case .pulse: .pulse
+        case .training: .training
+        default: nil
         }
     }
 

@@ -298,7 +298,7 @@ struct GroundingPanel: View {
             .padding(.horizontal, -6)
 
             VStack(spacing: 8) {
-                bar(progress)
+                GroundingBar(progress: progress)
                 HStack(alignment: .lastTextBaseline) {
                     HStack(alignment: .lastTextBaseline, spacing: 5) {
                         Text(Self.clock(today))
@@ -326,27 +326,6 @@ struct GroundingPanel: View {
                 .frame(maxWidth: .infinity)
         }
         .goalPanel()
-    }
-
-    /// Today's ten minutes as five parts, one per region, each filling over its two minutes.
-    private func bar(_ progress: Double) -> some View {
-        HStack(spacing: 4) {
-            ForEach(BrainRegion.allCases) { region in
-                let color = BrainRenderer.color(region.rgb)
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(color.opacity(0.14))
-                        Capsule()
-                            .fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: geometry.size.width * region.activation(progress))
-                    }
-                }
-                .frame(height: 8)
-            }
-        }
-        .animation(.easeOut(duration: 0.5), value: progress)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Grounding idag: \(Int((progress * 100).rounded())) procent")
     }
 
     private func controls(_ session: GroundingSession) -> some View {
@@ -557,6 +536,31 @@ struct GroundingPanel: View {
     static func clock(_ seconds: Double) -> String {
         let whole = max(Int(seconds.rounded(.down)), 0)
         return "\(whole / 60):" + String(format: "%02d", whole % 60)
+    }
+}
+
+/// Today's ten minutes as five parts, one per part of the brain, each filling over its two minutes.
+struct GroundingBar: View {
+    let progress: Double
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(BrainRegion.allCases) { region in
+                let color = BrainRenderer.color(region.rgb)
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(color.opacity(0.14))
+                        Capsule()
+                            .fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: geometry.size.width * region.activation(progress))
+                    }
+                }
+                .frame(height: 8)
+            }
+        }
+        .animation(.easeOut(duration: 0.5), value: progress)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Grounding idag: \(Int((progress * 100).rounded())) procent")
     }
 }
 
