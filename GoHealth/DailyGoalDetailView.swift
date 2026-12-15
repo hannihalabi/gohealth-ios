@@ -2,10 +2,12 @@ import Charts
 import SwiftUI
 
 /**
- Steg, Energi, Distans or Pulsminuter, opened from its column on Aktivitet: today as a ring against the goal, the streak
- of days that got there, personal bests and the year so far, the days over 30 days, 12 weeks or 12 months, the most active weekdays, how
- the days spread over four levels, and every day as a list. Each panel comes alive as it scrolls into view. The days
- come from Apple Hälsa as HealthStore has them, Garmin's steps first while the watch is worn.
+ A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or Pulsminuter under Fysisk aktivitet,
+ Nerver, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
+ bests and the year so far, the days over 30 days, 12 weeks or 12 months, the best weekdays, how the days spread over four
+ levels, and every day as a list. Nerver has its player on top, Pulsminuter its pulse through the day. Each panel comes
+ alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has them, Garmin's steps first while the
+ watch is worn; Nerver's from this phone.
  */
 struct DailyGoalDetailView: View {
     @ObservedObject var health: HealthStore
@@ -13,11 +15,21 @@ struct DailyGoalDetailView: View {
     var isBeta = false
     /// For the pulse zones; 40 when the profile has none.
     var age: Int? = nil
+    @ObservedObject private var nerves = NerveStore.shared
 
     var body: some View {
-        let log = DailyLog(days: page.days(health, age: age), goal: page.goal, edges: page.edges, now: .now,
+        let goal = page.goal(health)
+        let log = DailyLog(days: page.days(health, age: age), goal: goal, edges: page.edges(goal), now: .now,
                            calendar: .current)
         ScrollView {
+            // The player outside the lazy stack, so scrolling down to the history does not stop the clip.
+            if page == .nerves {
+                NervePanel()
+                    .padding([.horizontal, .top], 16)
+                    .padding(.bottom, -4)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+            }
             LazyVStack(alignment: .leading, spacing: 12) {
                 if log.isEmpty {
                     ContentUnavailableView(page.empty.title, systemImage: page.symbol, description: Text(page.empty.text))
@@ -57,6 +69,7 @@ struct DailyGoalDetailView: View {
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await health.refresh() }
+        .onAppear { nerves.use(beta: isBeta) }
     }
 
     /// The plain list of every day, as before, and where the numbers come from.
@@ -66,9 +79,11 @@ struct DailyGoalDetailView: View {
             switch page {
             case .steps:
                 allDaysLink("Alla dagar") { StepHistoryView(health: health) }
-            case .pulse:
+            case .pulse, .calm:
                 allDaysLink("Alla pulsmätningar") { HeartRateHistoryView(health: health) }
-            case .energy, .distance:
+            case .nerves:
+                EmptyView()
+            case .energy, .distance, .hrv:
                 if let reading = health.readings.first(where: { $0.id == page.historyKey }) {
                     allDaysLink("Alla dagar") { MetricHistoryView(health: health, reading: reading) }
                 }
@@ -104,10 +119,10 @@ struct DailyGoalDetailView: View {
     }
 }
 
-/// What differs between the Steg, Energi, Distans and Pulsminuter pages: the goal, the colours, the words and where the
-/// days come from.
+/// What differs between the pages that open from Dagens mål: the goal, the colours, the words and where the days come
+/// from. Steg, Energi, Distans and Pulsminuter under Fysisk aktivitet; Nerver, Vilopuls and HRV under Återhämtning.
 enum DailyGoalPage {
-    case steps, energy, distance, pulse
+    case steps, energy, distance, pulse, nerves, calm, hrv
 
     var title: String {
         switch self {
@@ -115,6 +130,9 @@ enum DailyGoalPage {
         case .energy: "Energi"
         case .distance: "Distans"
         case .pulse: "Pulsminuter"
+        case .nerves: "Nerver"
+        case .calm: "Vilopuls"
+        case .hrv: "HRV"
         }
     }
 
@@ -123,27 +141,36 @@ enum DailyGoalPage {
         case .steps: "steg"
         case .energy: "kcal"
         case .distance: "km"
-        case .pulse: "min"
+        case .pulse, .nerves: "min"
+        case .calm: "tim"
+        case .hrv: "ms"
         }
     }
 
-    /// The goals Aktivitet already uses.
-    var goal: Double {
+    /// The day's goal. HRV's is personal: the floor of the person's normal, from the 30 days before today.
+    @MainActor
+    func goal(_ health: HealthStore) -> Double {
         switch self {
         case .steps: 10_000
         case .energy: 500
         case .distance: 8
         case .pulse: PulseZones.goal
+        case .nerves: ListeningMeter.goal / 60
+        case .calm: CalmPulse.goal
+        case .hrv: HRVGoal.target(before: .now, Self.hrvDays(health), calendar: .current) ?? 50
         }
     }
 
-    /// Where Måttlig, Aktiv and Mycket aktiv begin.
-    var edges: [Double] {
+    /// Where the levels above the lowest begin; the last is the goal.
+    func edges(_ goal: Double) -> [Double] {
         switch self {
         case .steps: [5_000, 7_500, 10_000]
         case .energy: [200, 350, 500]
         case .distance: [4, 6, 8]
         case .pulse: [10, 20, 30]
+        case .nerves: [1, 5, 10]
+        case .calm: [4, 6, 8]
+        case .hrv: [(goal * 0.8).rounded(), (goal * 0.9).rounded(), goal.rounded()]
         }
     }
 
@@ -153,6 +180,9 @@ enum DailyGoalPage {
         case .energy: "flame.fill"
         case .distance: "point.topleft.down.to.point.bottomright.curvepath"
         case .pulse: "heart.fill"
+        case .nerves: "brain.head.profile"
+        case .calm: "heart.circle"
+        case .hrv: "waveform.path.ecg"
         }
     }
 
@@ -162,6 +192,9 @@ enum DailyGoalPage {
         case .energy: BalancePalette.energy
         case .distance: BalancePalette.distance
         case .pulse: Color(red: 0.86, green: 0.25, blue: 0.33)
+        case .nerves: NervePalette.main
+        case .calm: BalancePalette.restingHeartRate
+        case .hrv: BalancePalette.recovery
         }
     }
 
@@ -171,6 +204,9 @@ enum DailyGoalPage {
         case .energy: Color(red: 0.98, green: 0.66, blue: 0.32)
         case .distance: Color(red: 0.30, green: 0.76, blue: 0.58)
         case .pulse: Color(red: 0.97, green: 0.50, blue: 0.52)
+        case .nerves: NervePalette.light
+        case .calm: Color(red: 0.95, green: 0.55, blue: 0.58)
+        case .hrv: Color(red: 0.36, green: 0.78, blue: 0.74)
         }
     }
 
@@ -181,15 +217,21 @@ enum DailyGoalPage {
         case .energy: 250
         case .distance: 2
         case .pulse: 30
+        case .nerves: 5
+        case .calm: 4
+        case .hrv: 20
         }
     }
 
-    /// Decimals shown: distance to a tenth of a kilometre, the others whole.
-    var decimals: Int { self == .distance ? 1 : 0 }
+    /// Decimals shown: distance to a tenth of a kilometre and calm time to a tenth of an hour, the others whole.
+    var decimals: Int { self == .distance || self == .calm ? 1 : 0 }
 
-    /// "8 424", "534" or "6,2".
+    /// Whether a sum over days means something; for HRV only the mean does.
+    var adds: Bool { self != .hrv }
+
+    /// "8 424", "534", "6,2" or "7,5".
     func format(_ value: Double) -> String {
-        guard self == .distance else { return DailyLog.number(value) }
+        guard decimals > 0 else { return DailyLog.number(value) }
         return value.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "sv_SE")))
     }
 
@@ -203,12 +245,27 @@ enum DailyGoalPage {
         self == .steps ? format(value) : quantity(value)
     }
 
+    /// What is left as an amount: "4 min" for Nerver, "24 min" for under an hour of calm pulse, otherwise with the unit.
+    func remaining(_ amount: Double) -> String {
+        switch self {
+        case .nerves: "\(max(Int(amount.rounded(.up)), 1)) min"
+        case .calm where amount < 1: "\(max(Int((amount * 60).rounded(.up)), 1)) min"
+        default: quantity(amount)
+        }
+    }
+
+    /// A week's or a month's value: "kcal/dag", or for HRV "ms i snitt".
+    var perDay: String { self == .hrv ? "ms i snitt" : "\(unit)/dag" }
+
     var empty: (title: String, text: String) {
         switch self {
         case .steps: ("Inga steg ännu", "Steg från telefonen och klockan i Apple Hälsa visas här.")
         case .energy: ("Ingen aktiv energi ännu", "Aktiv energi från klockan och telefonen i Apple Hälsa visas här.")
         case .distance: ("Ingen distans ännu", "Gång och löpning från telefonen och klockan i Apple Hälsa visas här.")
         case .pulse: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här.")
+        case .nerves: ("Inget lyssnat ännu", "Starta ett klipp ovan. Tio minuter om dagen fyller målet.")
+        case .calm: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här, natten med.")
+        case .hrv: ("Ingen HRV ännu", "HRV visas här när klockan skriver den till Apple Hälsa.")
         }
     }
 
@@ -218,6 +275,9 @@ enum DailyGoalPage {
         case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
         case .pulse: "Minuter över 60 % av maxpulsen räknas, över 80 % dubbelt. Maxpulsen uppskattas som 220 minus din ålder."
+        case .nerves: "Bara tid då klippet spelas med ljud i den öppna appen räknas. Att spola framåt ger ingen tid."
+        case .calm: "Timmar med puls mellan 40 och 70. Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
+        case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
         }
     }
 
@@ -225,9 +285,11 @@ enum DailyGoalPage {
     func beaten(_ count: Int, of days: Int) -> String {
         let more = switch self {
         case .steps: "Redan fler steg än"
-        case .energy: "Redan mer än"
+        case .energy, .nerves: "Redan mer än"
         case .distance: "Redan längre än"
         case .pulse: "Redan fler pulsminuter än"
+        case .calm: "Redan mer lugn puls än"
+        case .hrv: "Högre än"
         }
         return count == days ? "\(more) alla dina senaste \(days) dagar." : "\(more) \(count) av dina senaste \(days) dagar."
     }
@@ -245,28 +307,66 @@ enum DailyGoalPage {
         case .pulse:
             "\(quantity(amount)) kvar · ca \(DailyLog.minutes(amount, perMinute: 1)) min rask promenad eller "
                 + "\(DailyLog.minutes(amount, perMinute: 2)) min löpning"
+        case .nerves:
+            "\(remaining(amount)) kvar att lyssna idag"
+        case .calm:
+            "\(remaining(amount)) kvar · natten och lugna stunder räknas"
+        case .hrv:
+            "\(quantity(amount)) under ditt normala · vila och sov gott i natt"
         }
     }
 
-    /// "Under 5 000", "5 000–7 499" or "10 000 eller fler", with the unit for energy and distance.
+    /// "Under 5 000", "5 000–7 499" or "10 000 eller fler", with the unit for all but steps.
     func range(_ level: DailyLog.Level, in log: DailyLog) -> String {
         let suffix = self == .steps ? "" : " \(unit)"
-        // The last value still in a level: one step, or a tenth of a kilometre, under the next.
-        let below = { (edge: Double) in format(edge - (self == .distance ? 0.1 : 1)) }
+        // The last value still in a level: one step, or a tenth of a kilometre or an hour, under the next.
+        let below = { (edge: Double) in format(edge - (decimals > 0 ? 0.1 : 1)) }
         switch log.range(level) {
         case (nil, let edge?): return "Under \(format(edge))\(suffix)"
         case (let from?, let edge?): return "\(format(from))–\(below(edge))\(suffix)"
-        case (let from?, nil): return "\(format(from))\(suffix) eller fler"
+        case (let from?, nil): return "\(format(from))\(suffix) eller \(self == .hrv ? "högre" : "fler")"
         default: return ""
         }
     }
 
     func name(_ level: DailyLog.Level) -> String {
-        switch level {
-        case .low: "Låg"
-        case .some: "Måttlig"
-        case .active: "Aktiv"
-        case .goal: "Mycket aktiv"
+        switch (self, level) {
+        case (.nerves, .low): "Knappt"
+        case (.nerves, .some): "En stund"
+        case (.nerves, .active): "Nästan"
+        case (.nerves, .goal): "Hela målet"
+        case (.calm, .low): "Lite vila"
+        case (.calm, .some): "Viss vila"
+        case (.calm, .active): "God vila"
+        case (.calm, .goal): "Full vila"
+        case (.hrv, .low): "Låg"
+        case (.hrv, .some): "Under normalt"
+        case (.hrv, .active): "Nära normalt"
+        case (.hrv, .goal): "Normalt"
+        case (_, .low): "Låg"
+        case (_, .some): "Måttlig"
+        case (_, .active): "Aktiv"
+        case (_, .goal): "Mycket aktiv"
+        }
+    }
+
+    /// The levels panel's title.
+    var levelsTitle: String {
+        switch self {
+        case .nerves: "Lyssnande"
+        case .calm: "Vila"
+        case .hrv: "Återhämtning"
+        default: "Aktivitetsnivå"
+        }
+    }
+
+    /// The weekday panel's words for the highest and the lowest weekday.
+    var weekdayWords: (most: String, least: String) {
+        switch self {
+        case .nerves: ("Mest lyssnat", "Minst")
+        case .calm: ("Mest vila", "Minst vila")
+        case .hrv: ("Högst", "Lägst")
+        default: ("Mest aktiv", "Lugnast")
         }
     }
 
@@ -278,8 +378,12 @@ enum DailyGoalPage {
         case (.energy, .some): Color(red: 0.97, green: 0.81, blue: 0.67)
         case (.distance, .low): Color(red: 0.86, green: 0.91, blue: 0.89)
         case (.distance, .some): Color(red: 0.66, green: 0.85, blue: 0.76)
-        case (.pulse, .low): Color(red: 0.93, green: 0.88, blue: 0.89)
-        case (.pulse, .some): Color(red: 0.96, green: 0.76, blue: 0.77)
+        case (.pulse, .low), (.calm, .low): Color(red: 0.93, green: 0.88, blue: 0.89)
+        case (.pulse, .some), (.calm, .some): Color(red: 0.96, green: 0.76, blue: 0.77)
+        case (.nerves, .low): Color(red: 0.90, green: 0.88, blue: 0.95)
+        case (.nerves, .some): Color(red: 0.80, green: 0.75, blue: 0.95)
+        case (.hrv, .low): Color(red: 0.86, green: 0.91, blue: 0.91)
+        case (.hrv, .some): Color(red: 0.64, green: 0.86, blue: 0.84)
         case (_, .active): light
         case (_, .goal): main
         }
@@ -292,8 +396,8 @@ enum DailyGoalPage {
             : AnyShapeStyle(color(level))
     }
 
-    /// The days from HealthStore: steps with Garmin first, the day's active energy or distance, or the pulse minutes
-    /// from the watch's pulse.
+    /// The days from HealthStore: steps with Garmin first, the day's active energy or distance, the pulse minutes or
+    /// calm hours from the watch's pulse, the day's mean HRV, or the minutes listened on this phone.
     @MainActor
     func days(_ health: HealthStore, age: Int?) -> [(date: Date, value: Double)] {
         func history(_ key: String) -> [(date: Date, value: Double)] {
@@ -306,21 +410,35 @@ enum DailyGoalPage {
         case .pulse:
             let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
             return PulseMinutesLog.days(samples, zones: PulseZones(age: age), calendar: .current).map { ($0.key, $0.value) }
+        case .calm:
+            let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            return CalmPulse.days(samples, calendar: .current).map { ($0.key, $0.value) }
+        case .hrv:
+            return Self.hrvDays(health).map { ($0.key, $0.value) }
+        case .nerves:
+            return NerveStore.shared.log.minutes(calendar: .current)
         }
+    }
+
+    /// The mean HRV of each day, from every reading Apple Hälsa has.
+    @MainActor
+    static func hrvDays(_ health: HealthStore) -> [Date: Double] {
+        let samples = (health.metricHistory["hrv"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
+        return HRVGoal.days(samples, calendar: .current)
     }
 
     /// The day's list as before.
     var historyKey: String? {
         switch self {
-        case .steps: nil
         case .energy: "active-energy"
         case .distance: "distance"
-        case .pulse: nil
+        case .hrv: "hrv"
+        default: nil
         }
     }
 
-    /// A third number for today beside the goal and the average: the distance walked, the minutes trained, the steps or
-    /// the highest pulse.
+    /// A third number for today beside the goal and the average: the distance walked, the minutes trained, the steps,
+    /// the highest or lowest pulse, or the person's normal HRV.
     @MainActor
     func todayFact(_ health: HealthStore, age: Int?) -> (title: String, value: String)? {
         let calendar = Calendar.current
@@ -338,9 +456,25 @@ enum DailyGoalPage {
             let start = calendar.startOfDay(for: .now)
             guard let peak = health.heartRateHistory.filter({ $0.date >= start }).map(\.beatsPerMinute).max() else { return nil }
             return ("Högsta puls idag", "\(Int(peak.rounded()))")
+        case .calm:
+            let start = calendar.startOfDay(for: .now)
+            guard let lowest = health.heartRateHistory.filter({ $0.date >= start }).map(\.beatsPerMinute).min() else { return nil }
+            return ("Lägsta puls idag", "\(Int(lowest.rounded())) slag/min")
         case .distance:
             guard let steps = health.stepHistory.first(where: { calendar.isDateInToday($0.date) })?.count else { return nil }
             return ("Steg idag", DailyLog.number(steps))
+        case .hrv:
+            // The usual band: the mean plus and minus a standard deviation over the 30 days before today.
+            let days = Self.hrvDays(health)
+            let start = calendar.startOfDay(for: .now)
+            let earliest = calendar.date(byAdding: .day, value: -30, to: start) ?? start
+            let prior = days.filter { $0.key < start && $0.key >= earliest }.map(\.value)
+            guard prior.count >= 4 else { return nil }
+            let mean = prior.reduce(0, +) / Double(prior.count)
+            let sd = (prior.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(prior.count - 1)).squareRoot()
+            return ("Ditt normala", "\(format(mean - sd))–\(format(mean + sd)) ms")
+        case .nerves:
+            return nil
         }
     }
 
@@ -350,7 +484,9 @@ enum DailyGoalPage {
         case .steps:
             // About 0,75 m a step for an adult.
             ("ca \(DailyLog.number(year.total * 0.00075)) km", "till fots")
-        case .energy, .distance, .pulse:
+        case .hrv:
+            ("\(year.days)", "dagar med mätning")
+        default:
             (amount(year.total / Double(max(year.days, 1))), "om dagen i snitt")
         }
     }
@@ -510,7 +646,7 @@ private struct GoalStreakPanel: View {
     }
 
     private func note(_ streak: DailyLog.Streak) -> String {
-        let left = page.quantity(log.goal - log.todayValue)
+        let left = page.remaining(log.goal - log.todayValue)
         if !streak.includesToday {
             return streak.current > 0
                 ? "Håll sviten vid liv: \(left) kvar idag."
@@ -554,7 +690,11 @@ private struct GoalRecordsPanel: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
-                        stat(DailyLog.compact(year.total * shown), page.unit)
+                        if page.adds {
+                            stat(DailyLog.compact(year.total * shown), page.unit)
+                        } else {
+                            stat(page.format(year.total / Double(max(year.days, 1)) * shown), page.perDay)
+                        }
                         stat(shown < 1 ? " " : extra.value, extra.title)
                         stat("\(Int((Double(year.goalDays) * shown).rounded()))", "dagar över målet")
                     }
@@ -585,7 +725,7 @@ private struct GoalRecordsPanel: View {
     private func value(_ record: DailyLog.Record) -> (String, String) {
         switch record.kind {
         case .bestDay: (page.format(record.value), page.unit)
-        case .bestWeek, .bestMonth: (page.format(record.value), "\(page.unit)/dag")
+        case .bestWeek, .bestMonth: (page.format(record.value), page.perDay)
         case .longestStreak: ("\(Int(record.value))", record.value == 1 ? "dag" : "dagar")
         }
     }
@@ -808,7 +948,7 @@ private struct GoalTrendPanel: View {
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text(span == .days ? "\(page.unit) · \(DayName.of(selected.start, log: log))"
-                                   : "\(page.unit)/dag · \(name(selected, span))")
+                                   : "\(page.perDay) · \(name(selected, span))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -824,7 +964,7 @@ private struct GoalTrendPanel: View {
                 Text(page.format(mean))
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text("\(page.unit)/dag i snitt")
+                Text(page == .hrv ? page.perDay : "\(page.unit)/dag i snitt")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -872,14 +1012,14 @@ private struct GoalWeekdayPanel: View {
             if let most, let least {
                 HStack(spacing: 18) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Mest aktiv")
+                        Text(page.weekdayWords.most)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text(Self.long[most.0].capitalized)
                             .font(.title3.weight(.bold))
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Lugnast")
+                        Text(page.weekdayWords.least)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text(Self.long[least.0].capitalized)
@@ -938,7 +1078,7 @@ private struct GoalLevelsPanel: View {
         let total = max(counts.values.reduce(0, +), 1)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                PanelLabel("Aktivitetsnivå")
+                PanelLabel(page.levelsTitle)
                 Spacer()
                 Text("90 dagar")
                     .font(.caption)

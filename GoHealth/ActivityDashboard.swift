@@ -2,11 +2,12 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts. Fysisk aktivitet: today's goals against where the day stands, then over a week or a month the
- activity index, the trend of each goal and a calendar of active days. Återhämtning: this morning's recovery from HRV,
- resting pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their
- usual range and the nights' sleep stages. A tap on a goal's column opens that measurement's history; Träning, Steg,
- Energi, Distans and Pulsminuter open pages of their own with the streak and personal bests.
+ Aktivitet in two parts. Fysisk aktivitet: today's goals for steps, energy, distance, pulse minutes and training, then
+ over a week or a month the activity index, the trend of each goal and a calendar of active days. Återhämtning: today's
+ goals for the autonomic nervous system (sleep, Nerver, calm pulse and HRV), this morning's recovery from HRV, resting
+ pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their usual
+ range and the nights' sleep stages. A tap on a goal's column opens a page of its own with the streak and personal bests;
+ Sömn opens the nights.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -22,6 +23,7 @@ struct ActivityDashboard<History: View>: View {
     var age: Int? = nil
     var refresh: () async -> Void = {}
     @ViewBuilder var history: (HealthReading) -> History
+    @ObservedObject private var nerves = NerveStore.shared
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -48,12 +50,13 @@ struct ActivityDashboard<History: View>: View {
                 segmentPicker
                 switch segment {
                 case .physical:
-                    todayPanel
+                    goalsPanel(DailyGoal.physical)
                     periodPicker(log)
                     activityIndexPanel(log)
                     trendPanel(log)
                     calendarPanel(log)
                 case .recovery:
+                    goalsPanel(DailyGoal.recovery)
                     recoveryTodayPanel(log)
                     periodPicker(log)
                     balancePanel(log)
@@ -78,6 +81,7 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page.ignoresSafeArea())
         .refreshable { await refresh() }
         .onAppear {
+            nerves.use(beta: isBeta)
             guard grown < 1 else { return }
             if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8)) { grown = 1 } }
         }
@@ -168,9 +172,11 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Today
 
-    private var todayPanel: some View {
-        let goals = DailyGoal.allCases
-        let progress = goals.map { goal in value(goal, on: .now).map { $0 / goal.target } }
+    /// Today's goals as columns: those for physical activity, or those for the autonomic nervous system.
+    private func goalsPanel(_ goals: [DailyGoal]) -> some View {
+        let values = goals.map { value($0, on: .now) }
+        let targets = goals.map(target)
+        let progress = zip(values, targets).map { value, target in value.map { $0 / target } }
         let reached = progress.filter { ($0 ?? 0) >= 1 }.count
         let overall = progress.map { min($0 ?? 0, 1) }.reduce(0, +) / Double(goals.count)
 
@@ -204,9 +210,9 @@ struct ActivityDashboard<History: View>: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top),
                                      count: typeSize.isAccessibilitySize ? 3 : goals.count),
                       alignment: .center, spacing: 16) {
-                ForEach(goals) { goal in
+                ForEach(Array(goals.enumerated()), id: \.element) { index, goal in
                     link(goal) {
-                        GoalColumn(goal: goal, value: value(goal, on: .now), grown: grown)
+                        GoalColumn(goal: goal, value: values[index], target: targets[index], grown: grown)
                     }
                 }
             }
@@ -971,7 +977,7 @@ struct ActivityDashboard<History: View>: View {
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    /// A tap opens the goal's history, where there is one; Träning, Steg, Energi, Distans and Pulsminuter open pages of their own.
+    /// A tap opens the goal's page; Sömn opens the nights.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
         if goal == .training {
@@ -1013,6 +1019,11 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Data
 
+    /// The goal for today; HRV's is the person's own normal.
+    private func target(_ goal: DailyGoal) -> Double {
+        goal.page.map { $0.goal(health) } ?? goal.target
+    }
+
     /// The last year from Apple Hälsa as the indexes and the calendar need it.
     private func makeLog() -> BalanceLog {
         func samples(_ key: String) -> [BalanceLog.Sample] {
@@ -1045,10 +1056,22 @@ struct ActivityDashboard<History: View>: View {
         )
     }
 
-    /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes from the
-    /// watch's pulse, or the night that ended that morning. nil where nothing was recorded.
+    /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes or calm hours
+    /// from the watch's pulse, the day's HRV, the minutes listened, or the night that ended that morning. nil where
+    /// nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
+        case .nerves:
+            return NerveStore.shared.log.seconds(on: day, calendar: calendar) / 60
+        case .calm:
+            let start = calendar.startOfDay(for: day)
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+            let samples = health.heartRateHistory
+                .filter { $0.date >= start && $0.date < end.addingTimeInterval(PulseZones.reach) }
+                .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            return CalmPulse.hours(on: start, samples, calendar: calendar)
+        case .hrv:
+            return DailyGoalPage.hrvDays(health)[calendar.startOfDay(for: day)]
         case .pulse:
             let start = calendar.startOfDay(for: day)
             let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
@@ -1091,6 +1114,7 @@ struct BalanceAboutView: View {
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
         ("Vilopuls", "Pulsen i vila. Några slag över det normala är ofta ett tidigt tecken på belastning. 5 % över det normala ger 50 poäng och 5 % under ger full poäng."),
         ("Sömn", "Längden från 4 till 8 timmar ger upp till 70 poäng och djup sömn och REM upp till 40 % av natten upp till 30. Utan sömnstadier räknas bara längden."),
+        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Nerver: tio minuter om dagen med ett klipp i appen; bara riktig uppspelning med ljud räknas. Vilopuls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1118,9 +1142,13 @@ struct BalanceAboutView: View {
 // MARK: - Goals
 
 private enum DailyGoal: String, CaseIterable, Identifiable {
-    case steps, energy, distance, pulse, training, sleep
+    case steps, energy, distance, pulse, training, sleep, nerves, calm, hrv
 
     var id: Self { self }
+
+    /// Fysisk aktivitet's goals, and Återhämtning's for the autonomic nervous system.
+    static let physical: [DailyGoal] = [.steps, .energy, .distance, .pulse, .training]
+    static let recovery: [DailyGoal] = [.sleep, .nerves, .calm, .hrv]
 
     /// The goals the trend can show; sleep has its own panel under Återhämtning.
     static let trendChoices: [DailyGoal] = [.steps, .energy, .distance, .training]
@@ -1133,6 +1161,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "Pulsminuter"
         case .training: "Träning"
         case .sleep: "Sömn"
+        case .nerves: "Nerver"
+        case .calm: "Vilopuls"
+        case .hrv: "HRV"
         }
     }
 
@@ -1142,8 +1173,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .energy: "kcal"
         case .distance: "km"
         case .pulse: "min"
-        case .training: "min"
-        case .sleep: "tim"
+        case .training, .nerves: "min"
+        case .sleep, .calm: "tim"
+        case .hrv: "ms"
         }
     }
 
@@ -1155,6 +1187,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "heart.fill"
         case .training: "stopwatch"
         case .sleep: "moon"
+        case .nerves: "brain.head.profile"
+        case .calm: "heart.circle"
+        case .hrv: "waveform.path.ecg"
         }
     }
 
@@ -1167,6 +1202,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: PulseZones.goal
         case .training: 30
         case .sleep: 8
+        case .nerves: ListeningMeter.goal / 60
+        case .calm: CalmPulse.goal
+        case .hrv: 50
         }
     }
 
@@ -1179,6 +1217,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: DailyGoalPage.pulse.main
         case .training: BalancePalette.training
         case .sleep: BalancePalette.sleep
+        case .nerves: DailyGoalPage.nerves.main
+        case .calm: DailyGoalPage.calm.main
+        case .hrv: DailyGoalPage.hrv.main
         }
     }
 
@@ -1189,6 +1230,9 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .energy: .energy
         case .distance: .distance
         case .pulse: .pulse
+        case .nerves: .nerves
+        case .calm: .calm
+        case .hrv: .hrv
         default: nil
         }
     }
@@ -1201,7 +1245,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: "distance"
         case .pulse: nil
         case .sleep: "sleep"
-        case .training: nil
+        case .training, .nerves, .calm, .hrv: nil
         }
     }
 
@@ -1213,13 +1257,14 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: day.distance
         case .training: day.training
         case .sleep: day.sleep
-        case .pulse: nil
+        case .hrv: day.hrv
+        case .pulse, .nerves, .calm: nil
         }
     }
 
     func format(_ value: Double) -> String {
         switch self {
-        case .distance, .sleep: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
+        case .distance, .sleep, .calm: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
         default: Int(value.rounded()).formatted(.number.locale(.swedish))
         }
     }
@@ -1248,13 +1293,14 @@ private extension Locale {
 private struct GoalColumn: View {
     let goal: DailyGoal
     let value: Double?
+    let target: Double
     let grown: CGFloat
 
     private let height: CGFloat = 112
     private let width: CGFloat = 22
 
     var body: some View {
-        let progress = value.map { $0 / goal.target } ?? 0
+        let progress = value.map { $0 / target } ?? 0
         let fill = min(progress, 1) * grown
         VStack(spacing: 8) {
             ZStack(alignment: .bottom) {
@@ -1301,7 +1347,7 @@ private struct GoalColumn: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(goal.title): \(value.map { "\(goal.format($0)) av \(goal.format(goal.target)) \(goal.unit)" } ?? "ingen mätning")")
+        .accessibilityLabel("\(goal.title): \(value.map { "\(goal.format($0)) av \(goal.format(target)) \(goal.unit)" } ?? "ingen mätning")")
     }
 }
 

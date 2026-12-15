@@ -46,6 +46,9 @@
 		EBFFCC000000000000000001 /* PulseMinutes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCC000000000000000002 /* PulseMinutes.swift */; };
 		EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCD000000000000000002 /* PulseDayPanel.swift */; };
 		EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCE000000000000000002 /* PulseSessionChart.swift */; };
+		EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCF000000000000000002 /* RecoveryGoals.swift */; };
+		EBFFD0000000000000000001 /* NerveListening.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD0000000000000000002 /* NerveListening.swift */; };
+		EBFFD1000000000000000001 /* nerver-prov.m4a in Resources */ = {isa = PBXBuildFile; fileRef = EBFFD1000000000000000002 /* nerver-prov.m4a */; };
 		EBFFC9000000000000000001 /* DetailPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC9000000000000000002 /* DetailPanels.swift */; };
 		EBFFCA000000000000000001 /* DailyLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCA000000000000000002 /* DailyLog.swift */; };
 		EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCB000000000000000002 /* DailyGoalDetailView.swift */; };
@@ -110,6 +113,9 @@
 		EBFFCC000000000000000002 /* PulseMinutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseMinutes.swift; sourceTree = "<group>"; };
 		EBFFCD000000000000000002 /* PulseDayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseDayPanel.swift; sourceTree = "<group>"; };
 		EBFFCE000000000000000002 /* PulseSessionChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseSessionChart.swift; sourceTree = "<group>"; };
+		EBFFCF000000000000000002 /* RecoveryGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryGoals.swift; sourceTree = "<group>"; };
+		EBFFD0000000000000000002 /* NerveListening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NerveListening.swift; sourceTree = "<group>"; };
+		EBFFD1000000000000000002 /* nerver-prov.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "nerver-prov.m4a"; sourceTree = "<group>"; };
 		EBFFC9000000000000000002 /* DetailPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailPanels.swift; sourceTree = "<group>"; };
 		EBFFCA000000000000000002 /* DailyLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLog.swift; sourceTree = "<group>"; };
 		EBFFCB000000000000000002 /* DailyGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGoalDetailView.swift; sourceTree = "<group>"; };
@@ -200,6 +206,9 @@
 				EBFFCC000000000000000002 /* PulseMinutes.swift */,
 				EBFFCD000000000000000002 /* PulseDayPanel.swift */,
 				EBFFCE000000000000000002 /* PulseSessionChart.swift */,
+				EBFFCF000000000000000002 /* RecoveryGoals.swift */,
+				EBFFD0000000000000000002 /* NerveListening.swift */,
+				EBFFD1000000000000000002 /* nerver-prov.m4a */,
 				EBFFC9000000000000000002 /* DetailPanels.swift */,
 				EBFFCA000000000000000002 /* DailyLog.swift */,
 				EBFFCB000000000000000002 /* DailyGoalDetailView.swift */,
@@ -299,6 +308,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */,
+				EBFFD1000000000000000001 /* nerver-prov.m4a in Resources */,
 				0B429B75309EC6A700FB37C4 /* Assets.xcassets in Resources */,
 				AABBCCDDEE00000000000003 /* RecoveryDemo in Resources */,
 			);
@@ -365,6 +375,8 @@
 				EBFFCC000000000000000001 /* PulseMinutes.swift in Sources */,
 				EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */,
 				EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */,
+				EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */,
+				EBFFD0000000000000000001 /* NerveListening.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
 				EBFFCA000000000000000001 /* DailyLog.swift in Sources */,
 				EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */,
@@ -447,7 +459,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -522,7 +534,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
