@@ -225,16 +225,15 @@ struct PulseDayPanel: View {
                               yStart: .value("Puls", low), yEnd: .value("Puls", high))
                     .foregroundStyle(PulsePalette.workout.opacity(0.10))
             }
-            ForEach([2, 4], id: \.self) { zone in
-                RuleMark(y: .value("Zon", zones.floor(of: zone)))
-                    .foregroundStyle(GoalStyle.ink.opacity(0.35))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .annotation(position: .top, alignment: .leading, spacing: 1) {
-                        Text(zone == 2 ? "60 %" : "80 %")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-            }
+            // Over this line the minutes count.
+            RuleMark(y: .value("Gräns", PulseZones.threshold))
+                .foregroundStyle(GoalStyle.ink.opacity(0.35))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .annotation(position: .top, alignment: .leading, spacing: 1) {
+                    Text("\(Int(PulseZones.threshold))")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
             ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                 LineMark(x: .value("Tid", point.date), y: .value("Puls", base + (point.bpm - base) * Double(shown)),
                          series: .value("Del", parts[index]))
@@ -314,7 +313,7 @@ struct PulseDayPanel: View {
 
     // MARK: Zones
 
-    /// Minutes in each zone, the highest first, with what a minute is worth in pulse minutes.
+    /// Minutes in each zone, the highest first.
     private func zonesView(_ day: PulseDay) -> some View {
         let longest = max(day.zoneMinutes.values.max() ?? 1, 1)
         return VStack(alignment: .leading, spacing: 8) {
@@ -346,10 +345,6 @@ struct PulseDayPanel: View {
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .frame(width: 64, alignment: .trailing)
-                    Text(zone >= 4 ? "×2" : zone >= 2 ? "×1" : "")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(zone >= 4 ? DailyGoalPage.pulse.main : .secondary)
-                        .frame(width: 20, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)
             }

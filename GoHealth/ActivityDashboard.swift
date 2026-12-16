@@ -2,8 +2,8 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart, lungs and great vessels, each goal
- lighting its part, with the day as one gauge; then today's goals for steps, energy, distance, pulse minutes and
+ Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart, lungs and great vessels with the
+ day's pulse, HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy, distance, pulse minutes and
  training, and over a week or a month the activity index, the trend of each goal and a calendar of active days.
  Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
  today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
@@ -20,7 +20,7 @@ struct ActivityDashboard<History: View>: View {
 
     @ObservedObject var health: HealthStore
     var isBeta = false
-    /// For the pulse zones behind Pulsminuter; 40 when the profile has none.
+    /// For the pulse zones and the highest pulse the heart manages; 40 when the profile has none.
     var age: Int? = nil
     var refresh: () async -> Void = {}
     @ViewBuilder var history: (HealthReading) -> History
@@ -43,7 +43,7 @@ struct ActivityDashboard<History: View>: View {
     /// 0 to 1 as today's columns rise when the page opens.
     @State private var grown: CGFloat = 0
     /// The part chosen in each hologram.
-    @State private var circulationPart: CirculationRegion?
+    @State private var circulationPart: CirculationMeasure?
     @State private var brainPart: BrainRegion?
 
     private let calendar = Calendar.current
@@ -186,12 +186,7 @@ struct ActivityDashboard<History: View>: View {
         for goal in goals {
             if let value = value(goal, on: .now) { shares[goal] = value / target(goal) }
         }
-        var progress: [CirculationRegion: Double] = [:]
-        for goal in goals {
-            if let region = goal.circulation, let share = shares[goal] { progress[region] = share }
-        }
-        let chosen = circulationPart.flatMap { part in goals.first { $0.circulation == part } }
-        let vo2Max = health.metricHistory["vo2-max"]?.first?.numericValue
+        let now = circulationNow()
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 sectionLabel("Ditt kretslopp idag")
@@ -201,23 +196,139 @@ struct ActivityDashboard<History: View>: View {
             ZStack {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
                                center: .center, startRadius: 0, endRadius: 230)
-                HeartHologram(progress: progress, vo2Max: vo2Max, selected: $circulationPart)
+                HeartHologram(values: now.values, vitals: now.vitals, selected: $circulationPart)
             }
             .frame(height: 420)
             .padding(.horizontal, -6)
-            if let chosen, let part = chosen.circulation {
+            if let chosen = circulationPart {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(part == .lungs ? vo2Max.map { "\(part.text) Ditt VO₂ max: \(HeartHologram.number($0)) ml/kg/min." } ?? part.text : part.text)
+                    Text(circulationText(chosen, peak: now.peak))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    link(chosen) { heroDetail(chosen, share: shares[chosen]) }
+                    measureLink(chosen) { measureDetail(chosen, value: now.values[chosen]) }
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .animation(.easeInOut(duration: 0.25), value: circulationPart)
         .goalPanel()
+    }
+
+    /// Today's values for the circulation hologram, and the rhythm it moves in.
+    private func circulationNow() -> (values: [CirculationMeasure: CirculationValue], vitals: CirculationVitals,
+                                      peak: Double?) {
+        func latest(_ key: String) -> Double? {
+            (health.metricHistory[key] ?? []).filter { $0.numericValue != nil }.max { $0.date < $1.date }?.numericValue
+        }
+        func whole(_ value: Double?, _ unit: String) -> CirculationValue {
+            CirculationValue(status: value.map { "\(Int($0.rounded())) \(unit)" } ?? "—", measured: value != nil)
+        }
+        let today = calendar.startOfDay(for: .now)
+        let peak = health.heartRateHistory.filter { $0.date >= today }.map(\.beatsPerMinute).max()
+        let minutes = value(.pulse, on: .now)
+        let resting = health.restingHeartRateHistory.max { $0.date < $1.date }?.beatsPerMinute ?? latest("resting-heart-rate")
+        let vo2Max = latest("vo2-max")
+        let weekAgo = calendar.date(byAdding: .day, value: -7, to: .now) ?? today
+        let breaths = (health.metricHistory["respiratory-rate"] ?? []).filter { $0.date >= weekAgo }.compactMap(\.numericValue)
+        let breathing = breaths.isEmpty ? nil : breaths.reduce(0, +) / Double(breaths.count)
+        let oxygen = latest("oxygen").map { $0 > 1 ? $0 / 100 : $0 }
+
+        let values: [CirculationMeasure: CirculationValue] = [
+            .maxPulse: whole(peak, "slag/min"),
+            .pulseMinutes: CirculationValue(
+                status: minutes.map { "\(Int($0.rounded())) av \(Int(PulseZones.goal)) min" } ?? "—",
+                measured: minutes != nil, done: (minutes ?? 0) >= PulseZones.goal),
+            .hrv: whole(latest("hrv"), "ms"),
+            .restingPulse: whole(resting, "slag/min"),
+            .breathing: CirculationValue(status: breathing.map { "\(HeartHologram.number($0)) andetag/min" } ?? "—",
+                                         measured: breathing != nil),
+            .vo2Max: CirculationValue(status: vo2Max.map { "\(HeartHologram.number($0)) ml/kg/min" } ?? "—",
+                                      measured: vo2Max != nil),
+            .oxygen: CirculationValue(status: oxygen.map { "\(Int(($0 * 100).rounded())) %" } ?? "—",
+                                      measured: oxygen != nil),
+        ]
+        let vitals = CirculationVitals(pulseShare: minutes.map { $0 / PulseZones.goal }, restingPulse: resting,
+                                       breathing: breathing, oxygen: oxygen)
+        return (values, vitals, peak)
+    }
+
+    /// What a value in the circulation is and what to make of it, under the hologram when its label is chosen.
+    private func circulationText(_ measure: CirculationMeasure, peak: Double?) -> String {
+        switch measure {
+        case .maxPulse:
+            let ceiling = PulseZones(age: age).maximum
+            let reached = peak.map { " Idag nådde du \(Int(($0 / ceiling * 100).rounded())) % av den." } ?? ""
+            return "Dagens högsta puls, taket. Den högsta puls hjärtat klarar är ungefär 220 minus åldern, för dig cirka \(Int(ceiling)) slag/min.\(reached)"
+        case .pulseMinutes:
+            return "Minuter med puls över \(Int(PulseZones.threshold)). De tränar hjärtat att pumpa mer blod per slag. Sikta på minst \(Int(PulseZones.goal)) minuter om dagen. Ju fler minuter, desto mer lyser hjärtat."
+        case .hrv:
+            return "Variationen i tid mellan hjärtslagen, som sätts i sinusknutan. Högre än ditt normala tyder på att kroppens broms, det parasympatiska nervsystemet, är aktiv och att du är återhämtad."
+        case .restingPulse:
+            return "Golvet: pulsen i vila. Ett vältränat hjärta pumpar mer blod per slag och klarar sig med färre slag. Hjärtat i bilden slår i din vilopuls."
+        case .breathing:
+            return "Andningsfrekvens, andetag per minut i vila, i snitt de senaste sju dagarna. Vuxna andas oftast 12–20 gånger i minuten. Lungorna i bilden andas i din takt."
+        case .vo2Max:
+            return "Hur mycket syre kroppen kan ta upp och använda vid högsta ansträngning. Ett av de starkaste måtten på hälsa, och det går att höja med träning."
+        case .oxygen:
+            return "Syremättnad: hur stor del av blodets hemoglobin som bär syre. Normalt 95–100 %. Lungorna i bilden fylls till din nivå."
+        }
+    }
+
+    /// A chosen value under the hologram, and the way to its page.
+    private func measureDetail(_ measure: CirculationMeasure, value: CirculationValue?) -> some View {
+        let color = HologramPalette.color(measure.organ.rgb)
+        return HStack(spacing: 12) {
+            Image(systemName: measure.organ == .heart ? "heart.fill" : "lungs.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(measure.title)
+                    .font(.subheadline.weight(.semibold))
+                Text(value?.measured == true ? value!.status : "Ingen mätning ännu")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(10)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    /// Where a value in the circulation leads: the pulse minutes and HRV to their goals' pages, the others to their
+    /// history.
+    @ViewBuilder
+    private func measureLink<Label: View>(_ measure: CirculationMeasure, @ViewBuilder label: () -> Label) -> some View {
+        switch measure {
+        case .pulseMinutes: link(.pulse, label: label)
+        case .hrv: link(.hrv, label: label)
+        default:
+            let key = switch measure {
+            case .maxPulse: "heart-rate"
+            case .restingPulse: "resting-heart-rate"
+            case .breathing: "respiratory-rate"
+            case .vo2Max: "vo2-max"
+            default: "oxygen"
+            }
+            if let reading = health.readings.first(where: { $0.id == key }) {
+                NavigationLink {
+                    history(reading)
+                        .toolbar(.visible, for: .navigationBar)
+                } label: {
+                    label()
+                }
+                .buttonStyle(.plain)
+            } else {
+                label()
+            }
+        }
     }
 
     /// The day's goals as one gauge, as Aktivitetsindex draws its parts: each goal's colour for its share, up to a
@@ -233,37 +344,6 @@ struct ActivityDashboard<History: View>: View {
         .frame(width: 62, height: 62)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(Int(total.rounded())) procent av dagens mål")
-    }
-
-    /// A chosen goal under the hologram: where it stands and a way to its page.
-    private func heroDetail(_ goal: DailyGoal, share: Double?) -> some View {
-        let value = value(goal, on: .now)
-        return HStack(spacing: 12) {
-            Image(systemName: goal.symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(goal.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(goal.title)
-                    .font(.subheadline.weight(.semibold))
-                Text(value.map { "\(goal.format($0)) av \(goal.format(target(goal))) \(goal.unit)" } ?? "Ingen mätning idag")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            Spacer()
-            Text(share.map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(goal.color)
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(10)
-        .background(goal.color.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .contentShape(Rectangle())
     }
 
     /// First on Återhämtning: Grounding's brain, lit by today's minutes, with this morning's recovery as a gauge and
@@ -1363,17 +1443,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .grounding: DailyGoalPage.grounding.main
         case .calm: DailyGoalPage.calm.main
         case .hrv: DailyGoalPage.hrv.main
-        }
-    }
-
-    /// The part of the circulation the goal lights on Fysisk aktivitet; Distans has none.
-    var circulation: CirculationRegion? {
-        switch self {
-        case .pulse: .heart
-        case .training: .lungs
-        case .energy: .arteries
-        case .steps: .veins
-        default: nil
         }
     }
 

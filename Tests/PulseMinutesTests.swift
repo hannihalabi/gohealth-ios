@@ -20,37 +20,38 @@ enum PulseMinutesTests {
         check(zones.maximum == 180 && PulseZones(age: 36).maximum == 184 && PulseZones(age: 5).maximum == 205,
               "220 minus the age, 15 at the youngest")
         check([89, 90, 107, 108, 126, 143, 144, 162].map(zones.zone) == [0, 1, 1, 2, 3, 3, 4, 5], "zone edges")
-        check(zones.weight(107) == 0 && zones.weight(108) == 1 && zones.weight(143) == 1 && zones.weight(144) == 2,
-              "60 % counts once, 80 % twice")
+        check(zones.weight(130) == 0 && zones.weight(131) == 1 && zones.weight(190) == 1 && PulseZones(age: 70).weight(131) == 1,
+              "a minute over 130 counts once, whatever the age")
+        check(PulseZones.goal == 10, "ten minutes a day to begin with")
         check(near(zones.floor(of: 2), 108) && near(zones.floor(of: 4), 144), "zone floors")
 
-        // Two minutes at 120, two at 150 and one at rest: 2 + 2 × 2 pulse minutes.
+        // Two minutes at 120, two at 150 and one at rest: only the two over 130 count.
         let run = [pulse(at(9, 10), 120), pulse(at(9, 10, 2), 150), pulse(at(9, 10, 4), 70)]
         let scored = PulseMinutesLog.score(run, until: at(9, 10, 5), zones: zones)
-        check(near(scored.pulseMinutes, 6), "\(scored.pulseMinutes)")
+        check(near(scored.pulseMinutes, 2), "\(scored.pulseMinutes)")
         check(near(scored.zoneMinutes[2], 2) && near(scored.zoneMinutes[4], 2) && scored.zoneMinutes[1] == nil,
               "\(scored.zoneMinutes)")
 
-        // An hour without readings is not an hour at 130: a reading holds for ten minutes at most.
-        let gap = PulseMinutesLog.score([pulse(at(9, 12), 130), pulse(at(9, 13), 60)], zones: zones)
+        // An hour without readings is not an hour at 140: a reading holds for ten minutes at most.
+        let gap = PulseMinutesLog.score([pulse(at(9, 12), 140), pulse(at(9, 13), 60)], zones: zones)
         check(near(gap.pulseMinutes, 10) && near(gap.zoneMinutes[3], 10), "\(gap)")
 
         // A reading counts on its own day, also the minutes after midnight it holds for.
         let late = [pulse(at(8, 23, 58), 150), pulse(at(9, 0, 4), 80), pulse(at(9, 7), 110), pulse(at(9, 7, 3), 60)]
         let days = PulseMinutesLog.days(late.reversed(), zones: zones, calendar: calendar)
-        check(near(days[at(8, 0)], 12) && near(days[at(9, 0)], 3), "\(days)")
+        check(near(days[at(8, 0)], 6) && near(days[at(9, 0)], 0), "\(days)")
 
         let today = PulseMinutesLog.day(at(9, 15), late + run, zones: zones, calendar: calendar)
         check(today.samples.count == 6 && today.samples.first?.date == at(9, 0, 4), "the day's own readings, in order")
-        check(near(today.pulseMinutes, 3 + 6), "\(today.pulseMinutes)")
+        check(near(today.pulseMinutes, 2), "\(today.pulseMinutes)")
         check(today.peak == 150 && today.lowest == 60, "highest and lowest")
         let morning = PulseMinutesLog.session(from: at(9, 10), to: at(9, 10, 5), late + run.reversed(), zones: zones)
-        check(morning.samples == run && near(morning.pulseMinutes, 6), "a workout's own minutes, in order")
+        check(morning.samples == run && near(morning.pulseMinutes, 2), "a workout's own minutes, in order")
         check(near(morning.mean, 340 / 3) && morning.peak == 150, "its mean and highest")
         // Six minutes at 150 across midnight: two minutes of a workout that ends at 00:00, four of one that ends 00:02.
         let toMidnight = PulseMinutesLog.session(from: at(8, 23, 50), to: at(9, 0), late, zones: zones)
         let past = PulseMinutesLog.session(from: at(8, 23, 50), to: at(9, 0, 2), late, zones: zones)
-        check(near(toMidnight.pulseMinutes, 4) && near(past.pulseMinutes, 8), "a workout stops at its end, not at midnight")
+        check(near(toMidnight.pulseMinutes, 2) && near(past.pulseMinutes, 4), "a workout stops at its end, not at midnight")
         check(PulseMinutesLog.session(from: at(9, 14), to: at(9, 15), run, zones: zones).mean == nil, "no readings, no mean")
 
         check(PulseMinutesLog.parts([pulse(at(9, 8), 80), pulse(at(9, 8, 10), 80), pulse(at(9, 8, 21), 80)]) == [0, 0, 1],
@@ -58,7 +59,7 @@ enum PulseMinutesTests {
         check([10, 22, 36, 62, 132, 400].map { PulseMinutesLog.tickMinutes($0 * 60) } == [2, 5, 10, 10, 20, 60],
               "marks on a workout's axis")
         let yesterday = PulseMinutesLog.day(at(8, 12), late, zones: zones, calendar: calendar)
-        check(near(yesterday.pulseMinutes, 12), "the next day's first reading closes the last minutes: \(yesterday.pulseMinutes)")
+        check(near(yesterday.pulseMinutes, 6), "the next day's first reading closes the last minutes: \(yesterday.pulseMinutes)")
 
         let dense = (0..<1_000).map { pulse(at(9, 6).addingTimeInterval(Double($0) * 5), $0 == 517 ? 190 : 90) }
         let thin = PulseMinutesLog.thinned(dense, to: 100)

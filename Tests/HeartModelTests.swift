@@ -36,6 +36,17 @@ enum HeartModelTests {
             check(simd_distance(vessel.path.last!, atrium) <= simd_distance(vessel.path.first!, atrium), "a vein returns to the heart")
         }
         check(HeartModel.vessels.allSatisfy { $0.length > 0.03 }, "no vessel too short to see")
+        // Each label points at its own part: the heart's at the heart, the lungs' into a lung or the windpipe.
+        for measure in CirculationMeasure.allCases {
+            for anchor in measure.anchors {
+                let parts = model.points.filter { measure.organ == .heart ? $0.kind == .heart : $0.kind == .lung || $0.kind == .airway }
+                let nearest = parts.map { simd_distance($0.position, anchor) }.min() ?? 1
+                check(nearest < 0.015, "\(measure.title) points at its part: \(anchor), \(nearest) away")
+            }
+        }
+        let heights = CirculationMeasure.allCases.filter { $0.organ == .heart }.map(\.height)
+        check(heights == heights.sorted() && CirculationMeasure.maxPulse.height < CirculationMeasure.restingPulse.height,
+              "the heart's labels from the ceiling, maxpuls, to the floor, vilopuls")
         print("Heart model tests passed: \(model.points.count) points.")
     }
 }

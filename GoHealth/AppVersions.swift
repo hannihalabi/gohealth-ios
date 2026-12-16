@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 30, date: "2026-12-16", title: "Hjärtat och lungorna i siffror", changes: [
+            "Kretsloppet på Fysisk aktivitet visar nu hjärtats värden till höger: maxpuls idag överst, pulsminuter, HRV och vilopuls längst ner. Lungornas värden står till vänster: andningsfrekvens i snitt, VO₂ max och syremättnad.",
+            "Hjärtat i bilden slår i din vilopuls och lungorna andas i din takt. Tryck på ett värde för vad det betyder och dess historik.",
+            "Pulsminuter räknas nu som minuter med puls över 130, med målet minst tio minuter om dagen.",
+            "Artärer och Vener har inga etiketter längre.",
+        ]),
         AppRelease(build: 29, date: "2026-12-16", title: "Enklare Återhämtning", changes: [
             "Återhämtningen visas nu som en cirkel uppe till höger på hjärnan. Tryck på den för HRV, vilopuls och sömn.",
             "Sömnen finns bakom Sömn-stapeln i Dagens mål, med nätterna, stadierna och hur många nätter som nådde sju timmar.",

@@ -1,14 +1,16 @@
 import Foundation
 
 /**
- Pulsminuter: minutes with a raised pulse, from the heart rate the watch writes to Apple Hälsa. A minute at 60 % of the
- maximum pulse or more counts once and at 80 % or more twice, as Garmin counts intensity minutes. The maximum is 220
- minus the age. A reading holds until the next one, but for at most ten minutes, so a watch left on the table does not
- count. Foundation only, so the tests can run it with swiftc.
+ Pulsminuter: minutes with a pulse over 130, from the heart rate the watch writes to Apple Hälsa; at least ten a day to
+ begin with. A reading holds until the next one, but for at most ten minutes, so a watch left on the table does not
+ count. The zones, from 220 minus the age, colour the pulse in the charts. Foundation only, so the tests can run it with
+ swiftc.
  */
 struct PulseZones: Equatable {
     /// The daily goal, in pulse minutes.
-    static let goal = 30.0
+    static let goal = 10.0
+    /// A minute counts when the pulse is over this.
+    static let threshold = 130.0
     /// The age when the profile has none.
     static let defaultAge = 40
     /// The longest a reading speaks for.
@@ -26,13 +28,9 @@ struct PulseZones: Equatable {
         return share >= 0.9 ? 5 : share >= 0.8 ? 4 : share >= 0.7 ? 3 : share >= 0.6 ? 2 : share >= 0.5 ? 1 : 0
     }
 
-    /// What a minute at `bpm` is worth: nothing under zone 2, one in zones 2–3 and two in zones 4–5.
+    /// What a minute at `bpm` is worth: one over 130, otherwise nothing.
     func weight(_ bpm: Double) -> Double {
-        switch zone(bpm) {
-        case 4, 5: 2
-        case 2, 3: 1
-        default: 0
-        }
+        bpm > Self.threshold ? 1 : 0
     }
 
     /// The pulse where a zone begins.

@@ -299,7 +299,7 @@ struct OrientedEllipsoid {
     }
 }
 
-/// Fysisk aktivitet's goals in the circulation. Distans has no part; it stays in Dagens mål.
+/// The parts of the circulation in the model, each with its own colour.
 enum CirculationRegion: Int, CaseIterable, Identifiable, Hashable {
     case heart, lungs, arteries, veins
 
@@ -314,27 +314,7 @@ enum CirculationRegion: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The goal that lights it.
-    var goal: String {
-        switch self {
-        case .heart: "Pulsminuter"
-        case .lungs: "Träning"
-        case .arteries: "Energi"
-        case .veins: "Steg"
-        }
-    }
-
-    /// What the goal does for it, in a sentence.
-    var text: String {
-        switch self {
-        case .heart: "Minuter med förhöjd puls tränar hjärtmuskeln att pumpa mer blod per slag."
-        case .lungs: "Träning höjer kroppens förmåga att ta upp syre, VO₂ max, ett av de starkaste måtten på hälsa."
-        case .arteries: "Artärerna för syrerikt blod till musklerna. Varje fem kilokalorier kräver ungefär en liter syre."
-        case .veins: "När du går pressar vadmusklerna blodet i venerna tillbaka till hjärtat."
-        }
-    }
-
-    /// The colours of the goals in Dagens mål.
+    /// Red heart, plum lungs, orange arteries and blue veins.
     var rgb: SIMD3<Float> {
         switch self {
         case .heart: [0.86, 0.25, 0.33]
@@ -351,6 +331,66 @@ enum CirculationRegion: Int, CaseIterable, Identifiable, Hashable {
         case .lungs: 0.55
         case .arteries: 0.9
         case .veins: -0.8
+        }
+    }
+}
+
+/**
+ What the circulation hologram shows, each as a label pointing at its part. The heart's on the right, from the ceiling
+ to the floor: the highest pulse today, the pulse minutes, HRV and the resting pulse. The lungs' on the left: the
+ breathing rate, VO₂ max and the oxygen saturation.
+ */
+enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
+    case maxPulse, pulseMinutes, hrv, restingPulse, breathing, vo2Max, oxygen
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .maxPulse: "Maxpuls"
+        case .pulseMinutes: "Pulsminuter"
+        case .hrv: "HRV"
+        case .restingPulse: "Vilopuls"
+        case .breathing: "AF i snitt"
+        case .vo2Max: "VO₂ max"
+        case .oxygen: "SpO₂"
+        }
+    }
+
+    /// The organ it belongs to, for its colour and where the camera turns.
+    var organ: CirculationRegion {
+        switch self {
+        case .maxPulse, .pulseMinutes, .hrv, .restingPulse: .heart
+        case .breathing, .vo2Max, .oxygen: .lungs
+        }
+    }
+
+    /// Where its label points, in the model: the heart's base where the aorta leaves it, its front, the sinus node
+    /// that sets each beat, its tip; the windpipe; low in a lung and high in a lung. The lungs' have one point in each
+    /// lung, for the one nearer the viewer.
+    var anchors: [SIMD3<Float>] {
+        switch self {
+        case .maxPulse: [[0.008, 1.245, 0.036]]
+        case .pulseMinutes: [[0.02, 1.205, 0.072]]
+        case .hrv: [[-0.036, 1.255, 0.038]]
+        case .restingPulse: [[0.062, 1.158, 0.05]]
+        case .breathing: [[0, 1.455, 0.025]]
+        case .vo2Max: [[-0.099, 1.241, -0.004], [0.097, 1.221, -0.008]]
+        case .oxygen: [[-0.123, 1.36, 0.018], [0.10, 1.313, -0.016]]
+        }
+    }
+
+    /// Where its label sits, as a share of the height down the hologram: the heart's on the right, the lungs' on the
+    /// left.
+    var height: Double {
+        switch self {
+        case .maxPulse: 0.2
+        case .pulseMinutes: 0.4
+        case .hrv: 0.6
+        case .restingPulse: 0.8
+        case .breathing: 0.14
+        case .vo2Max: 0.38
+        case .oxygen: 0.62
         }
     }
 }

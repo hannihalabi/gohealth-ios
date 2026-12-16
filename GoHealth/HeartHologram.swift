@@ -3,17 +3,18 @@ import simd
 
 /**
  Fysisk aktivitet's circulation as a hologram, first on Aktivitet: a see-through chest in the grey of the avatar on Hem,
- turning slowly. The heart beats and sends a wave out with each beat; the lungs breathe and fill from the base as the
- day's training adds up; blood runs out through the arteries in surges and back through the veins. Each part lights as
- its goal fills: Pulsminuter the heart, Träning the lungs, Energi the arteries and Steg the veins. It turns only by
- itself or to a part chosen on its label, so a scroll that starts on it always scrolls.
+ turning slowly, with the heart, the lungs and the great vessels. The heart beats at the resting pulse and glows as the
+ day's pulse minutes add up; the lungs breathe at the breathing rate and fill to the oxygen saturation; blood runs out
+ through the arteries in surges and back through the veins. Labels on the right point at the heart, from the ceiling
+ (today's highest pulse) through the pulse minutes and HRV to the floor (the resting pulse); those on the left at the
+ lungs: the breathing rate, VO₂ max and the oxygen saturation. It turns only by itself or to a part chosen on its label,
+ so a scroll that starts on it always scrolls.
  */
 struct HeartHologram: View {
-    /// Each goal's share of today: 1 at the goal, more past it; nil where nothing was measured.
-    let progress: [CirculationRegion: Double]
-    /// The latest VO₂ max, for the lungs' label.
-    let vo2Max: Double?
-    @Binding var selected: CirculationRegion?
+    /// What each label says.
+    let values: [CirculationMeasure: CirculationValue]
+    let vitals: CirculationVitals
+    @Binding var selected: CirculationMeasure?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var spin = HologramSpin(yaw: -0.35)
@@ -25,16 +26,17 @@ struct HeartHologram: View {
             TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : 1.0 / 40, paused: !onScreen)) { timeline in
                 let date = timeline.date
                 let frame = HeartFrame(yaw: spin.value(at: date, auto: selected == nil && !reduceMotion),
-                                       time: date.timeIntervalSinceReferenceDate, progress: progress,
+                                       time: date.timeIntervalSinceReferenceDate, vitals: vitals,
+                                       measured: Set(values.filter(\.value.measured).keys),
                                        selected: selected, moves: !reduceMotion)
                 Canvas(rendersAsynchronously: true) { context, size in
                     HeartRenderer.draw(context, size: size, frame: frame)
                 }
                 .overlay {
-                    ForEach(CirculationRegion.allCases) { region in
-                        let slot = HeartRenderer.slot(region, in: size)
+                    ForEach(CirculationMeasure.allCases) { measure in
+                        let slot = HeartRenderer.slot(measure, in: size)
                         let left = slot.minX < size.width / 2
-                        label(region, alignment: left ? .leading : .trailing)
+                        label(measure, alignment: left ? .leading : .trailing)
                             .frame(width: slot.width, height: slot.height, alignment: left ? .leading : .trailing)
                             .position(x: slot.midX, y: slot.midY)
                     }
@@ -43,31 +45,29 @@ struct HeartHologram: View {
         }
         .onScreen($onScreen)
         .onAppear {
-            if let selected { spin.set(selected.yaw, at: Date()) }
+            if let selected { spin.set(selected.organ.yaw, at: Date()) }
         }
-        .onChange(of: selected) { _, region in
+        .onChange(of: selected) { _, measure in
             let now = Date()
-            if let region {
-                spin.turn(to: region.yaw, at: now, auto: !reduceMotion)
+            if let measure {
+                spin.turn(to: measure.organ.yaw, at: now, auto: !reduceMotion)
             } else {
                 spin.hold(at: now, auto: false)
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Hjärtat, lungorna och kärlen med dagens mål")
+        .accessibilityLabel("Hjärtat och lungorna med dagens värden")
     }
 
-    private func label(_ region: CirculationRegion, alignment: HorizontalAlignment) -> some View {
-        let share = progress[region]
-        let chosen = selected == region
-        let status = region == .lungs
-            ? vo2Max.map { "VO₂ max \(Self.number($0))" } ?? HeartRenderer.status(region, share)
-            : HeartRenderer.status(region, share)
-        return HologramTag(title: region.title, status: status, color: HologramPalette.color(region.rgb),
-                           active: (share ?? 0) > 0, chosen: chosen, done: (share ?? 0) >= 1, alignment: alignment) {
-            withAnimation(.easeInOut(duration: 0.25)) { selected = chosen ? nil : region }
+    private func label(_ measure: CirculationMeasure, alignment: HorizontalAlignment) -> some View {
+        let value = values[measure]
+        let chosen = selected == measure
+        return HologramTag(title: measure.title, status: value?.status ?? "—",
+                           color: HologramPalette.color(measure.organ.rgb), active: value?.measured ?? false,
+                           chosen: chosen, done: value?.done ?? false, alignment: alignment) {
+            withAnimation(.easeInOut(duration: 0.25)) { selected = chosen ? nil : measure }
         }
-        .accessibilityLabel("\(region.title), \(region.goal): \(HeartRenderer.status(region, share))")
+        .accessibilityLabel("\(measure.title): \(value?.measured == true ? value!.status : "ingen mätning")")
     }
 
     static func number(_ value: Double) -> String {
@@ -75,39 +75,52 @@ struct HeartHologram: View {
     }
 }
 
+/// What one label says: its value, coloured once there is a measurement and glowing once a goal is reached.
+struct CirculationValue: Equatable {
+    var status: String
+    var measured: Bool
+    var done = false
+}
+
+/// The body's own rhythm in the hologram.
+struct CirculationVitals: Equatable {
+    /// Today's pulse minutes against the goal: 0, 1 at the goal, more past it.
+    var pulseShare: Double?
+    /// Beats a minute; the heart beats at it.
+    var restingPulse: Double?
+    /// Breaths a minute; the lungs breathe at it.
+    var breathing: Double?
+    /// The oxygen saturation, 0 to 1; the lungs fill to it.
+    var oxygen: Double?
+}
+
 struct HeartFrame {
     var yaw: Float
     var pitch: Float = 0.1
     var time: Double
-    var progress: [CirculationRegion: Double]
-    var selected: CirculationRegion?
+    var vitals: CirculationVitals
+    /// The labels with a value, whose lines are coloured.
+    var measured: Set<CirculationMeasure>
+    var selected: CirculationMeasure?
     var moves = true
+
+    /// Beats a second: the resting pulse, or a calm 66 a minute without one.
+    var beatRate: Double { min(max(vitals.restingPulse ?? 66, 36), 110) / 60 }
+    /// Breaths a second: the breathing rate, or twelve a minute without one.
+    var breathRate: Double { min(max(vitals.breathing ?? 12, 6), 30) / 60 }
 }
 
 enum HeartRenderer {
     static let distance: Float = 1.65
-    /// Beats a second, a calm 66 a minute, and breaths a second, twelve a minute.
-    static let beatRate = 1.1
-    static let breathRate = 0.2
 
-    static func status(_ region: CirculationRegion, _ share: Double?) -> String {
-        guard let share else { return "\(region.goal) —" }
-        return "\(region.goal) \(Int((share * 100).rounded())) %"
-    }
-
-    /// The lungs and the heart on the left, the arteries and the veins on the right.
-    static func slot(_ region: CirculationRegion, in size: CGSize) -> CGRect {
-        switch region {
-        case .lungs: HologramLabel.slot(left: true, at: 0.24, in: size)
-        case .heart: HologramLabel.slot(left: true, at: 0.58, in: size)
-        case .arteries: HologramLabel.slot(left: false, at: 0.16, in: size)
-        case .veins: HologramLabel.slot(left: false, at: 0.74, in: size)
-        }
+    /// The heart's labels on the right, the lungs' on the left, each at its height.
+    static func slot(_ measure: CirculationMeasure, in size: CGSize) -> CGRect {
+        HologramLabel.slot(left: measure.organ == .lungs, at: CGFloat(measure.height), in: size)
     }
 
     /// The ventricles squeeze over the first third of each beat.
-    static func squeeze(_ time: Double) -> Float {
-        let phase = (time * beatRate).truncatingRemainder(dividingBy: 1)
+    static func squeeze(_ time: Double, rate: Double) -> Float {
+        let phase = (time * rate).truncatingRemainder(dividingBy: 1)
         return phase < 0.32 ? Float(sin(.pi * phase / 0.32)) : 0
     }
 
@@ -118,10 +131,15 @@ enum HeartRenderer {
         let unit = Float(size.height) / 420
         let time = frame.time
         let light = simd_normalize(SIMD3<Float>(-0.45, 0.65, 0.62))
-        let lit = CirculationRegion.allCases.map { Float(min(max(frame.progress[$0] ?? 0, 0), 1)) }
-        let squeeze = frame.moves ? squeeze(time) : 0
+        let vitals = frame.vitals
+        let beatRate = frame.beatRate
+        // How lit each part is: the heart by the pulse minutes, the lungs once they have a measurement, the vessels
+        // always, so the blood is seen moving.
+        let breathed: Float = vitals.breathing != nil || vitals.oxygen != nil ? 1 : 0
+        let lit: [Float] = [Float(min(max(vitals.pulseShare ?? 0, 0), 1)), breathed, 0.7, 0.7]
+        let squeeze = frame.moves ? squeeze(time, rate: beatRate) : 0
         let beatPhase = Float((time * beatRate).truncatingRemainder(dividingBy: 1))
-        let breath = frame.moves ? Float(0.5 - 0.5 * cos(time * breathRate * 2 * .pi)) : 0.5
+        let breath = frame.moves ? Float(0.5 - 0.5 * cos(time * frame.breathRate * 2 * .pi)) : 0.5
         let accent = HologramPalette.accent, grey = HologramPalette.grey
         let bone = SIMD3<Float>(0.42, 0.42, 0.47)
         // Grey skin, magenta edge, bone, then each region from its pale to its own colour.
@@ -131,7 +149,7 @@ enum HeartRenderer {
         func pale(_ region: CirculationRegion) -> Int { 3 + region.rawValue * 2 }
         func full(_ region: CirculationRegion) -> Int { 4 + region.rawValue * 2 }
         func focus(_ region: CirculationRegion?) -> Float {
-            guard let chosen = frame.selected else { return 1 }
+            guard let chosen = frame.selected?.organ else { return 1 }
             return region == chosen ? 1.35 : 0.4
         }
         // The heart squeezes towards its middle; each lung swells from its own middle as it breathes in.
@@ -151,7 +169,8 @@ enum HeartRenderer {
         }
 
         var dots = DotBatch(unit: unit)
-        let fill = lit[CirculationRegion.lungs.rawValue]
+        // The lungs fill from the base to the oxygen saturation.
+        let fill = Float(min(max(vitals.oxygen ?? 0, 0), 1))
         for point in model.points {
             switch point.kind {
             case .skin:
@@ -208,7 +227,7 @@ enum HeartRenderer {
         }
 
         // Blood along the vessels: out through the arteries in a surge after each beat, back through the veins
-        // steadily. The more of the goal, the more blood is seen moving.
+        // steadily.
         for (index, vessel) in HeartModel.vessels.enumerated() {
             let a = lit[vessel.region.rawValue]
             let count = Int(vessel.length / 0.011 * Float(0.35 + 0.65 * Double(a)))
@@ -229,7 +248,7 @@ enum HeartRenderer {
             }
         }
 
-        // The glow of the heart, and a wave out of it with each beat once it has pulse minutes.
+        // The glow of the heart, brighter with the pulse minutes, and a wave out of it with each beat once it has some.
         let heartA = lit[CirculationRegion.heart.rawValue]
         let (heart, _) = camera.project(HeartModel.heartCenter)
         let heartColor = HologramPalette.color(CirculationRegion.heart.rgb)
@@ -243,8 +262,8 @@ enum HeartRenderer {
                            lineWidth: 1.2)
         }
         let lungsA = lit[CirculationRegion.lungs.rawValue]
-        // The level the lungs are filled to, as a glowing surface across each.
-        if fill > 0.02 && fill < 0.995 {
+        // The level the lungs are filled to, as a glowing surface across each, while it is below their tops.
+        if fill > 0.02 && fill / 0.9 < 0.92 {
             var level = Path()
             for lung in HeartModel.lungs {
                 let low = lung.center.y - lung.radii.y * 0.78
@@ -274,28 +293,23 @@ enum HeartRenderer {
 
         dots.fill(context, palette: palette)
 
-        for region in CirculationRegion.allCases {
-            let (target, r) = anchor(region, camera: camera, beat: beat, breathe: breathe)
-            let a = lit[region.rawValue]
-            let chosen = frame.selected == region
-            let opacity = (chosen ? 0.9 : a > 0 ? 0.5 : 0.22) * (frame.selected == nil || chosen ? 1 : 0.4)
-            HologramLabel.line(from: slot(region, in: size), in: size, to: target, behind: r.z < -0.02,
-                               color: a > 0 ? HologramPalette.color(region.rgb) : .gray, opacity: opacity,
+        for measure in CirculationMeasure.allCases {
+            let (target, r) = anchor(measure, camera: camera, beat: beat, breathe: breathe)
+            let measured = frame.measured.contains(measure)
+            let chosen = frame.selected == measure
+            let opacity = (chosen ? 0.9 : measured ? 0.45 : 0.2) * (frame.selected == nil || chosen ? 1 : 0.35)
+            HologramLabel.line(from: slot(measure, in: size), in: size, to: target, behind: r.z < -0.02,
+                               color: measured ? HologramPalette.color(measure.organ.rgb) : .gray, opacity: opacity,
                                chosen: chosen, context: context)
         }
     }
 
-    /// Where each label points: the nearer lung, the heart, the aortic arch and the inferior vena cava.
-    private static func anchor(_ region: CirculationRegion, camera: HologramCamera,
+    /// Where a label points, moving with the beat or the breath: for the lungs, the side nearer the viewer.
+    private static func anchor(_ measure: CirculationMeasure, camera: HologramCamera,
                                beat: (SIMD3<Float>) -> SIMD3<Float>,
                                breathe: (SIMD3<Float>) -> SIMD3<Float>) -> (CGPoint, SIMD3<Float>) {
-        switch region {
-        case .lungs:
-            let sides = HeartModel.lungs.map { camera.project(breathe($0.center + [$0.center.x > 0 ? 0.03 : -0.03, 0.02, 0])) }
-            return sides[0].1.z >= sides[1].1.z ? sides[0] : sides[1]
-        case .heart: return camera.project(beat(HeartModel.heartCenter + [0.02, -0.01, 0.03]))
-        case .arteries: return camera.project([0.018, 1.35, -0.008])
-        case .veins: return camera.project([-0.027, 1.10, -0.01])
-        }
+        let moved = measure.anchors.map { measure.organ == .heart ? beat($0) : breathe($0) }
+        let projected = moved.map { camera.project($0) }
+        return projected.max { $0.1.z < $1.1.z } ?? camera.project(HeartModel.heartCenter)
     }
 }

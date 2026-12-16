@@ -167,7 +167,7 @@ enum DailyGoalPage {
         case .steps: [5_000, 7_500, 10_000]
         case .energy: [200, 350, 500]
         case .distance: [4, 6, 8]
-        case .pulse: [10, 20, 30]
+        case .pulse: [4, 7, 10]
         case .grounding: [1, 5, 10]
         case .calm: [4, 6, 8]
         case .hrv: [(goal * 0.8).rounded(), (goal * 0.9).rounded(), goal.rounded()]
@@ -216,7 +216,7 @@ enum DailyGoalPage {
         case .steps: 5_000
         case .energy: 250
         case .distance: 2
-        case .pulse: 30
+        case .pulse: 10
         case .grounding: 5
         case .calm: 4
         case .hrv: 20
@@ -274,7 +274,7 @@ enum DailyGoalPage {
         case .steps: "Har du en Garmin-klocka räknas klockans steg när du bär den."
         case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
-        case .pulse: "Minuter över 60 % av maxpulsen räknas, över 80 % dubbelt. Maxpulsen uppskattas som 220 minus din ålder."
+        case .pulse: "Minuter med puls över 130 räknas. Målet är minst tio minuter om dagen till att börja med."
         case .grounding: "Bara tid då klippet spelas med ljud i den öppna appen räknas. Att spola framåt ger ingen tid."
         case .calm: "Timmar med puls mellan 40 och 70. Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
         case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
@@ -305,8 +305,7 @@ enum DailyGoalPage {
         case .distance:
             "\(format(amount)) km kvar · ca \(DailyLog.minutes(amount, perMinute: 5.0 / 60)) min promenad"
         case .pulse:
-            "\(quantity(amount)) kvar · ca \(DailyLog.minutes(amount, perMinute: 1)) min rask promenad eller "
-                + "\(DailyLog.minutes(amount, perMinute: 2)) min löpning"
+            "\(quantity(amount)) kvar med puls över 130 · till exempel löpning, cykling eller intervaller"
         case .grounding:
             "\(remaining(amount)) kvar att lyssna idag"
         case .calm:
