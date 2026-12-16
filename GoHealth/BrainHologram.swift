@@ -2,9 +2,9 @@ import SwiftUI
 import simd
 
 /**
- Grounding's brain as a hologram: the grey bust from Hem, see-through, turning slowly, with the brain inside. The five
+ Grounding's brain as a hologram: the grey bust from Hem, see-through, turning slowly, with the brain inside. The four
  parts that grounding works on light up in turn as today's ten minutes fill; the amygdala starts as a red alarm and
- calms. A scan line sweeps the head as on Hem. It turns by itself; a tap on a label turns to that part.
+ calms. It turns by itself; a tap on a label turns to that part.
  */
 struct BrainHologram: View {
     /// Today's share of the goal, 0 to 1.
@@ -73,7 +73,7 @@ struct BrainHologram: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Hjärnan med fem områden som grounding tränar")
+        .accessibilityLabel("Hjärnan med fyra områden som grounding tränar")
     }
 
     /// It turns only by itself or towards a chosen part, never by a finger, so a scroll that starts on it scrolls.
@@ -100,7 +100,7 @@ struct BrainFrame {
     /// 0 to 1 through a breath, while the breathing clip plays.
     var breath: Double?
     var selected: BrainRegion?
-    /// Scan line and pulses; off with Reduce Motion.
+    /// Pulses; off with Reduce Motion.
     var moves = true
 }
 
@@ -132,14 +132,13 @@ enum BrainRenderer {
         }
     }
 
-    /// Where each label sits: the prefrontal cortex, the amygdala and the insula on the left, the sense of touch and
-    /// the vagus nerve on the right.
+    /// Where each label sits: the prefrontal cortex and the amygdala on the left, the insula and the vagus nerve on
+    /// the right.
     static func slot(_ region: BrainRegion, in size: CGSize) -> CGRect {
         switch region {
         case .prefrontal: HologramLabel.slot(left: true, at: 0.13, in: size)
-        case .amygdala: HologramLabel.slot(left: true, at: 0.38, in: size)
-        case .insula: HologramLabel.slot(left: true, at: 0.60, in: size)
-        case .sensory: HologramLabel.slot(left: false, at: 0.10, in: size)
+        case .amygdala: HologramLabel.slot(left: true, at: 0.42, in: size)
+        case .insula: HologramLabel.slot(left: false, at: 0.30, in: size)
         case .vagus: HologramLabel.slot(left: false, at: 0.62, in: size)
         }
     }
@@ -152,10 +151,6 @@ enum BrainRenderer {
         let time = frame.time
         let light = simd_normalize(SIMD3<Float>(-0.45, 0.65, 0.62))
         let activations = BrainRegion.allCases.map { Float($0.activation(frame.progress)) }
-
-        // The scan line runs from the top of the head to the chin in three seconds, then rests.
-        let sweep = frame.moves ? (time.truncatingRemainder(dividingBy: 4.6)) / 3.2 : 2
-        let scanY: Float? = sweep <= 1 ? BrainModel.top - Float(sweep) * 2.3 : nil
 
         // Each region's colour now: the amygdala from alarm red to calm, the others from grey to their own.
         let amygdala = activations[0]
@@ -174,16 +169,15 @@ enum BrainRenderer {
         for point in model.points {
             let (screen, r) = camera.project(point.position)
             let depth = min(max((r.z + 1.0) / 2.0, 0), 1)
-            let near: Float = scanY.map { abs(point.position.y - $0) < 0.045 ? 1 : 0 } ?? 0
             switch point.part {
             case .head:
                 let normal = camera.rotate(point.normal)
                 let facing = normal.z
                 let rim = pow(1 - abs(facing), 3)
                 let lambert = max(simd_dot(normal, light), 0)
-                var alpha = 0.07 + 0.4 * pow(lambert, 1.3) * (facing > 0 ? 1 : 0.22) + rim * 0.4 + near * 0.4
+                var alpha = 0.07 + 0.4 * pow(lambert, 1.3) * (facing > 0 ? 1 : 0.22) + rim * 0.4
                 if point.position.y < -1.55 { alpha *= max((point.position.y - BrainModel.bottom) / 0.37, 0) }
-                dots.add(screen, color: rim > 0.42 || near > 0 ? 1 : 0, alpha: alpha, size: 0)
+                dots.add(screen, color: rim > 0.42 ? 1 : 0, alpha: alpha, size: 0)
             case .cortex, .cerebellum, .stem, .core, .nerve:
                 var alpha: Float
                 var color = 2
@@ -199,8 +193,6 @@ enum BrainRenderer {
                     switch region {
                     case .amygdala:
                         alpha = 0.35 + 0.4 * (1 - a) * alarmPulse + 0.25 * a * calmPulse
-                    case .sensory where point.part == .cerebellum:
-                        alpha *= 0.7
                     case .vagus where point.part == .nerve:
                         // Signals travel down the nerve once it is awake.
                         let wave = frame.moves ? Float((time * 0.45).truncatingRemainder(dividingBy: 1)) : 0.5
@@ -215,7 +207,6 @@ enum BrainRenderer {
                 } else {
                     alpha *= dim
                 }
-                if near > 0 && point.part != .core { alpha += 0.15 }
                 dots.add(screen, color: color, alpha: min(alpha, 1), size: size)
             }
         }
@@ -241,7 +232,7 @@ enum BrainRenderer {
             let focus: Float = frame.selected == nil || frame.selected == region ? 1 : 0.35
             for anchor in anchors {
                 let (point, r) = camera.project(anchor)
-                let base: Float = region == .vagus ? 30 : region == .sensory ? 17 : 24
+                let base: Float = region == .vagus ? 30 : 24
                 let radius = CGFloat(unit * base * (0.75 + 0.25 * glow)) * (r.z > -0.2 ? 1 : 0.8)
                 HologramLabel.glow(at: point, radius: radius, color: color(tint), strength: Double(0.34 * glow * focus),
                                    context: context)
@@ -250,12 +241,6 @@ enum BrainRenderer {
 
         // The points, a few dozen fills for thousands of dots.
         dots.fill(context, palette: palette)
-
-        // The scan line itself.
-        if let scanY {
-            let (point, _) = camera.project([0, scanY, 0])
-            HologramLabel.scan(at: point, half: CGFloat(unit * 120), context: context)
-        }
 
         // Leader lines from the labels to the parts, to the side that faces the viewer.
         for region in BrainRegion.allCases {

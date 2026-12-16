@@ -378,6 +378,7 @@ struct SleepDetailView: View {
             SleepScore.make(night, earlier: Array(nights.drop { $0.wakeDay >= night.wakeDay }), calendar: calendar)?.total
         }
         let asleep = shown.map(\.asleep)
+        let enough = asleep.filter { $0 >= 7 * 3600 }.count
         let withStages = shown.filter(\.hasStages)
         let deepShare = withStages.isEmpty ? nil : mean(withStages.map { $0.duration(.deep) / max($0.asleep, 1) })
         let remShare = withStages.isEmpty ? nil : mean(withStages.map { $0.duration(.rem) / max($0.asleep, 1) })
@@ -392,6 +393,13 @@ struct SleepDetailView: View {
                         Text("snitt per natt")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if !asleep.isEmpty {
+                            Text("\(enough) av \(asleep.count) nätter minst 7 timmar")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(enough == asleep.count ? KostPalette.good : .secondary)
+                                .monospacedDigit()
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer()
                     if !scores.isEmpty {

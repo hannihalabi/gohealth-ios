@@ -106,12 +106,12 @@ struct BrainModel {
             }
         }
 
-        // The cerebellum, finely striped, part of the sense of where the body is.
+        // The cerebellum, finely striped.
         for (position, normal) in Self.cerebellum.surface(count: 760) {
             guard !Self.hemispheres.contains(where: { $0.contains(position, margin: 0.97) }) else { continue }
             let stripe = 0.5 + 0.5 * sin(position.y * 70)
             points.append(Point(position: position + normal * stripe * 0.012, normal: normal, shade: stripe,
-                                part: .cerebellum, region: .sensory))
+                                part: .cerebellum, region: nil))
         }
 
         // Brainstem down into the spinal cord; its lower part, the medulla, is where the vagus nerve begins.
@@ -157,7 +157,6 @@ struct BrainModel {
             .prefrontal: [[0.30, 0.48, 0.66], [-0.30, 0.48, 0.66]],
             .vagus: [[0.13, -0.95, -0.06], [-0.13, -0.95, -0.06]],
             .insula: Self.insulae.map(\.center),
-            .sensory: [[0.28, 0.82, -0.14], [-0.28, 0.82, -0.14]],
         ]
     }
 
@@ -169,12 +168,9 @@ struct BrainModel {
         return max(-1, min(1, (a * b + c * 0.55) * 0.9))
     }
 
-    /// Which region a point on the cortex belongs to: the front for the prefrontal cortex and a band across the top
-    /// behind the middle, the postcentral gyrus, for the body's sense of touch and position.
+    /// Which region a point on the cortex belongs to: the front, for the prefrontal cortex.
     static func cortexRegion(_ p: SIMD3<Float>) -> BrainRegion? {
-        if p.z > 0.34 && p.y > 0.0 { return .prefrontal }
-        if (-0.24)...(-0.04) ~= p.z && p.y > 0.42 { return .sensory }
-        return nil
+        p.z > 0.34 && p.y > 0.0 ? .prefrontal : nil
     }
 
     /// A point along a Catmull-Rom curve through the points, t from 0 to 1.
@@ -222,10 +218,10 @@ struct Ellipsoid {
     }
 }
 
-/// The five parts of the brain and nervous system that Grounding works on, in the order they light up as today's ten
-/// minutes fill: two minutes each.
+/// The four parts of the brain and nervous system that Grounding works on, in the order they light up as today's ten
+/// minutes fill: two and a half minutes each.
 enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
-    case amygdala, prefrontal, vagus, insula, sensory
+    case amygdala, prefrontal, vagus, insula
 
     var id: Int { rawValue }
 
@@ -235,7 +231,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: "Prefrontala barken"
         case .vagus: "Vagusnerven"
         case .insula: "Insula"
-        case .sensory: "Känselbarken"
         }
     }
 
@@ -246,7 +241,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: "Prefrontal"
         case .vagus: "Vagus"
         case .insula: "Insula"
-        case .sensory: "Känsel"
         }
     }
 
@@ -257,7 +251,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: "Styrning och omdöme"
         case .vagus: "Parasympatiska nervsystemet"
         case .insula: "Interoception"
-        case .sensory: "Proprioception"
         }
     }
 
@@ -272,8 +265,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
             "Huvudnerven i det parasympatiska nervsystemet, kroppens broms. Lugn andning och närvaro sänker pulsen och kan höja HRV."
         case .insula:
             "Interoception: att känna kroppen inifrån, som andningen, hjärtslagen och magen."
-        case .sensory:
-            "Proprioception: att känna var kroppen är. Fötterna mot golvet och händerna mot stolen ger tydliga signaler hit och till lillhjärnan."
         }
     }
 
@@ -283,7 +274,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: "brain.head.profile"
         case .vagus: "wind"
         case .insula: "heart.text.square"
-        case .sensory: "hand.raised"
         }
     }
 
@@ -294,7 +284,6 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: [0.24, 0.39, 0.78]
         case .vagus: [0.06, 0.55, 0.52]
         case .insula: [0.52, 0.30, 0.76]
-        case .sensory: [0.86, 0.52, 0.14]
         }
     }
 
@@ -305,11 +294,11 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         case .prefrontal: 0.45
         case .vagus: 0.6
         case .insula: 1.35
-        case .sensory: 0.8
         }
     }
 
-    /// How lit the region is, 0 to 1, when `progress` of today's goal is done: two minutes of ten each, in order.
+    /// How lit the region is, 0 to 1, when `progress` of today's goal is done: an equal share of the ten minutes each,
+    /// in order.
     func activation(_ progress: Double) -> Double {
         min(max(progress * Double(Self.allCases.count) - Double(rawValue), 0), 1)
     }

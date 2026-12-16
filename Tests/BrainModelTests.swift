@@ -32,9 +32,10 @@ enum BrainModelTests {
         let right = model.points.filter { $0.position.x > 0.01 }.count, left = model.points.filter { $0.position.x < -0.01 }.count
         check(abs(right - left) < model.points.count / 25, "left \(left), right \(right)")
 
-        // Two minutes of ten light each region in turn.
-        check(BrainRegion.allCases.map { $0.activation(0) } == [0, 0, 0, 0, 0], "nothing before listening")
-        check(BrainRegion.allCases.map { $0.activation(0.3) } == [1, 0.5, 0, 0, 0].map { Double($0) }, "three minutes: amygdala and half the prefrontal")
+        // Two and a half minutes of ten light each of the four regions in turn.
+        check(BrainRegion.allCases.count == 4, "four regions")
+        check(BrainRegion.allCases.map { $0.activation(0) } == [0, 0, 0, 0], "nothing before listening")
+        check(BrainRegion.allCases.map { $0.activation(0.375) } == [1, 0.5, 0, 0], "3¾ minutes: amygdala and half the prefrontal")
         check(BrainRegion.allCases.allSatisfy { $0.activation(1.4) == 1 }, "all lit at the goal and past it")
         check(BrainModel.fold([0.3, 0.4, 0.1]) >= -1 && BrainModel.fold([0.3, 0.4, 0.1]) <= 1, "folds between -1 and 1")
         print("Brain model tests passed: \(model.points.count) points.")

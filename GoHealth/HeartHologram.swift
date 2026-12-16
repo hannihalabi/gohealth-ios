@@ -122,8 +122,6 @@ enum HeartRenderer {
         let squeeze = frame.moves ? squeeze(time) : 0
         let beatPhase = Float((time * beatRate).truncatingRemainder(dividingBy: 1))
         let breath = frame.moves ? Float(0.5 - 0.5 * cos(time * breathRate * 2 * .pi)) : 0.5
-        let sweep = frame.moves ? time.truncatingRemainder(dividingBy: 5.0) / 3.4 : 2
-        let scanY: Float? = sweep <= 1 ? HeartModel.top - Float(sweep) * (HeartModel.top - HeartModel.bottom) : nil
         let accent = HologramPalette.accent, grey = HologramPalette.grey
         let bone = SIMD3<Float>(0.42, 0.42, 0.47)
         // Grey skin, magenta edge, bone, then each region from its pale to its own colour.
@@ -155,17 +153,16 @@ enum HeartRenderer {
         var dots = DotBatch(unit: unit)
         let fill = lit[CirculationRegion.lungs.rawValue]
         for point in model.points {
-            let near: Float = scanY.map { abs(point.position.y - $0) < 0.006 ? 1 : 0 } ?? 0
             switch point.kind {
             case .skin:
                 let (screen, _) = camera.project(point.position)
                 let normal = camera.rotate(point.normal)
                 let rim = pow(1 - abs(normal.z), 3)
                 let lambert = max(simd_dot(normal, light), 0)
-                var alpha = 0.05 + 0.3 * pow(lambert, 1.3) * (normal.z > 0 ? 1 : 0.2) + rim * 0.38 + near * 0.35
+                var alpha = 0.05 + 0.3 * pow(lambert, 1.3) * (normal.z > 0 ? 1 : 0.2) + rim * 0.38
                 if point.position.y > 1.5 { alpha *= max((HeartModel.top - point.position.y) / 0.06, 0) }
                 if point.position.y < 1.1 { alpha *= max((point.position.y - HeartModel.bottom) / 0.12, 0) }
-                dots.add(screen, color: rim > 0.42 || near > 0 ? 1 : 0, alpha: alpha, size: 0)
+                dots.add(screen, color: rim > 0.42 ? 1 : 0, alpha: alpha, size: 0)
             case .bone:
                 let (screen, r) = camera.project(point.position)
                 let depth = 0.45 + 0.55 * min(max((r.z + 0.12) / 0.24, 0), 1)
@@ -177,7 +174,7 @@ enum HeartRenderer {
                 let depth = 0.5 + 0.5 * min(max((r.z + 0.1) / 0.2, 0), 1)
                 let filled = point.phase <= fill
                 let rim = pow(1 - abs(normal.z), 2)
-                let alpha = (filled ? 0.34 + 0.36 * rim : 0.06 + 0.14 * rim) * depth + near * 0.2
+                let alpha = (filled ? 0.34 + 0.36 * rim : 0.06 + 0.14 * rim) * depth
                 dots.add(screen, color: filled ? full(.lungs) : pale(.lungs), alpha: alpha * focus(.lungs), size: 1)
             case .airway:
                 let (screen, _) = camera.project(breathe(point.position))
@@ -204,7 +201,7 @@ enum HeartRenderer {
                 let normal = camera.rotate(point.normal)
                 let rim = pow(1 - abs(normal.z), 2)
                 let depth = 0.55 + 0.45 * min(max((r.z + 0.1) / 0.2, 0), 1)
-                var alpha = (0.14 + 0.3 * rim) * depth * (0.7 + 0.8 * a) + near * 0.2
+                var alpha = (0.14 + 0.3 * rim) * depth * (0.7 + 0.8 * a)
                 alpha *= fade(point.position.y)
                 dots.add(screen, color: a > 0 ? full(region) : pale(region), alpha: min(alpha * focus(region), 1), size: 0)
             }
@@ -276,11 +273,6 @@ enum HeartRenderer {
         }
 
         dots.fill(context, palette: palette)
-
-        if let scanY {
-            let (point, _) = camera.project([0, scanY, 0])
-            HologramLabel.scan(at: point, half: CGFloat(unit * 120), context: context)
-        }
 
         for region in CirculationRegion.allCases {
             let (target, r) = anchor(region, camera: camera, beat: beat, breathe: breathe)

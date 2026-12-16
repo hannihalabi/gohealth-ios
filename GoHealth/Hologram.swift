@@ -141,18 +141,6 @@ enum HologramLabel {
                        with: .color(color.opacity(min(opacity + 0.2, 1))), lineWidth: 1)
     }
 
-    /// The scan line, as on Hem.
-    static func scan(at point: CGPoint, half: CGFloat, context: GraphicsContext) {
-        let accent = HologramPalette.color(HologramPalette.accent)
-        let line = Path(CGRect(x: point.x - half, y: point.y - 0.6, width: half * 2, height: 1.2))
-        context.fill(line, with: .linearGradient(
-            Gradient(colors: [accent.opacity(0), accent.opacity(0.75), accent.opacity(0)]),
-            startPoint: CGPoint(x: point.x - half, y: point.y), endPoint: CGPoint(x: point.x + half, y: point.y)))
-        let band = Path(CGRect(x: point.x - half, y: point.y - 10, width: half * 2, height: 20))
-        context.fill(band, with: .radialGradient(Gradient(colors: [accent.opacity(0.1), accent.opacity(0)]),
-                                                 center: point, startRadius: 0, endRadius: half))
-    }
-
     /// A soft glow behind a lit part.
     static func glow(at point: CGPoint, radius: CGFloat, color: Color, strength: Double, context: GraphicsContext) {
         let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)

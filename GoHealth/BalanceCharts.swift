@@ -39,16 +39,6 @@ enum BalancePalette {
         .init(color: KostPalette.fair, location: 0.66), .init(color: KostPalette.good, location: 1)
     ])
 
-    static func stage(_ stage: SleepStage) -> Color {
-        switch stage {
-        case .deep: Color(red: 0.16, green: 0.24, blue: 0.55)
-        case .light: Color(red: 0.42, green: 0.60, blue: 0.90)
-        case .rem: Color(red: 0.56, green: 0.36, blue: 0.80)
-        case .awake: Color(red: 0.90, green: 0.50, blue: 0.42)
-        case .unspecified: Color(red: 0.32, green: 0.42, blue: 0.72)
-        }
-    }
-
     /// The activity calendar's five steps, from orange for a low day through yellow to green for a high one; grey
     /// where nothing was measured.
     static func heat(_ value: Double?) -> Color {
@@ -811,62 +801,5 @@ struct SignalChart: View {
     private func isOff(_ value: Double) -> Bool {
         guard let usual else { return false }
         return higherIsBetter ? value < usual.lowerBound : value > usual.upperBound
-    }
-}
-
-// MARK: - Sleep
-
-/// The nights as stacked bars of their stages, deep at the bottom, with the eight hours as a line.
-struct SleepStagesChart: View {
-    struct Part: Identifiable {
-        let date: Date
-        let stage: SleepStage
-        let hours: Double
-        var id: String { "\(date.timeIntervalSince1970)-\(stage.rawValue)" }
-    }
-
-    let parts: [Part]
-    let dense: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var grown: Double = 0
-
-    static let order: [SleepStage] = [.deep, .rem, .light, .unspecified, .awake]
-
-    var body: some View {
-        Chart {
-            ForEach(parts) { part in
-                BarMark(x: .value("Natt", part.date, unit: .day), y: .value("Timmar", part.hours * grown),
-                        width: .ratio(dense ? 0.64 : 0.5))
-                    .foregroundStyle(by: .value("Stadium", part.stage.title))
-            }
-            RuleMark(y: .value("Behov", RecoveryScore.sleepNeed))
-                .foregroundStyle(GoalStyle.ink.opacity(0.45))
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        }
-        .chartForegroundStyleScale(domain: Self.order.map(\.title), range: Self.order.map(BalancePalette.stage))
-        .chartLegend(.hidden)
-        .chartYScale(domain: 0...10)
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: [0.0, 4, 8]) { value in
-                AxisValueLabel {
-                    let hours = value.as(Double.self) ?? 0
-                    Text(hours == 8 ? "8 h" : "\(Int(hours))")
-                        .font(.system(size: 9, weight: hours == 8 ? .semibold : .regular))
-                }
-            }
-        }
-        .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: dense ? 7 : 1)) { _ in
-                AxisValueLabel(format: dense ? .dateTime.day().month(.abbreviated) : .dateTime.weekday(.narrow),
-                               centered: !dense)
-                    .font(.system(size: 10))
-            }
-        }
-        .environment(\.locale, Locale(identifier: "sv_SE"))
-        .frame(height: 150)
-        .onAppear {
-            if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.9)) { grown = 1 } }
-        }
     }
 }

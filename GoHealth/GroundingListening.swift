@@ -268,9 +268,10 @@ struct GroundingPanel: View {
         .onDisappear { player.stop() }
     }
 
-    // The brain, the bar of five parts and the player.
+    // The brain, the bar of four parts and the player.
     private func hero(today: TimeInterval, progress: Double) -> some View {
         let lit = BrainRegion.allCases.filter { $0.activation(progress) >= 1 }.count
+        let all = BrainRegion.allCases.count
         let session = player.session ?? GroundingSession.library.first { $0.isReady }
         let breathing: (position: Double, at: Date)? = player.isPlaying && player.session?.theme == .breathing
             ? (player.position, player.positionDate) : nil
@@ -278,9 +279,9 @@ struct GroundingPanel: View {
             HStack(alignment: .firstTextBaseline) {
                 PanelLabel("Din hjärna idag")
                 Spacer()
-                Text(lit == 5 ? "Alla fem aktiva" : "\(lit) av 5 aktiva")
+                Text(lit == all ? "Alla aktiva" : "\(lit) av \(all) aktiva")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(lit == 5 ? accent : .secondary)
+                    .foregroundStyle(lit == all ? accent : .secondary)
                     .contentTransition(.numericText())
             }
 
@@ -369,9 +370,9 @@ struct GroundingPanel: View {
         }
     }
 
-    // The five parts: a row to choose from and what the chosen one does.
+    // The four parts: a row to choose from and what the chosen one does.
     private func regions(today: TimeInterval, progress: Double) -> some View {
-        let shown = selected ?? BrainRegion.allCases.first { $0.activation(progress) < 1 } ?? .sensory
+        let shown = selected ?? BrainRegion.allCases.first { $0.activation(progress) < 1 } ?? .insula
         let color = BrainRenderer.color(shown.rgb)
         let activation = shown.activation(progress)
         return VStack(alignment: .leading, spacing: 14) {
@@ -453,6 +454,9 @@ struct GroundingPanel: View {
         return "Tänds om \(Self.clock(left.rounded(.up))) lyssning"
     }
 
+    /// One colour for each sense in 5-4-3-2-1: the four parts' own, then amber.
+    private static let senseColors: [SIMD3<Float>] = BrainRegion.allCases.map(\.rgb) + [[0.86, 0.52, 0.14]]
+
     // What grounding is, short, with the 5-4-3-2-1 exercise.
     private var about: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -467,7 +471,7 @@ struct GroundingPanel: View {
                     VStack(spacing: 1) {
                         Text(item.0)
                             .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundStyle(BrainRenderer.color(BrainRegion.allCases[index].rgb))
+                            .foregroundStyle(BrainRenderer.color(Self.senseColors[index]))
                         Text(item.1)
                             .font(.caption2)
                             .foregroundStyle(.secondary)

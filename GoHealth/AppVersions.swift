@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 29, date: "2026-12-16", title: "Enklare Återhämtning", changes: [
+            "Återhämtningen visas nu som en cirkel uppe till höger på hjärnan. Tryck på den för HRV, vilopuls och sömn.",
+            "Sömnen finns bakom Sömn-stapeln i Dagens mål, med nätterna, stadierna och hur många nätter som nådde sju timmar.",
+            "Grounding tränar fyra områden: amygdala, prefrontala barken, vagusnerven och insula. Känsel är borttagen.",
+            "Hologrammen har ingen svepande scanningslinje längre.",
+        ]),
         AppRelease(build: 28, date: "2026-12-15", title: "Kretsloppet på Fysisk aktivitet", changes: [
             "Fysisk aktivitet öppnar nu med hjärtat, lungorna och de stora kärlen i 3D. Hjärtat slår för Pulsminuter, lungorna andas och fylls av Träning och visar VO₂ max, blodet strömmar ut i artärerna för Energi och tillbaka i venerna för Steg.",
             "Uppe till höger en cirkel för hela dagens mål.",

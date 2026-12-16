@@ -3,12 +3,12 @@ import SwiftUI
 
 /**
  Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart, lungs and great vessels, each goal
- lighting its part, with the day as one gauge; then today's goals for steps, energy, distance, pulse minutes and training, and over a week or a month the activity
- index, the trend of each goal and a calendar of active days. Återhämtning: Grounding's brain, then today's goals for the
- autonomic nervous system (sleep, Grounding, calm pulse and HRV), this morning's recovery from HRV, resting
- pulse and sleep, then activity against recovery day by day, the balance map, the body's signals against their usual
- range and the nights' sleep stages. A tap on a goal's column opens a page of its own with the streak and personal bests;
- Sömn opens the nights.
+ lighting its part, with the day as one gauge; then today's goals for steps, energy, distance, pulse minutes and
+ training, and over a week or a month the activity index, the trend of each goal and a calendar of active days.
+ Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
+ today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
+ day, the balance map and the body's signals against their usual range. A tap on a goal's column opens a page of its
+ own with the streak and personal bests; Sömn opens the nights.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -38,6 +38,8 @@ struct ActivityDashboard<History: View>: View {
     @State private var calendarForward = false
     @State private var timelineSelection: Date?
     @State private var showsAbout = false
+    /// "Om indexen" from the page behind the recovery gauge, which sits over the tab.
+    @State private var showsRecoveryAbout = false
     /// 0 to 1 as today's columns rise when the page opens.
     @State private var grown: CGFloat = 0
     /// The part chosen in each hologram.
@@ -61,14 +63,12 @@ struct ActivityDashboard<History: View>: View {
                     trendPanel(log)
                     calendarPanel(log)
                 case .recovery:
-                    brainHero
+                    brainHero(log)
                     goalsPanel(DailyGoal.recovery)
-                    recoveryTodayPanel(log)
                     periodPicker(log)
                     balancePanel(log)
                     mapPanel(log)
                     signalsPanel(log)
-                    sleepPanel(log)
                 }
                 if isBeta {
                     Text("Testdata")
@@ -266,18 +266,16 @@ struct ActivityDashboard<History: View>: View {
         .contentShape(Rectangle())
     }
 
-    /// First on Återhämtning: Grounding's brain, lit by today's minutes, with the way to Grounding.
-    private var brainHero: some View {
+    /// First on Återhämtning: Grounding's brain, lit by today's minutes, with this morning's recovery as a gauge and
+    /// the way to Grounding.
+    private func brainHero(_ log: BalanceLog) -> some View {
         let today = grounding.liveToday
         let progress = min(today / ListeningMeter.goal, 1)
-        let lit = BrainRegion.allCases.filter { $0.activation(progress) >= 1 }.count
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 sectionLabel("Ditt nervsystem idag")
                 Spacer()
-                Text(lit == 5 ? "Alla fem aktiva" : "\(lit) av 5 aktiva")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(lit == 5 ? GroundingPalette.accent : .secondary)
+                recoveryGauge(log)
             }
             ZStack {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
@@ -326,6 +324,47 @@ struct ActivityDashboard<History: View>: View {
         }
         .animation(.easeInOut(duration: 0.25), value: brainPart)
         .goalPanel()
+    }
+
+    /// This morning's recovery as a small gauge, coloured from low to high as the large one: a tap opens HRV, resting
+    /// pulse and sleep behind it.
+    private func recoveryGauge(_ log: BalanceLog) -> some View {
+        let score = log.today.flatMap(log.recovery)
+        return NavigationLink {
+            recoveryPage(log)
+                .toolbar(.visible, for: .navigationBar)
+        } label: {
+            RisingGauge(arcs: [.init(color: BalancePalette.recovery, value: score?.total ?? 0)],
+                        gradient: BalancePalette.recoveryGradient, lineWidth: 6) { value in
+                Text(score == nil ? "–" : "\(Int(value.rounded()))")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .frame(width: 62, height: 62)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(score.map { "Återhämtning idag, \(Int($0.total.rounded())) av 100" }
+                            ?? "Återhämtning idag, ingen mätning")
+        .accessibilityHint("Visar HRV, vilopuls och sömn")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Behind the recovery gauge: the index with what it is made of and what to make of it today.
+    private func recoveryPage(_ log: BalanceLog) -> some View {
+        ScrollView {
+            recoveryTodayPanel(log)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+        }
+        .background(GoalStyle.page.ignoresSafeArea())
+        .navigationTitle("Återhämtning idag")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showsRecoveryAbout) { BalanceAboutView() }
     }
 
     /// Today's goals as columns: those for physical activity, or those for the autonomic nervous system.
@@ -400,7 +439,7 @@ struct ActivityDashboard<History: View>: View {
             HStack {
                 sectionLabel("Aktivitetsindex")
                 Spacer()
-                aboutButton
+                aboutButton { showsAbout = true }
             }
             if let index {
                 let band = IndexBand(index.total)
@@ -682,9 +721,9 @@ struct ActivityDashboard<History: View>: View {
         let score = today.flatMap(log.recovery)
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                sectionLabel("Återhämtning idag")
+                sectionLabel("Idag")
                 Spacer()
-                aboutButton
+                aboutButton { showsRecoveryAbout = true }
             }
             if let today, let score {
                 let band = IndexBand(score.total)
@@ -948,66 +987,6 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func sleepPanel(_ log: BalanceLog) -> some View {
-        let window = log.window(period)
-        let nights = Dictionary(health.sleepNights.map { (calendar.startOfDay(for: $0.wakeDay), $0) },
-                                uniquingKeysWith: { first, _ in first })
-        var parts: [SleepStagesChart.Part] = []
-        for day in window {
-            if let night = nights[day.date], night.hasStages {
-                for stage in SleepStagesChart.order {
-                    let hours = (stage == .awake ? night.awake : night.duration(stage)) / 3600
-                    if hours > 0.02 { parts.append(.init(date: day.date, stage: stage, hours: hours)) }
-                }
-            } else if let hours = day.sleep {
-                parts.append(.init(date: day.date, stage: .unspecified, hours: hours))
-            }
-        }
-        let slept = window.compactMap(\.sleep)
-        let average = slept.isEmpty ? nil : slept.reduce(0, +) / Double(slept.count)
-        let enough = slept.filter { $0 >= 7 }.count
-        let stages = Set(parts.map(\.stage))
-        return VStack(alignment: .leading, spacing: 14) {
-            sectionLabel("Sömn")
-            if let average {
-                HStack(alignment: .lastTextBaseline) {
-                    HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(SleepNights.duration(average * 3600))
-                            .font(.system(size: 26, weight: .semibold))
-                            .monospacedDigit()
-                        Text("snitt per natt")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(enough)/\(slept.count) nätter")
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text("minst 7 timmar")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                SleepStagesChart(parts: parts, dense: period == .month)
-                    .id(period)
-                HStack(spacing: 10) {
-                    ForEach(SleepStagesChart.order.filter(stages.contains), id: \.self) { stage in
-                        legendSwatch(BalancePalette.stage(stage), stage.title)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            } else {
-                Text("Ingen sömn registrerad under perioden.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .goalPanel()
-    }
-
     // MARK: Pieces
 
     private func sectionLabel(_ title: String) -> some View {
@@ -1018,8 +997,8 @@ struct ActivityDashboard<History: View>: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private var aboutButton: some View {
-        Button { showsAbout = true } label: {
+    private func aboutButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Label("Om indexen", systemImage: "info.circle")
                 .font(.caption.weight(.semibold))
         }
@@ -1136,7 +1115,15 @@ struct ActivityDashboard<History: View>: View {
     /// A tap opens the goal's page; Sömn opens the nights.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
-        if goal == .training {
+        if goal == .sleep {
+            NavigationLink {
+                SleepDetailView(health: health, isBeta: isBeta)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                label()
+            }
+            .buttonStyle(.plain)
+        } else if goal == .training {
             NavigationLink {
                 TrainingDetailView(health: health, isBeta: isBeta)
                     .toolbar(.visible, for: .navigationBar)
@@ -1306,7 +1293,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
     static let physical: [DailyGoal] = [.steps, .energy, .distance, .pulse, .training]
     static let recovery: [DailyGoal] = [.sleep, .grounding, .calm, .hrv]
 
-    /// The goals the trend can show; sleep has its own panel under Återhämtning.
+    /// The goals the trend can show; sleep has its own page behind its column under Återhämtning.
     static let trendChoices: [DailyGoal] = [.steps, .energy, .distance, .training]
 
     var title: String {
