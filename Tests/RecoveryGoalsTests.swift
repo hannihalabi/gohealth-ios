@@ -54,19 +54,27 @@ enum RecoveryGoalsTests {
         for back in 1...4 { month[calendar.date(byAdding: .day, value: -back, to: later)!] = 70 }
         check(near(HRVGoal.target(before: later, month, calendar: calendar), 70), "the last 30 days")
 
-        // Nerver: only real playing time counts.
+        // Grounding: only real playing time counts.
         var meter = ListeningMeter()
         check(meter.tick(clock: 100, media: 0, listening: true) == 0, "the first look starts the count")
+        check(meter.heard == nil, "nothing heard before two looks")
         check(near(meter.tick(clock: 100.5, media: 0.5, listening: true), 0.5), "half a second played")
+        check(meter.heard == 0...0.5, "the stretch heard")
         check(near(meter.tick(clock: 101, media: 30, listening: true), 0.5), "skipping ahead adds only the clock's time")
+        check(meter.heard == nil, "a skip is not heard")
         check(meter.tick(clock: 101.5, media: 2, listening: true) == 0, "skipping back adds nothing")
         check(near(meter.tick(clock: 102, media: 3, listening: true), 0.5), "twice the speed still counts real time")
+        check(meter.heard == nil, "twice the speed is not heard")
         check(meter.tick(clock: 102.5, media: 3.5, listening: false) == 0, "muted or in the background adds nothing")
         check(meter.tick(clock: 103, media: 4, listening: true) == 0, "after a break the count starts again")
         check(near(meter.tick(clock: 3_603, media: 3_604, listening: true), ListeningMeter.longestStep),
               "a long gap counts two seconds at most")
+        check(meter.heard == nil, "nor is a long gap")
         check(near(meter.tick(clock: 3_603.5, media: 3_604.49, listening: true), 0.5), "the clip a moment behind the clock")
+        _ = meter.tick(clock: 3_604, media: 3_604.5, listening: true)
+        check(meter.heard == 3_604.49...3_604.5, "the clip a moment behind is heard")
         meter.reset()
+        check(meter.heard == nil, "a reset forgets what was heard")
         check(meter.tick(clock: 3_604, media: 3_605, listening: true) == 0, "a reset forgets the last look")
 
         var log = ListeningDays()
@@ -76,11 +84,65 @@ enum RecoveryGoalsTests {
         log.add(240, at: at(15, 9), calendar: calendar)
         check(ListeningDays.key(at(15, 9), calendar: calendar) == "2026-12-15", "the day's key")
         check(near(log.seconds(on: at(15, 18), calendar: calendar), 241.5), "\(log.seconds)")
-        let minutes = log.minutes(calendar: calendar)
-        check(minutes.count == 2 && minutes[0].date == at(14, 0) && near(minutes[0].value, 400 / 60.0)
-              && near(minutes[1].value, 241.5 / 60), "\(minutes)")
+        let old = log.days(calendar: calendar)
+        check(old.count == 2 && old[0].date == at(14, 0) && near(old[0].value, 400 / 600.0)
+              && near(old[1].value, 241.5 / 600), "\(old)")
         let coded = try! JSONDecoder().decode(ListeningDays.self, from: JSONEncoder().encode(log))
         check(coded == log, "kept as JSON")
+
+        // Grounding: a chapter heard from start to end. Two short chapters of 100 and 200 seconds.
+        let short = [GroundingChapter(number: 1, title: "Ett", original: "One", duration: 100),
+                     GroundingChapter(number: 2, title: "Två", original: "Two", duration: 200)]
+        check(short[0].id == "kapitel-01" && short[1].file == "grounding-02", "ids and files")
+        check(GroundingChapter.all.map(\.number) == Array(1...9), "nine chapters in order")
+        check(GroundingChapter.all.allSatisfy { $0.duration > 200 && $0.duration < 600 }, "the chapters' lengths")
+        // Days before the chapters count their minutes against the ten of then.
+        check(near(log.value(on: at(15, 9), calendar: calendar, chapters: short), 241.5 / 600), "an old day")
+        check(near(log.value(on: at(14, 9), calendar: calendar, chapters: short), 400 / 600.0), "another old day")
+        var days = ListeningDays(seconds: ["2026-12-13": 1200])
+        check(days.value(on: at(13, 9), calendar: calendar, chapters: short) == 1, "at most the goal from then")
+        check(GroundingChapter.next(days, now: at(16, 9), calendar: calendar, chapters: short) == short[0],
+              "the first chapter to begin with")
+
+        // The reach grows only by listening on from what was heard.
+        days.hear("kapitel-01", 0...0.5, at: at(16, 9), calendar: calendar)
+        days.hear("kapitel-01", 0.5...30, at: at(16, 9), calendar: calendar)
+        check(near(days.reach("kapitel-01", on: at(16, 10), calendar: calendar), 30), "heard on to 30 s")
+        days.hear("kapitel-01", 36...40, at: at(16, 9), calendar: calendar)
+        check(near(days.reach("kapitel-01", on: at(16, 9), calendar: calendar), 30), "a jump past the gap is not heard")
+        days.hear("kapitel-01", 34...35, at: at(16, 9), calendar: calendar)
+        check(near(days.reach("kapitel-01", on: at(16, 9), calendar: calendar), 35), "a late look carries on")
+        days.hear("kapitel-01", 10...20, at: at(16, 9), calendar: calendar)
+        check(near(days.reach("kapitel-01", on: at(16, 9), calendar: calendar), 35), "listening again adds nothing")
+        check(near(days.value(on: at(16, 9), calendar: calendar, chapters: short), 0.35), "35 % of the goal")
+        days.hear("kapitel-02", 0...50, at: at(16, 9), calendar: calendar)
+        check(near(days.value(on: at(16, 9), calendar: calendar, chapters: short), 0.35), "the furthest chapter counts")
+        check(GroundingChapter.next(days, now: at(16, 9), calendar: calendar, chapters: short) == short[0],
+              "the chapter furthest begun today")
+        check(days.reach("kapitel-01", on: at(17, 9), calendar: calendar) == 0, "each day from the start")
+        check(GroundingChapter.next(days, now: at(17, 9), calendar: calendar, chapters: short) == short[0],
+              "a chapter begun yesterday from the start")
+
+        // To within three seconds of the end is the whole chapter, and the goal.
+        days.hear("kapitel-01", 35...96, at: at(16, 9), calendar: calendar)
+        check(near(days.value(on: at(16, 9), calendar: calendar, chapters: short), 0.96), "not quite to the end")
+        days.hear("kapitel-01", 96...97.2, at: at(16, 9), calendar: calendar)
+        check(near(days.value(on: at(16, 9), calendar: calendar, chapters: short), 1.25), "one whole and a quarter")
+        check(days.finished(on: at(16, 9), calendar: calendar, chapters: short) == [short[0]], "the finished chapter")
+        check(GroundingChapter.next(days, now: at(16, 21), calendar: calendar, chapters: short) == short[1],
+              "the chapter begun after the finished one")
+        check(GroundingChapter.next(days, now: at(17, 9), calendar: calendar, chapters: short) == short[1],
+              "the day after, the next chapter")
+        days.hear("kapitel-02", 0...199, at: at(17, 9), calendar: calendar)
+        check(GroundingChapter.next(days, now: at(18, 9), calendar: calendar, chapters: short) == short[0],
+              "from the first again after the last")
+        let listened = days.days(calendar: calendar, chapters: short)
+        check(listened.map(\.date) == [at(13, 0), at(16, 0), at(17, 0)] && near(listened[2].value, 1), "\(listened)")
+
+        // What was saved before the chapters still reads, and the reach is kept.
+        let saved = try! JSONDecoder().decode(ListeningDays.self, from: Data(#"{"seconds":{"2026-12-14":400}}"#.utf8))
+        check(saved.seconds(on: at(14, 9), calendar: calendar) == 400 && saved.reach.isEmpty, "the old format")
+        check(try! JSONDecoder().decode(ListeningDays.self, from: JSONEncoder().encode(days)) == days, "the reach as JSON")
 
         print("Recovery goal tests passed.")
     }

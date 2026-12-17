@@ -141,7 +141,8 @@ enum DailyGoalPage {
         case .steps: "steg"
         case .energy: "kcal"
         case .distance: "km"
-        case .pulse, .grounding: "min"
+        case .pulse: "min"
+        case .grounding: "kapitel"
         case .calm: "tim"
         case .hrv: "ms"
         }
@@ -155,7 +156,7 @@ enum DailyGoalPage {
         case .energy: 500
         case .distance: 8
         case .pulse: PulseZones.goal
-        case .grounding: ListeningMeter.goal / 60
+        case .grounding: 1
         case .calm: CalmPulse.goal
         case .hrv: HRVGoal.target(before: .now, Self.hrvDays(health), calendar: .current) ?? 50
         }
@@ -168,7 +169,7 @@ enum DailyGoalPage {
         case .energy: [200, 350, 500]
         case .distance: [4, 6, 8]
         case .pulse: [4, 7, 10]
-        case .grounding: [1, 5, 10]
+        case .grounding: [0.3, 0.6, 1]
         case .calm: [4, 6, 8]
         case .hrv: [(goal * 0.8).rounded(), (goal * 0.9).rounded(), goal.rounded()]
         }
@@ -217,14 +218,14 @@ enum DailyGoalPage {
         case .energy: 250
         case .distance: 2
         case .pulse: 10
-        case .grounding: 5
+        case .grounding: 1
         case .calm: 4
         case .hrv: 20
         }
     }
 
     /// Decimals shown: distance to a tenth of a kilometre and calm time to a tenth of an hour, the others whole.
-    var decimals: Int { self == .distance || self == .calm ? 1 : 0 }
+    var decimals: Int { self == .distance || self == .calm || self == .grounding ? 1 : 0 }
 
     /// Whether a sum over days means something; for HRV only the mean does.
     var adds: Bool { self != .hrv }
@@ -248,7 +249,7 @@ enum DailyGoalPage {
     /// What is left as an amount: "4 min" for Grounding, "24 min" for under an hour of calm pulse, otherwise with the unit.
     func remaining(_ amount: Double) -> String {
         switch self {
-        case .grounding: "\(max(Int(amount.rounded(.up)), 1)) min"
+        case .grounding: "\(max(Int((amount * 100).rounded(.up)), 1)) % av ett kapitel"
         case .calm where amount < 1: "\(max(Int((amount * 60).rounded(.up)), 1)) min"
         default: quantity(amount)
         }
@@ -263,7 +264,7 @@ enum DailyGoalPage {
         case .energy: ("Ingen aktiv energi ännu", "Aktiv energi från klockan och telefonen i Apple Hälsa visas här.")
         case .distance: ("Ingen distans ännu", "Gång och löpning från telefonen och klockan i Apple Hälsa visas här.")
         case .pulse: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här.")
-        case .grounding: ("Inget lyssnat ännu", "Starta ett klipp ovan. Tio minuter om dagen fyller målet.")
+        case .grounding: ("Inget lyssnat ännu", "Starta ett kapitel ovan. Ett helt kapitel om dagen fyller målet.")
         case .calm: ("Ingen puls ännu", "Puls från klockan i Apple Hälsa visas här, natten med.")
         case .hrv: ("Ingen HRV ännu", "HRV visas här när klockan skriver den till Apple Hälsa.")
         }
@@ -275,7 +276,7 @@ enum DailyGoalPage {
         case .energy: "Aktiv energi är det kroppen gör av med utöver vila, enligt klockan och telefonen."
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
         case .pulse: "Minuter med puls över 130 räknas. Målet är minst tio minuter om dagen till att börja med."
-        case .grounding: "Bara tid då klippet spelas med ljud i den öppna appen räknas. Att spola framåt ger ingen tid."
+        case .grounding: "Ett kapitel räknas när du har lyssnat på det från början till slut samma dag, med ljud och i den öppna appen."
         case .calm: "Timmar med puls mellan 40 och 70. Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
         case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
         }
@@ -396,7 +397,7 @@ enum DailyGoalPage {
     }
 
     /// The days from HealthStore: steps with Garmin first, the day's active energy or distance, the pulse minutes or
-    /// calm hours from the watch's pulse, the day's mean HRV, or the minutes listened on this phone.
+    /// calm hours from the watch's pulse, the day's mean HRV, or the chapters heard on this phone.
     @MainActor
     func days(_ health: HealthStore, age: Int?) -> [(date: Date, value: Double)] {
         func history(_ key: String) -> [(date: Date, value: Double)] {
@@ -415,7 +416,7 @@ enum DailyGoalPage {
         case .hrv:
             return Self.hrvDays(health).map { ($0.key, $0.value) }
         case .grounding:
-            return GroundingStore.shared.log.minutes(calendar: .current)
+            return GroundingStore.shared.log.days(calendar: .current)
         }
     }
 

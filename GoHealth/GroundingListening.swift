@@ -1,51 +1,52 @@
 import AVFoundation
-import AVKit
 import SwiftUI
 import UIKit
 
 /**
- Grounding: ten minutes a day of real listening, to a clip in the app. Only the time a clip plays in the open app, with the
- sound on, counts (see `ListeningMeter`). As the minutes fill, five parts of the brain light up in the hologram on top
- (`BrainHologram`). The material on gratitude and stoicism comes later; until then a breathing clip, six breaths a
- minute, is there to try with.
+ Grounding: one chapter a day of "Stoicism morning discipline", heard from start to end (see `GroundingChapter`). Only
+ the time a chapter plays in the open app, with the sound on, counts (see `ListeningMeter`), and only listening on from
+ what was already heard moves it forward. As the chapter goes, the four parts of the brain it works on light up in the
+ hologram on top (`BrainHologram`); each chapter leans on some of them, as gratitude on the vagus nerve.
  */
 
 // MARK: - Material
 
-struct GroundingSession: Identifiable, Equatable {
-    enum Theme: String {
-        case gratitude = "Tacksamhet"
-        case stoicism = "Stoicism"
-        case breathing = "Andning"
-
-        var symbol: String {
-            switch self {
-            case .gratitude: "heart.text.square"
-            case .stoicism: "building.columns"
-            case .breathing: "wind"
-            }
+extension GroundingChapter {
+    /// What the chapter is about, in a word.
+    var theme: String {
+        switch number {
+        case 1: "Morgonen"
+        case 2: "Tacksamhet"
+        case 3: "Självprat"
+        case 4: "Kroppen"
+        case 5: "Fokus"
+        case 6: "Visualisering"
+        case 7: "Stillhet"
+        case 8: "Avsikt"
+        default: "Sammanfattning"
         }
     }
 
-    let id: String
-    let title: String
-    let detail: String
-    let theme: Theme
-    /// nil until the material is in place.
-    let url: URL?
-    /// Starts again from the beginning at the end, for a short clip.
-    var loops = false
-    var isVideo = false
+    /// The parts of the brain the chapter leans on most, the main one first: gratitude and stillness on the vagus
+    /// nerve's calm, kind words to oneself and stillness on the amygdala's alarm, the body on the insula, and focus,
+    /// pictures and intentions on the prefrontal cortex. The closing goes over all of them.
+    var focus: [BrainRegion] {
+        switch number {
+        case 1: [.prefrontal]
+        case 2: [.vagus, .prefrontal]
+        case 3: [.amygdala, .prefrontal]
+        case 4: [.insula, .vagus]
+        case 5: [.prefrontal, .amygdala]
+        case 6: [.prefrontal]
+        case 7: [.amygdala, .vagus, .insula]
+        case 8: [.prefrontal]
+        default: BrainRegion.allCases
+        }
+    }
 
+    /// The sound in the app, when the build has it: the chapters come with Debug builds made where they are.
+    var url: URL? { Bundle.main.url(forResource: file, withExtension: "m4a", subdirectory: "GroundingAudio") }
     var isReady: Bool { url != nil }
-
-    /// Everything Grounding offers, in order. Add the gratitude and stoicism clips here, from the app or from a URL.
-    static let library: [GroundingSession] = [
-        GroundingSession(id: "andning-prov", title: "Lugn andning", detail: "Provklipp · in på fyra, ut på sex",
-                     theme: .breathing, url: Bundle.main.url(forResource: "nerver-prov", withExtension: "m4a"), loops: true),
-        GroundingSession(id: "tacksamhet", title: "Tacksamhet", detail: "Kommer snart", theme: .gratitude, url: nil),
-        GroundingSession(id: "stoicism", title: "Stoicism", detail: "Kommer snart", theme: .stoicism, url: nil)
-    ]
 }
 
 enum GroundingPalette {
@@ -57,17 +58,19 @@ enum GroundingPalette {
 
 // MARK: - Store
 
-/// Listening time per day, kept on the phone. The test profile has a history of its own that is never saved.
+/// Listening per day, kept on the phone. The test profile has a history of its own that is never saved.
 @MainActor
 final class GroundingStore: ObservableObject {
     static let shared = GroundingStore()
     /// Named from when the goal was called Nerver; kept so the time already listened stays.
     private static let key = "nerver.listening.v1"
 
-    @Published private(set) var log = ListeningDays()
-    /// Seconds counted since the last publish; published every ten seconds and at every pause, so the pages behind the
+    /// What the pages show: published every ten seconds of listening and at every pause, so the pages behind the
     /// player do not redraw twice a second.
-    private var pending: TimeInterval = 0
+    @Published private(set) var log = ListeningDays()
+    /// Up to the player's last look.
+    private var live = ListeningDays()
+    private var unpublished: TimeInterval = 0
     private(set) var isBeta: Bool?
     private let calendar = Calendar.current
 
@@ -78,47 +81,61 @@ final class GroundingStore: ObservableObject {
         flush()
         isBeta = beta
         if beta {
-            log = Self.testHistory(calendar: calendar)
+            live = Self.testHistory(calendar: calendar)
         } else if let data = UserDefaults.standard.data(forKey: Self.key),
                   let saved = try? JSONDecoder().decode(ListeningDays.self, from: data) {
-            log = saved
+            live = saved
         } else {
-            log = ListeningDays()
+            live = ListeningDays()
         }
+        log = live
+        unpublished = 0
     }
 
-    /// Today's seconds, those not yet published included.
-    var liveToday: TimeInterval { log.seconds(on: .now, calendar: calendar) + pending }
-    var todayMinutes: Double { log.seconds(on: .now, calendar: calendar) / 60 }
+    /// Today against the goal of one chapter, 0 to 1, up to the last look.
+    var progress: Double { min(live.value(on: .now, calendar: calendar), 1) }
 
-    func add(_ seconds: TimeInterval) {
+    /// How far into the chapter today's listening has come, up to the last look.
+    func reach(_ chapter: GroundingChapter) -> Double { live.reach(chapter.id, on: .now, calendar: calendar) }
+
+    /// The chapter to listen to now.
+    var next: GroundingChapter { GroundingChapter.next(live, now: .now, calendar: calendar) }
+
+    func add(_ seconds: TimeInterval, heard: ClosedRange<Double>?, in chapter: GroundingChapter) {
         guard seconds > 0 else { return }
-        pending += seconds
-        if pending >= 10 { flush() }
+        live.add(seconds, at: .now, calendar: calendar)
+        if let heard { live.hear(chapter.id, heard, at: .now, calendar: calendar) }
+        unpublished += seconds
+        if unpublished >= 10 { flush() }
     }
 
     func flush() {
-        guard pending > 0 else { return }
-        var next = log
-        next.add(pending, at: .now, calendar: calendar)
-        pending = 0
-        log = next
-        if isBeta == false, let data = try? JSONEncoder().encode(next) {
+        unpublished = 0
+        guard live != log else { return }
+        log = live
+        if isBeta == false, let data = try? JSONEncoder().encode(live) {
             UserDefaults.standard.set(data, forKey: Self.key)
         }
     }
 
-    /// Ten weeks of listening for the test profile: most days ten minutes or more, now and then a short day or none, a
-    /// week off in the middle, five days in a row now and six minutes so far today.
+    /// Ten weeks of mornings for the test profile: most days the next chapter to the end, now and then two thirds of
+    /// one or none, a week off in the middle, and today 60 % of the next.
     private static func testHistory(calendar: Calendar) -> ListeningDays {
         var log = ListeningDays()
-        for back in 1..<70 {
-            guard let day = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: .now)) else { continue }
+        let start = calendar.startOfDay(for: .now)
+        for back in (1..<70).reversed() {
+            guard let day = calendar.date(byAdding: .day, value: -back, to: start) else { continue }
             if (30..<37).contains(back) || back == 6 || back == 19 || back == 51 { continue }
-            let minutes = back % 13 == 0 ? 6.5 : 10 + Double((back * 7) % 9)
-            log.add(minutes * 60, at: day.addingTimeInterval(20 * 3600), calendar: calendar)
+            let morning = day.addingTimeInterval(7 * 3600)
+            let chapter = GroundingChapter.next(log, now: morning, calendar: calendar)
+            let heard = back % 13 == 0 ? chapter.duration * 0.66 : chapter.duration
+            log.hear(chapter.id, 0...heard, at: morning, calendar: calendar)
+            log.add(heard, at: morning, calendar: calendar)
         }
-        log.add(6 * 60, at: calendar.startOfDay(for: .now).addingTimeInterval(7 * 3600), calendar: calendar)
+        let morning = start.addingTimeInterval(7 * 3600)
+        let today = GroundingChapter.next(log, now: morning, calendar: calendar)
+        log.hear(today.id, 0...(today.duration * 0.6), at: morning, calendar: calendar)
+        log.add(today.duration * 0.6, at: morning, calendar: calendar)
         return log
     }
 }
@@ -128,18 +145,17 @@ final class GroundingStore: ObservableObject {
 @MainActor
 final class GroundingPlayer: ObservableObject {
     let player = AVPlayer()
-    @Published private(set) var session: GroundingSession?
+    @Published private(set) var chapter: GroundingChapter?
     @Published private(set) var isPlaying = false
     @Published private(set) var position: Double = 0
-    /// When `position` was read, so the brain can breathe smoothly between reads.
-    @Published private(set) var positionDate = Date()
-    @Published private(set) var duration: Double = 0
     /// Why time is not counted right now, if it is not.
     @Published private(set) var hold: String?
 
     private var meter = ListeningMeter()
     private var observer: Any?
     private var ending: NSObjectProtocol?
+    /// Since when the chapter has played without being heard.
+    private var silentSince: TimeInterval?
     private var store: GroundingStore { .shared }
     var isActive = true {
         didSet { if !isActive { pause() } }
@@ -152,13 +168,14 @@ final class GroundingPlayer: ObservableObject {
         }
     }
 
-    func play(_ session: GroundingSession) {
-        guard let url = session.url else { return }
-        if self.session?.id != session.id {
+    /// Plays the chapter from where today's listening of it stopped, a moment before; a finished one from the start.
+    func play(_ chapter: GroundingChapter) {
+        guard let url = chapter.url else { return }
+        let reach = store.reach(chapter)
+        let resume = chapter.isFinished(reach) ? 0 : max(reach - 2, 0)
+        if self.chapter != chapter {
             meter.reset()
-            self.session = session
-            position = 0
-            duration = 0
+            self.chapter = chapter
             let item = AVPlayerItem(url: url)
             player.replaceCurrentItem(with: item)
             if let ending { NotificationCenter.default.removeObserver(ending) }
@@ -166,21 +183,23 @@ final class GroundingPlayer: ObservableObject {
                                                             object: item, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.ended() }
             }
-            Task { [weak self] in
-                let seconds = (try? await item.asset.load(.duration))?.seconds ?? 0
-                if seconds.isFinite { self?.duration = seconds }
-            }
+            seek(resume)
+        } else if !chapter.isFinished(reach), player.currentTime().seconds > reach + ListeningDays.join {
+            // Further on than was heard: back to where the listening stopped.
+            seek(resume)
         }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         player.isMuted = false
         player.play()
         isPlaying = true
+        hold = nil
+        silentSince = nil
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
-    func toggle(_ session: GroundingSession) {
-        if isPlaying && self.session?.id == session.id { pause() } else { play(session) }
+    func toggle(_ chapter: GroundingChapter) {
+        if isPlaying && self.chapter == chapter { pause() } else { play(chapter) }
     }
 
     func pause() {
@@ -188,55 +207,70 @@ final class GroundingPlayer: ObservableObject {
         meter.reset()
         isPlaying = false
         hold = nil
+        silentSince = nil
         store.flush()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
     func back(_ seconds: Double = 15) {
-        let target = max(player.currentTime().seconds - seconds, 0)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        seek(max(player.currentTime().seconds - seconds, 0))
     }
 
     func stop() {
         pause()
         player.replaceCurrentItem(with: nil)
-        session = nil
+        chapter = nil
+        position = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func ended() {
-        if session?.loops == true {
-            player.seek(to: .zero)
-            player.play()
-        } else {
-            pause()
-            player.seek(to: .zero)
-        }
+    private func seek(_ seconds: Double) {
+        meter.reset()
+        position = seconds
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
-    /// Twice a second while the clip moves: how far it has come, and whether that half second counts.
+    private func ended() {
+        pause()
+        seek(0)
+    }
+
+    /// Twice a second while the chapter moves: how far it has come, and whether that half second counts.
     private func look() {
+        guard let chapter else { return }
         let media = player.currentTime().seconds
-        if media.isFinite {
-            position = media
-            positionDate = Date()
-        }
+        if media.isFinite { position = media }
+        let clock = ProcessInfo.processInfo.systemUptime
         let volume = AVAudioSession.sharedInstance().outputVolume
         let playing = player.timeControlStatus == .playing && player.rate > 0
         let audible = !player.isMuted && player.volume > 0 && volume > 0.001
-        hold = !playing || !isPlaying ? nil
-            : !audible ? "Ljudet är avstängt. Höj volymen så räknas tiden."
-            : !isActive ? "Räknas bara när appen är öppen."
-            : nil
-        let before = store.liveToday
-        store.add(meter.tick(clock: ProcessInfo.processInfo.systemUptime, media: media,
-                             listening: playing && audible && isActive))
+        // A chapter playing unheard pauses after a moment, so the listening carries on from where it was heard.
+        if isPlaying && playing && !audible {
+            if let since = silentSince, clock - since >= 2 {
+                pause()
+                hold = "Pausat: ljudet är avstängt. Höj volymen och spela igen."
+                return
+            }
+            silentSince = silentSince ?? clock
+        } else {
+            silentSince = nil
+        }
+        if isPlaying {
+            hold = !playing ? nil
+                : !audible ? "Ljudet är avstängt. Höj volymen så räknas tiden."
+                : !isActive ? "Räknas bara när appen är öppen."
+                : nil
+        }
+        let before = store.progress
+        store.add(meter.tick(clock: clock, media: media, listening: playing && audible && isActive),
+                  heard: meter.heard, in: chapter)
         // A tap each time a part of the brain lights up, and a bigger one at the goal.
-        let step = ListeningMeter.goal / Double(BrainRegion.allCases.count)
-        if before < ListeningMeter.goal && store.liveToday >= ListeningMeter.goal {
+        let after = store.progress
+        let parts = Double(BrainRegion.allCases.count)
+        if before < 1 && after >= 1 {
             store.flush()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-        } else if before < ListeningMeter.goal, Int(store.liveToday / step) > Int(before / step) {
+        } else if Int(after * parts) > Int(before * parts) {
             store.flush()
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
@@ -245,8 +279,8 @@ final class GroundingPlayer: ObservableObject {
 
 // MARK: - Panel
 
-/// The top of the Grounding page: the brain lighting up as today's ten minutes fill, the clip to listen to, what each
-/// part does, what grounding is, and the material.
+/// The top of the Grounding page: the brain lighting up as today's chapter is heard, the player, what each part does
+/// and which chapters lean on it, what grounding is, and the chapters.
 struct GroundingPanel: View {
     @StateObject private var player = GroundingPlayer()
     @ObservedObject private var store = GroundingStore.shared
@@ -256,11 +290,11 @@ struct GroundingPanel: View {
     private var accent: Color { GroundingPalette.accent }
 
     var body: some View {
-        let today = store.liveToday
-        let progress = min(today / ListeningMeter.goal, 1)
+        let progress = store.progress
+        let chapter = player.chapter ?? store.next
         VStack(spacing: 12) {
-            hero(today: today, progress: progress)
-            regions(today: today, progress: progress)
+            hero(chapter, progress: progress)
+            regions(chapter, progress: progress)
             about
             library
         }
@@ -268,13 +302,20 @@ struct GroundingPanel: View {
         .onDisappear { player.stop() }
     }
 
+    /// Plays or pauses, and turns the brain to the part the chapter leans on most when it starts.
+    private func toggle(_ chapter: GroundingChapter) {
+        let starts = !(player.isPlaying && player.chapter == chapter)
+        player.toggle(chapter)
+        if starts && player.isPlaying {
+            withAnimation(.easeInOut(duration: 0.25)) { selected = chapter.focus.first }
+        }
+    }
+
     // The brain, the bar of four parts and the player.
-    private func hero(today: TimeInterval, progress: Double) -> some View {
+    private func hero(_ chapter: GroundingChapter, progress: Double) -> some View {
         let lit = BrainRegion.allCases.filter { $0.activation(progress) >= 1 }.count
         let all = BrainRegion.allCases.count
-        let session = player.session ?? GroundingSession.library.first { $0.isReady }
-        let breathing: (position: Double, at: Date)? = player.isPlaying && player.session?.theme == .breathing
-            ? (player.position, player.positionDate) : nil
+        let reach = store.reach(chapter)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 PanelLabel("Din hjärna idag")
@@ -288,12 +329,7 @@ struct GroundingPanel: View {
             ZStack {
                 RadialGradient(colors: [accent.opacity(0.10), accent.opacity(0)], center: .center,
                                startRadius: 0, endRadius: 220)
-                if let session, session.isVideo, player.session == session {
-                    PlayerSurface(player: player.player)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                } else {
-                    BrainHologram(progress: progress, breathing: breathing, selected: $selected)
-                }
+                BrainHologram(progress: progress, selected: $selected)
             }
             .frame(height: 390)
             .padding(.horizontal, -6)
@@ -302,25 +338,26 @@ struct GroundingPanel: View {
                 GroundingBar(progress: progress)
                 HStack(alignment: .lastTextBaseline) {
                     HStack(alignment: .lastTextBaseline, spacing: 5) {
-                        Text(Self.clock(today))
+                        Text(Self.clock(reach))
                             .font(.system(size: 28, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .contentTransition(.numericText())
-                        Text("av 10 min")
+                        Text("av \(Self.clock(chapter.duration))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(progress >= 1 ? "Dagens mål är nått" : "\(Self.clock((ListeningMeter.goal - today).rounded(.up))) kvar")
+                    Text(progress >= 1 ? "Dagens mål är nått"
+                         : "\(Self.clock((chapter.duration - reach).rounded(.up))) kvar av kapitlet")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(progress >= 1 ? accent : .secondary)
                         .monospacedDigit()
                 }
             }
 
-            if let session { controls(session) }
+            controls(chapter, reach: reach)
 
-            Label(player.hold ?? "Bara riktig uppspelning med ljud räknas.",
+            Label(player.hold ?? "Ett helt kapitel om dagen, med ljud, fyller målet.",
                   systemImage: player.hold == nil ? "ear" : "speaker.slash.fill")
                 .font(.caption2)
                 .foregroundStyle(player.hold == nil ? Color.secondary : Color(red: 0.80, green: 0.42, blue: 0.05))
@@ -329,52 +366,63 @@ struct GroundingPanel: View {
         .goalPanel()
     }
 
-    private func controls(_ session: GroundingSession) -> some View {
-        let current = player.session == session
+    private func controls(_ chapter: GroundingChapter, reach: Double) -> some View {
+        let current = player.chapter == chapter
+        let at = current ? player.position : chapter.isFinished(reach) ? 0 : reach
         return HStack(spacing: 14) {
-            Button { player.toggle(session) } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+            Button { toggle(chapter) } label: {
+                Image(systemName: current && player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
                     .background(LinearGradient(colors: [accent.opacity(0.85), accent], startPoint: .top, endPoint: .bottom),
                                 in: Circle())
                     .shadow(color: accent.opacity(0.3), radius: 8, y: 3)
+                    .opacity(chapter.isReady ? 1 : 0.4)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .accessibilityLabel(player.isPlaying ? "Pausa" : "Spela")
+            .disabled(!chapter.isReady)
+            .accessibilityLabel(current && player.isPlaying ? "Pausa" : "Spela kapitel \(chapter.number)")
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(session.title)
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(current && player.duration > 0
-                         ? "\(Self.clock(player.position)) / \(Self.clock(player.duration))"
-                         : session.detail.components(separatedBy: " · ").first ?? session.detail)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Kapitel \(chapter.number) · \(chapter.theme)".uppercased())
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(accent)
+                        Text(chapter.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 6)
+                    Text(chapter.isReady ? "\(Self.clock(at)) / \(Self.clock(chapter.duration))" : "Saknas")
                         .font(.caption2)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                ProgressView(value: current && player.duration > 0 ? min(player.position / player.duration, 1) : 0)
+                ProgressView(value: min(at / chapter.duration, 1))
                     .tint(accent)
             }
             Button { player.back() } label: {
                 Image(systemName: "gobackward.15")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(player.session == nil ? Color.secondary.opacity(0.4) : GoalStyle.ink)
+                    .foregroundStyle(current ? GoalStyle.ink : Color.secondary.opacity(0.4))
                     .frame(width: 40, height: 44)
             }
-            .disabled(player.session == nil)
+            .disabled(!current)
             .accessibilityLabel("15 sekunder bakåt")
         }
     }
 
-    // The four parts: a row to choose from and what the chosen one does.
-    private func regions(today: TimeInterval, progress: Double) -> some View {
+    // The four parts: a row to choose from, what the chosen one does and the chapters that lean on it.
+    private func regions(_ chapter: GroundingChapter, progress: Double) -> some View {
         let shown = selected ?? BrainRegion.allCases.first { $0.activation(progress) < 1 } ?? .insula
         let color = BrainRenderer.color(shown.rgb)
         let activation = shown.activation(progress)
+        // The chapters that lean on it first; the closing goes over all four.
+        let chapters = GroundingChapter.all.filter { $0.focus.first == shown && $0.focus.count < BrainRegion.allCases.count }
         return VStack(alignment: .leading, spacing: 14) {
             PanelLabel("Det du tränar")
             HStack(spacing: 0) {
@@ -400,11 +448,16 @@ struct GroundingPanel: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Label(regionStatus(shown, activation: activation, today: today),
+                    Label((chapters.count == 1 ? "Mest i kapitlet om " : "Mest i kapitlen om ")
+                          + Self.list(chapters.map { $0.theme.lowercased() }), systemImage: "headphones")
+                        .font(.caption)
+                        .foregroundStyle(GoalStyle.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                    Label(regionStatus(shown, activation: activation, chapter: chapter),
                           systemImage: activation >= 1 ? "checkmark.circle.fill" : "clock")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(activation >= 1 ? color : .secondary)
-                        .padding(.top, 2)
                 }
             }
             .id(shown)
@@ -448,9 +501,11 @@ struct GroundingPanel: View {
         .accessibilityAddTraits(shown ? .isSelected : [])
     }
 
-    private func regionStatus(_ region: BrainRegion, activation: Double, today: TimeInterval) -> String {
+    /// When the part lights up: after its quarter of the chapter.
+    private func regionStatus(_ region: BrainRegion, activation: Double, chapter: GroundingChapter) -> String {
         if activation >= 1 { return region == .amygdala ? "Larmet är dämpat idag" : "Aktiv idag" }
-        let left = Double(region.rawValue + 1) * ListeningMeter.goal / Double(BrainRegion.allCases.count) - today
+        let share = Double(region.rawValue + 1) / Double(BrainRegion.allCases.count)
+        let left = max(share * chapter.duration - store.reach(chapter), 0)
         return "Tänds om \(Self.clock(left.rounded(.up))) lyssning"
     }
 
@@ -490,45 +545,24 @@ struct GroundingPanel: View {
         .goalPanel()
     }
 
+    // The nine chapters, each with what it is about and the parts it leans on.
     private var library: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PanelLabel("Material")
-            ForEach(GroundingSession.library) { session in
-                let current = player.session == session
-                Button { player.toggle(session) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: session.theme.symbol)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(session.isReady ? .white : accent.opacity(0.5))
-                            .frame(width: 38, height: 38)
-                            .background(session.isReady ? accent : accent.opacity(0.08),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(session.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(session.isReady ? GoalStyle.ink : .secondary)
-                            Text(session.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if session.isReady {
-                            Image(systemName: current && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 26))
-                                .foregroundStyle(accent)
-                        } else {
-                            Image(systemName: "clock")
-                                .font(.footnote)
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!session.isReady)
-                if session != GroundingSession.library.last { Divider() }
+        let missing = !GroundingChapter.all.contains { $0.isReady }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                PanelLabel("Stoisk morgondisciplin")
+                Spacer()
+                Text("9 kapitel · engelska")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            Text("Hjärnbilden är en illustration av områden som grounding riktar sig mot, inte en mätning av din hjärna.")
+            ForEach(GroundingChapter.all) { chapter in
+                row(chapter)
+                if chapter != GroundingChapter.all.last { Divider() }
+            }
+            Text(missing
+                 ? "Ljudet finns inte i den här versionen av appen."
+                 : "Hjärnbilden är en illustration av områden som kapitlen riktar sig mot, inte en mätning av din hjärna.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .padding(.top, 2)
@@ -536,14 +570,75 @@ struct GroundingPanel: View {
         .goalPanel()
     }
 
+    private func row(_ chapter: GroundingChapter) -> some View {
+        let current = player.chapter == chapter
+        let reach = store.reach(chapter)
+        let done = chapter.isFinished(reach)
+        let detail = done ? "Lyssnat idag"
+            : reach > 0 ? "\(Self.clock(reach)) av \(Self.clock(chapter.duration)) idag"
+            : "\(Self.clock(chapter.duration)) · \(chapter.theme)"
+        return Button { toggle(chapter) } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(done ? accent : accent.opacity(chapter.isReady ? 0.1 : 0.05))
+                    if done {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else {
+                        Text("\(chapter.number)")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(accent.opacity(chapter.isReady ? 1 : 0.5))
+                    }
+                }
+                .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chapter.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(chapter.isReady ? GoalStyle.ink : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    HStack(spacing: 6) {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(done ? accent : .secondary)
+                            .monospacedDigit()
+                        HStack(spacing: 3) {
+                            ForEach(chapter.focus) { region in
+                                Circle().fill(BrainRenderer.color(region.rgb)).frame(width: 6, height: 6)
+                            }
+                        }
+                    }
+                }
+                Spacer()
+                if chapter.isReady {
+                    Image(systemName: current && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(accent)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!chapter.isReady)
+        .accessibilityLabel("Kapitel \(chapter.number), \(chapter.title), \(detail)")
+    }
+
     /// "4:05".
     static func clock(_ seconds: Double) -> String {
         let whole = max(Int(seconds.rounded(.down)), 0)
         return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
+
+    /// "morgonen, fokus och avsikt".
+    static func list(_ words: [String]) -> String {
+        guard words.count > 1 else { return words.first ?? "" }
+        return words.dropLast().joined(separator: ", ") + " och " + words[words.count - 1]
+    }
 }
 
-/// Today's ten minutes as five parts, one per part of the brain, each filling over its two minutes.
+/// Today's chapter as four parts, one per part of the brain, each filling over its quarter.
 struct GroundingBar: View {
     let progress: Double
 
@@ -565,26 +660,5 @@ struct GroundingBar: View {
         .animation(.easeOut(duration: 0.5), value: progress)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Grounding idag: \(Int((progress * 100).rounded())) procent")
-    }
-}
-
-/// A video clip without the system's controls, so the time can only be listened to, not skipped.
-private struct PlayerSurface: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> PlayerView {
-        let view = PlayerView()
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
-        return view
-    }
-
-    func updateUIView(_ view: PlayerView, context: Context) {
-        view.playerLayer.player = player
-    }
-
-    final class PlayerView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 }

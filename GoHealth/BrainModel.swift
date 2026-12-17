@@ -218,8 +218,8 @@ struct Ellipsoid {
     }
 }
 
-/// The four parts of the brain and nervous system that Grounding works on, in the order they light up as today's ten
-/// minutes fill: two and a half minutes each.
+/// The four parts of the brain and nervous system that Grounding works on, in the order they light up as today's
+/// chapter is heard: a quarter of it each.
 enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
     case amygdala, prefrontal, vagus, insula
 
@@ -297,7 +297,7 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// How lit the region is, 0 to 1, when `progress` of today's goal is done: an equal share of the ten minutes each,
+    /// How lit the region is, 0 to 1, when `progress` of today's goal is done: an equal share of the chapter each,
     /// in order.
     func activation(_ progress: Double) -> Double {
         min(max(progress * Double(Self.allCases.count) - Double(rawValue), 0), 1)

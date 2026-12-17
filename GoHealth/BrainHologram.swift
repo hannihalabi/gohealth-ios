@@ -3,13 +3,13 @@ import simd
 
 /**
  Grounding's brain as a hologram: the grey bust from Hem, see-through, turning slowly, with the brain inside. The four
- parts that grounding works on light up in turn as today's ten minutes fill; the amygdala starts as a red alarm and
+ parts that grounding works on light up in turn as today's chapter is heard; the amygdala starts as a red alarm and
  calms. It turns by itself; a tap on a label turns to that part.
  */
 struct BrainHologram: View {
     /// Today's share of the goal, 0 to 1.
     let progress: Double
-    /// The breathing clip's position, for the head to breathe with it; nil when it is not playing.
+    /// A breathing exercise's position, for the head to breathe with it; nil when none plays.
     var breathing: (position: Double, at: Date)?
     @Binding var selected: BrainRegion?
 

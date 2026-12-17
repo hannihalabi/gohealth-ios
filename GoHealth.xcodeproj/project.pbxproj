@@ -53,7 +53,6 @@
 		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
 		EBFFD6000000000000000001 /* HeartHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* HeartHologram.swift */; };
 		EBFFD3000000000000000001 /* BrainHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD3000000000000000002 /* BrainHologram.swift */; };
-		EBFFD1000000000000000001 /* nerver-prov.m4a in Resources */ = {isa = PBXBuildFile; fileRef = EBFFD1000000000000000002 /* nerver-prov.m4a */; };
 		EBFFC9000000000000000001 /* DetailPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFC9000000000000000002 /* DetailPanels.swift */; };
 		EBFFCA000000000000000001 /* DailyLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCA000000000000000002 /* DailyLog.swift */; };
 		EBFFCB000000000000000001 /* DailyGoalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCB000000000000000002 /* DailyGoalDetailView.swift */; };
@@ -125,7 +124,6 @@
 		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
 		EBFFD6000000000000000002 /* HeartHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartHologram.swift; sourceTree = "<group>"; };
 		EBFFD3000000000000000002 /* BrainHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainHologram.swift; sourceTree = "<group>"; };
-		EBFFD1000000000000000002 /* nerver-prov.m4a */ = {isa = PBXFileReference; lastKnownFileType = file; path = "nerver-prov.m4a"; sourceTree = "<group>"; };
 		EBFFC9000000000000000002 /* DetailPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailPanels.swift; sourceTree = "<group>"; };
 		EBFFCA000000000000000002 /* DailyLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLog.swift; sourceTree = "<group>"; };
 		EBFFCB000000000000000002 /* DailyGoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyGoalDetailView.swift; sourceTree = "<group>"; };
@@ -218,7 +216,6 @@
 				EBFFCE000000000000000002 /* PulseSessionChart.swift */,
 				EBFFCF000000000000000002 /* RecoveryGoals.swift */,
 				EBFFD0000000000000000002 /* GroundingListening.swift */,
-				EBFFD1000000000000000002 /* nerver-prov.m4a */,
 				EBFFD2000000000000000002 /* BrainModel.swift */,
 				EBFFD3000000000000000002 /* BrainHologram.swift */,
 				EBFFD4000000000000000002 /* Hologram.swift */,
@@ -263,6 +260,7 @@
 				E2AA269EB967A8853A258BFA /* Frameworks */,
 				41D311A605520FC7B8B9A980 /* Resources */,
 				EBAA07000000000000000001 /* Copy offline test images (Debug only) */,
+				EBAA07000000000000000002 /* Copy Grounding chapters (Debug only) */,
 			);
 			buildRules = (
 			);
@@ -323,7 +321,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */,
-				EBFFD1000000000000000001 /* nerver-prov.m4a in Resources */,
 				0B429B75309EC6A700FB37C4 /* Assets.xcassets in Resources */,
 				AABBCCDDEE00000000000003 /* RecoveryDemo in Resources */,
 			);
@@ -353,6 +350,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"${SRCROOT}/scripts/copy-radiology-demo.sh\"";
+			showEnvVarsInLog = 0;
+		};
+		EBAA07000000000000000002 /* Copy Grounding chapters (Debug only) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"$(SRCROOT)/scripts/grounding-audio-inputs.xcfilelist",
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/copy-grounding-audio.sh",
+			);
+			name = "Copy Grounding chapters (Debug only)";
+			outputFileListPaths = (
+				"$(SRCROOT)/scripts/grounding-audio-outputs.xcfilelist",
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/copy-grounding-audio.sh\"";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -479,7 +499,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -554,7 +574,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 30;
+				CURRENT_PROJECT_VERSION = 31;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
