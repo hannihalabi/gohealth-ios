@@ -122,13 +122,11 @@ enum BrainRenderer {
     static func inhaling(_ position: Double) -> Bool { position.truncatingRemainder(dividingBy: 10) < 4 }
 
     static func status(_ region: BrainRegion, _ activation: Double) -> String {
-        switch (region, activation) {
-        case (.amygdala, 0): "Larm på"
-        case (.amygdala, 1...): "Lugn"
-        case (.amygdala, _): "Lugnar \(Int(activation * 100)) %"
-        case (_, 0): "Låst"
-        case (_, 1...): "Aktiv"
-        default: "\(Int(activation * 100)) %"
+        switch (region, activation >= 1) {
+        case (.amygdala, false): "Larm på"
+        case (.amygdala, true): "Lugn"
+        case (_, false): "Låst"
+        case (_, true): "Aktiv"
         }
     }
 

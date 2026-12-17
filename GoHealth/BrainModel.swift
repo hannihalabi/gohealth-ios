@@ -268,6 +268,20 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// Why listening, and gratitude above all, matters for it.
+    var listening: String {
+        switch self {
+        case .amygdala:
+            "Tacksamhet flyttar uppmärksamheten från hot till det som är tryggt och bra. Det ger larmet färre skäl att dra igång."
+        case .prefrontal:
+            "Att lyssna aktivt, utan att göra något annat, tränar fokus. Du väljer vad du tänker på i stället för att följa varje impuls."
+        case .vagus:
+            "Ett lugnt tempo och tacksamhet hör ihop med kroppens vila. Det kan märkas som lägre puls och högre HRV över tid."
+        case .insula:
+            "När du lyssnar i stillhet märker du lättare hur kroppen känns: andningen, spänningar och hjärtslagen."
+        }
+    }
+
     var symbol: String {
         switch self {
         case .amygdala: "bell.badge"
@@ -297,10 +311,10 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// How lit the region is, 0 to 1, when `progress` of today's goal is done: an equal share of the chapter each,
-    /// in order.
+    /// Whether the region is lit, 0 or 1, when `progress` of today's chapter is heard: each lights at once when its
+    /// quarter is done, in order, and none charges up bit by bit.
     func activation(_ progress: Double) -> Double {
-        min(max(progress * Double(Self.allCases.count) - Double(rawValue), 0), 1)
+        progress * Double(Self.allCases.count) >= Double(rawValue + 1) ? 1 : 0
     }
 }
 

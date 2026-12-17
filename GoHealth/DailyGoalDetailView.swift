@@ -5,9 +5,9 @@ import SwiftUI
  A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or Pulsminuter under Fysisk aktivitet,
  Grounding, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
  bests and the year so far, the days over 30 days, 12 weeks or 12 months, the best weekdays, how the days spread over four
- levels, and every day as a list. Grounding has its player on top, Pulsminuter its pulse through the day. Each panel comes
- alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has them, Garmin's steps first while the
- watch is worn; Grounding's from this phone.
+ levels, and every day as a list; Pulsminuter has its pulse through the day on top. Grounding has only its brain,
+ player and chapters. Each panel comes alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has
+ them, Garmin's steps first while the watch is worn.
  */
 struct DailyGoalDetailView: View {
     @ObservedObject var health: HealthStore
@@ -22,7 +22,7 @@ struct DailyGoalDetailView: View {
         let log = DailyLog(days: page.days(health, age: age), goal: goal, edges: page.edges(goal), now: .now,
                            calendar: .current)
         ScrollView {
-            // The player outside the lazy stack, so scrolling down to the history does not stop the clip.
+            // The player outside the lazy stack, so scrolling down to the chapters does not stop it.
             if page == .grounding {
                 GroundingPanel()
                     .padding([.horizontal, .top], 16)
@@ -31,7 +31,10 @@ struct DailyGoalDetailView: View {
                     .frame(maxWidth: .infinity)
             }
             LazyVStack(alignment: .leading, spacing: 12) {
-                if log.isEmpty {
+                // Grounding is its brain, player and chapters alone.
+                if page == .grounding {
+                    EmptyView()
+                } else if log.isEmpty {
                     ContentUnavailableView(page.empty.title, systemImage: page.symbol, description: Text(page.empty.text))
                         .padding(.top, 40)
                 } else {
@@ -51,8 +54,10 @@ struct DailyGoalDetailView: View {
                     GoalLevelsPanel(page: page, log: log)
                         .modifier(PanelEntrance())
                 }
-                allDays
-                    .modifier(PanelEntrance())
+                if page != .grounding {
+                    allDays
+                        .modifier(PanelEntrance())
+                }
                 if isBeta {
                     Text("Testdata")
                         .font(.caption2)

@@ -279,8 +279,8 @@ final class GroundingPlayer: ObservableObject {
 
 // MARK: - Panel
 
-/// The top of the Grounding page: the brain lighting up as today's chapter is heard, the player, what each part does
-/// and which chapters lean on it, what grounding is, and the chapters.
+/// The Grounding page: the brain lighting up as today's chapter is heard, the player, what each part does and why
+/// listening helps it, and the chapters.
 struct GroundingPanel: View {
     @StateObject private var player = GroundingPlayer()
     @ObservedObject private var store = GroundingStore.shared
@@ -294,8 +294,7 @@ struct GroundingPanel: View {
         let chapter = player.chapter ?? store.next
         VStack(spacing: 12) {
             hero(chapter, progress: progress)
-            regions(chapter, progress: progress)
-            about
+            regions(chapter)
             library
         }
         .onChange(of: scenePhase) { _, phase in player.isActive = phase == .active }
@@ -357,7 +356,7 @@ struct GroundingPanel: View {
 
             controls(chapter, reach: reach)
 
-            Label(player.hold ?? "Ett helt kapitel om dagen, med ljud, fyller målet.",
+            Label(player.hold ?? "Ett helt kapitel om dagen fyller målet. Bara aktivt lyssnande räknas.",
                   systemImage: player.hold == nil ? "ear" : "speaker.slash.fill")
                 .font(.caption2)
                 .foregroundStyle(player.hold == nil ? Color.secondary : Color(red: 0.80, green: 0.42, blue: 0.05))
@@ -416,18 +415,18 @@ struct GroundingPanel: View {
         }
     }
 
-    // The four parts: a row to choose from, what the chosen one does and the chapters that lean on it.
-    private func regions(_ chapter: GroundingChapter, progress: Double) -> some View {
-        let shown = selected ?? BrainRegion.allCases.first { $0.activation(progress) < 1 } ?? .insula
+    // The four parts as an explanation: a row to choose from, what the chosen one does, why listening helps it and
+    // the chapters that lean on it. The chapter playing shows its main part.
+    private func regions(_ chapter: GroundingChapter) -> some View {
+        let shown = selected ?? chapter.focus.first ?? .vagus
         let color = BrainRenderer.color(shown.rgb)
-        let activation = shown.activation(progress)
         // The chapters that lean on it first; the closing goes over all four.
         let chapters = GroundingChapter.all.filter { $0.focus.first == shown && $0.focus.count < BrainRegion.allCases.count }
         return VStack(alignment: .leading, spacing: 14) {
             PanelLabel("Det du tränar")
             HStack(spacing: 0) {
                 ForEach(BrainRegion.allCases) { region in
-                    chip(region, progress: progress, shown: region == shown)
+                    chip(region, shown: region == shown)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -437,56 +436,50 @@ struct GroundingPanel: View {
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .background(color, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(shown.role.uppercased())
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.7)
-                        .foregroundStyle(color)
-                    Text(shown.title)
-                        .font(.headline)
-                    Text(shown.text)
+                VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(shown.role.uppercased())
+                            .font(.caption2.weight(.bold))
+                            .tracking(0.7)
+                            .foregroundStyle(color)
+                        Text(shown.title)
+                            .font(.headline)
+                        Text(shown.text)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(shown.listening)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Label((chapters.count == 1 ? "Mest i kapitlet om " : "Mest i kapitlen om ")
-                          + Self.list(chapters.map { $0.theme.lowercased() }), systemImage: "headphones")
-                        .font(.caption)
                         .foregroundStyle(GoalStyle.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 2)
-                    Label(regionStatus(shown, activation: activation, chapter: chapter),
-                          systemImage: activation >= 1 ? "checkmark.circle.fill" : "clock")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(activation >= 1 ? color : .secondary)
+                    if !chapters.isEmpty {
+                        Label((chapters.count == 1 ? "Mest i kapitlet om " : "Mest i kapitlen om ")
+                              + Self.list(chapters.map { $0.theme.lowercased() }), systemImage: "headphones")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .id(shown)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .transition(.opacity)
         }
         .animation(.easeInOut(duration: 0.25), value: shown)
         .goalPanel()
     }
 
-    private func chip(_ region: BrainRegion, progress: Double, shown: Bool) -> some View {
-        let activation = region.activation(progress)
+    private func chip(_ region: BrainRegion, shown: Bool) -> some View {
         let color = BrainRenderer.color(region.rgb)
         return Button {
-            withAnimation(.easeInOut(duration: 0.25)) { selected = selected == region ? nil : region }
+            withAnimation(.easeInOut(duration: 0.25)) { selected = region }
         } label: {
             VStack(spacing: 5) {
-                ZStack {
-                    Circle().fill(activation >= 1 ? color : color.opacity(0.1))
-                    Circle()
-                        .trim(from: 0, to: activation)
-                        .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(-3)
-                    Image(systemName: region.symbol)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(activation >= 1 ? .white : color)
-                }
-                .frame(width: 40, height: 40)
-                .overlay { if shown { Circle().strokeBorder(GoalStyle.ink.opacity(0.7), lineWidth: 1.5).padding(-7) } }
+                Image(systemName: region.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(shown ? .white : color)
+                    .frame(width: 40, height: 40)
+                    .background(shown ? color : color.opacity(0.1), in: Circle())
                 Text(region.short)
                     .font(.system(size: 10, weight: shown ? .semibold : .regular))
                     .foregroundStyle(shown ? GoalStyle.ink : .secondary)
@@ -497,52 +490,8 @@ struct GroundingPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(region.title), \(BrainRenderer.status(region, activation))")
+        .accessibilityLabel(region.title)
         .accessibilityAddTraits(shown ? .isSelected : [])
-    }
-
-    /// When the part lights up: after its quarter of the chapter.
-    private func regionStatus(_ region: BrainRegion, activation: Double, chapter: GroundingChapter) -> String {
-        if activation >= 1 { return region == .amygdala ? "Larmet är dämpat idag" : "Aktiv idag" }
-        let share = Double(region.rawValue + 1) / Double(BrainRegion.allCases.count)
-        let left = max(share * chapter.duration - store.reach(chapter), 0)
-        return "Tänds om \(Self.clock(left.rounded(.up))) lyssning"
-    }
-
-    /// One colour for each sense in 5-4-3-2-1: the four parts' own, then amber.
-    private static let senseColors: [SIMD3<Float>] = BrainRegion.allCases.map(\.rgb) + [[0.86, 0.52, 0.14]]
-
-    // What grounding is, short, with the 5-4-3-2-1 exercise.
-    private var about: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PanelLabel("Vad är grounding?")
-            Text("Att förankra sig i nuet genom kroppen och sinnena. Du flyttar uppmärksamheten från oro och tankar till det du ser, hör och känner just nu, som fötterna mot golvet. Det kan dämpa stresspåslaget och väcka kroppens broms.")
-                .font(.footnote)
-                .foregroundStyle(GoalStyle.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                ForEach(Array([("5", "ser"), ("4", "känner"), ("3", "hör"), ("2", "luktar"), ("1", "smakar")].enumerated()),
-                        id: \.offset) { index, item in
-                    VStack(spacing: 1) {
-                        Text(item.0)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundStyle(BrainRenderer.color(Self.senseColors[index]))
-                        Text(item.1)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Text("Övningen 5-4-3-2-1: lägg märke till fem saker du ser, fyra du känner, tre du hör, två du luktar och en du smakar.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .goalPanel()
     }
 
     // The nine chapters, each with what it is about and the parts it leans on.
@@ -638,7 +587,7 @@ struct GroundingPanel: View {
     }
 }
 
-/// Today's chapter as four parts, one per part of the brain, each filling over its quarter.
+/// Today's chapter as four parts, one per part of the brain, each filling over its quarter of the chapter.
 struct GroundingBar: View {
     let progress: Double
 
@@ -651,7 +600,7 @@ struct GroundingBar: View {
                         Capsule().fill(color.opacity(0.14))
                         Capsule()
                             .fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: geometry.size.width * region.activation(progress))
+                            .frame(width: geometry.size.width * Self.fill(region, progress))
                     }
                 }
                 .frame(height: 8)
@@ -660,5 +609,10 @@ struct GroundingBar: View {
         .animation(.easeOut(duration: 0.5), value: progress)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Grounding idag: \(Int((progress * 100).rounded())) procent")
+    }
+
+    /// How much of the part's quarter is heard, 0 to 1.
+    static func fill(_ region: BrainRegion, _ progress: Double) -> Double {
+        min(max(progress * Double(BrainRegion.allCases.count) - Double(region.rawValue), 0), 1)
     }
 }
