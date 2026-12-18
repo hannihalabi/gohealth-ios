@@ -325,7 +325,7 @@ struct SleepDetailView: View {
     @ViewBuilder
     private func bodyPanel(_ night: SleepNight) -> some View {
         let window = night.start...night.end
-        let pulse = health.heartRateHistory.filter { window.contains($0.date) }.map(\.beatsPerMinute)
+        let pulse = health.pulse(from: night.start, to: night.end.addingTimeInterval(0.001)).map(\.bpm)
         let candidates: [(title: String, value: String, detail: String?)?] = [
             pulse.isEmpty ? nil : ("Puls", "\(Int(mean(pulse).rounded())) slag/min",
                                    "lägst \(Int((pulse.min() ?? 0).rounded()))"),

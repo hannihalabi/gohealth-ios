@@ -41,6 +41,8 @@ struct BrainModel {
     /// The bust from the top of the head to the shoulders' fade.
     static let top: Float = 1.22
     static let bottom: Float = -1.92
+    /// The whole bust, turned so both its face and its side show.
+    static let resting = HologramPose(yaw: 0.45, center: [0, (top + bottom) / 2, 0], zoom: 1)
 
     // The bust: cranium, face, chin, nose, brow, ears, neck and shoulders.
     static let head: [Ellipsoid] = [
@@ -301,13 +303,13 @@ enum BrainRegion: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// Where the camera turns to show it, as a turn about the vertical axis in radians.
-    var yaw: Float {
+    /// How the hologram is seen while the region is chosen: the region in the middle and closer, turned to show it.
+    var pose: HologramPose {
         switch self {
-        case .amygdala: 0.95
-        case .prefrontal: 0.45
-        case .vagus: 0.6
-        case .insula: 1.35
+        case .amygdala: HologramPose(yaw: 0.95, center: [0, 0.06, 0.12], zoom: 1.6)
+        case .prefrontal: HologramPose(yaw: 0.45, center: [0, 0.34, 0.28], zoom: 1.6)
+        case .vagus: HologramPose(yaw: 0.6, center: [0, -0.85, -0.04], zoom: 1.45)
+        case .insula: HologramPose(yaw: 1.35, center: [0, 0.2, 0.1], zoom: 1.6)
         }
     }
 

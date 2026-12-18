@@ -42,6 +42,27 @@ struct PulseSample: Equatable {
     let bpm: Double
 }
 
+/// Finds a day in a long history without going through all of it: years from a watch are hundreds of thousands of
+/// readings, and Aktivitet only needs today's.
+enum PulseHistory {
+    /// The readings from `start` up to, but not at, `end`. `readings` must be newest first, as Apple Hälsa gives them.
+    static func slice<Reading>(_ readings: [Reading], from start: Date, to end: Date,
+                               date: (Reading) -> Date) -> ArraySlice<Reading> {
+        /// The first reading older than `limit`, by halving.
+        func firstBefore(_ limit: Date) -> Int {
+            var low = 0, high = readings.count
+            while low < high {
+                let middle = (low + high) / 2
+                if date(readings[middle]) < limit { high = middle } else { low = middle + 1 }
+            }
+            return low
+        }
+        guard start < end else { return readings[0..<0] }
+        let first = firstBefore(end)
+        return readings[first..<max(first, firstBefore(start))]
+    }
+}
+
 /// The pulse through a day, or through one workout, in detail.
 struct PulseDay {
     /// The readings, oldest first.

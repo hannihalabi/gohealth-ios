@@ -66,6 +66,15 @@ enum PulseMinutesTests {
         check(thin.count == 100 && thin.contains { $0.bpm == 190 }, "a hundred points, the peak kept")
         check(PulseMinutesLog.thinned(run, to: 100).count == 3, "few readings stay as they are")
 
+        // A day cut out of a long history by halving is the same as going through all of it.
+        let history = (0..<5_000).map { pulse(at(9, 18).addingTimeInterval(-Double($0 / 2) * 600), 60 + Double($0 % 40)) }
+        for (from, to) in [(at(9, 0), at(10, 0)), (at(8, 0), at(9, 0)), (at(9, 18), at(9, 19)), (at(9, 12), at(9, 12, 10)),
+                           (at(10, 0), at(11, 0)), (at(9, 0).addingTimeInterval(-86_400 * 400), at(10, 0)), (at(9, 5), at(9, 4))] {
+            let all = history.filter { $0.date >= from && $0.date < to }
+            check(Array(PulseHistory.slice(history, from: from, to: to, date: \.date)) == all, "\(from)–\(to): \(all.count) readings")
+        }
+        check(PulseHistory.slice([PulseSample](), from: at(9, 0), to: at(10, 0), date: \.date).isEmpty, "no history, no readings")
+
         print("Pulse minute tests passed.")
     }
 }

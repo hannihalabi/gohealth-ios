@@ -1,8 +1,9 @@
+import CoreGraphics
 import Foundation
 import simd
 
 // Run from the repository root with
-// swiftc -parse-as-library GoHealth/BrainModel.swift GoHealth/HeartModel.swift Tests/HeartModelTests.swift
+// swiftc -parse-as-library GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift Tests/HeartModelTests.swift
 @main
 enum HeartModelTests {
     static func main() {
@@ -38,11 +39,33 @@ enum HeartModelTests {
         check(HeartModel.vessels.allSatisfy { $0.length > 0.03 }, "no vessel too short to see")
         // Each label points at its own part: the heart's at the heart, the lungs' into a lung or the windpipe.
         for measure in CirculationMeasure.allCases {
-            for anchor in measure.anchors {
-                let parts = model.points.filter { measure.organ == .heart ? $0.kind == .heart : $0.kind == .lung || $0.kind == .airway }
-                let nearest = parts.map { simd_distance($0.position, anchor) }.min() ?? 1
-                check(nearest < 0.015, "\(measure.title) points at its part: \(anchor), \(nearest) away")
-            }
+            let parts = model.points.filter { measure.organ == .heart ? $0.kind == .heart : $0.kind == .lung || $0.kind == .airway }
+            let nearest = parts.map { simd_distance($0.position, measure.anchor) }.min() ?? 1
+            check(nearest < 0.015, "\(measure.title) points at its part: \(measure.anchor), \(nearest) away")
+        }
+        // A chosen label brings its organ to the middle of the picture, closer than at rest and whole.
+        let size = CGSize(width: 350, height: 420)
+        func camera(_ pose: HologramPose) -> HologramCamera {
+            HologramCamera(size: size, height: HeartModel.top - HeartModel.bottom, distance: 1.65, pose: pose, pitch: 0.1, fill: 0.92)
+        }
+        func extent(_ parts: [HeartModel.Point], _ camera: HologramCamera) -> CGRect {
+            let on = parts.map { camera.project($0.position).0 }
+            let (xs, ys) = (on.map(\.x), on.map(\.y))
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        }
+        let whole = extent(model.points, camera(HeartModel.resting))
+        // The neck, the arms and their vessels fade out above and below, so only the width counts.
+        check(whole.minX >= 0 && whole.maxX <= size.width, "at rest the chest fits: \(whole)")
+        check(camera(HeartModel.resting).visibility(CGPoint(x: 1, y: 1)) == 1, "and nothing fades at its edges")
+        for measure in CirculationMeasure.allCases {
+            let organ = measure.organ == .heart ? heart : lungs
+            let near = extent(organ, camera(measure.pose)), far = extent(organ, camera(HeartModel.resting))
+            check(abs(near.midX - size.width / 2) < 20 && abs(near.midY - size.height / 2) < 48, "\(measure.title): the organ in the middle, \(near)")
+            check(near.height > far.height * (measure.organ == .heart ? 1.9 : 1.2), "\(measure.title): closer, \(near.height) from \(far.height)")
+            check(near.minX > 0 && near.maxX < size.width && near.minY > 0 && near.maxY < size.height, "\(measure.title): the whole organ shows")
+            let (point, _) = camera(measure.pose).project(measure.anchor)
+            check(camera(measure.pose).visibility(point) == 1, "\(measure.title): its point shows, at \(point)")
+            if measure.organ == .lungs { check(point.x > 128, "\(measure.title): right of its label, at \(point)") }
         }
         let heights = CirculationMeasure.allCases.filter { $0.organ == .heart }.map(\.height)
         check(heights == heights.sorted() && CirculationMeasure.maxPulse.height < CirculationMeasure.restingPulse.height,

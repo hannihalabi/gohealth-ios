@@ -39,9 +39,7 @@ struct PulseDayPanel: View {
     var body: some View {
         let start = calendar.date(byAdding: .day, value: -back, to: calendar.startOfDay(for: .now)) ?? .now
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
-        let samples = health.heartRateHistory
-            .filter { $0.date >= start && $0.date < end.addingTimeInterval(PulseZones.reach) }
-            .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+        let samples = health.pulse(from: start, to: end.addingTimeInterval(PulseZones.reach))
         let day = PulseMinutesLog.day(start, samples, zones: zones, calendar: calendar)
         // The day's resting pulse from Apple Hälsa, never above the lowest reading the day has so far.
         let resting = [health.restingHeartRateHistory.first { calendar.isDate($0.date, inSameDayAs: start) }?.beatsPerMinute,
@@ -49,7 +47,7 @@ struct PulseDayPanel: View {
         let workouts = health.workouts.filter { workout in
             workout.start.map { calendar.isDate($0, inSameDayAs: start) } ?? false
         }
-        let oldest = health.heartRateHistory.map(\.date).min()
+        let oldest = health.heartRateHistory.last?.date
 
         let open = zoom > 0 ? lens : nil
         let session = lens.map { session($0) }
@@ -135,9 +133,7 @@ struct PulseDayPanel: View {
     }
 
     private func readings(from: Date, to: Date) -> [PulseSample] {
-        health.heartRateHistory
-            .filter { $0.date >= from && $0.date < to }
-            .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+        health.pulse(from: from, to: to)
     }
 
     private func expand(_ lens: Lens) {

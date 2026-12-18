@@ -54,18 +54,19 @@ struct WorkoutReading: Identifiable {
 
 @MainActor
 final class HealthStore: ObservableObject {
-    @Published var metricHistory: [String: [MetricHistoryEntry]] = [:]
+    @Published var metricHistory: [String: [MetricHistoryEntry]] = [:] { didSet { kept = [:] } }
     @Published var metricHistoryErrors: [String: String] = [:]
     @Published var readings: [HealthReading] = []
-    @Published var heartRateHistory: [HeartRateReading] = []
+    /// Newest first, all that Apple Hälsa has; `pulse(from:to:)` finds a part of it.
+    @Published var heartRateHistory: [HeartRateReading] = [] { didSet { kept = [:] } }
     @Published var heartRateHistoryError: String?
-    @Published var restingHeartRateHistory: [HeartRateReading] = []
+    @Published var restingHeartRateHistory: [HeartRateReading] = [] { didSet { kept = [:] } }
     @Published var restingHeartRateHistoryError: String?
-    @Published var stepHistory: [StepDay] = []
+    @Published var stepHistory: [StepDay] = [] { didSet { kept = [:] } }
     @Published var stepHistoryError: String?
-    @Published var workouts: [WorkoutReading] = []
+    @Published var workouts: [WorkoutReading] = [] { didSet { kept = [:] } }
     /// The nights with their sleep stages, newest first, read on this iPhone only.
-    @Published var sleepNights: [SleepNight] = []
+    @Published var sleepNights: [SleepNight] = [] { didSet { kept = [:] } }
     @Published var isLoading = false
     @Published var message = "Hämtar mätningar från Apple Hälsa…"
 
@@ -80,10 +81,29 @@ final class HealthStore: ObservableObject {
     private let sleepType = HKCategoryType(.sleepAnalysis)
     private let workoutType = HKWorkoutType.workoutType()
     private var refreshPending = false
+    /// What the pages have worked out from the measurements above, until one of them changes.
+    private var kept: [String: Any] = [:]
 
     init(isBeta: Bool = false) {
         self.isBeta = isBeta
         if isBeta { loadBetaData() }
+    }
+
+    /// The result of `make`, worked out once and kept until a measurement changes or the day turns. `name` says what it
+    /// is, with anything else it depends on, such as the age.
+    func keep<Value>(_ name: String, _ make: () -> Value) -> Value {
+        let key = "\(name) \(Calendar.current.startOfDay(for: .now).timeIntervalSince1970)"
+        // In two steps, as a value can itself be nil: a goal without a measurement today.
+        if let found = kept[key], let value = found as? Value { return value }
+        let value = make()
+        kept[key] = value
+        return value
+    }
+
+    /// The pulse readings from `start` up to `end`, newest first.
+    func pulse(from start: Date, to end: Date) -> [PulseSample] {
+        PulseHistory.slice(heartRateHistory, from: start, to: end, date: \.date)
+            .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
     }
 
     // In-memory fixtures only. These never read HealthKit or upload to an account.

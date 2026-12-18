@@ -38,6 +38,8 @@ struct HeartModel {
     static let top: Float = 1.56
     static let bottom: Float = 0.98
     static let heartCenter = SIMD3<Float>(0.012, 1.215, 0.032)
+    /// The whole chest, turned a little so the heart's front shows.
+    static let resting = HologramPose(yaw: -0.3, center: [0.01, (top + bottom) / 2, 0], zoom: 1)
 
     // MARK: Shapes
 
@@ -323,16 +325,6 @@ enum CirculationRegion: Int, CaseIterable, Identifiable, Hashable {
         case .veins: [0.16, 0.40, 0.80]
         }
     }
-
-    /// Where the camera turns to show it.
-    var yaw: Float {
-        switch self {
-        case .heart: -0.35
-        case .lungs: 0.55
-        case .arteries: 0.9
-        case .veins: -0.8
-        }
-    }
 }
 
 /**
@@ -357,7 +349,7 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The organ it belongs to, for its colour and where the camera turns.
+    /// The organ it belongs to, for its colour.
     var organ: CirculationRegion {
         switch self {
         case .maxPulse, .pulseMinutes, .hrv, .restingPulse: .heart
@@ -366,17 +358,31 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
     }
 
     /// Where its label points, in the model: the heart's base where the aorta leaves it, its front, the sinus node
-    /// that sets each beat, its tip; the windpipe; low in a lung and high in a lung. The lungs' have one point in each
-    /// lung, for the one nearer the viewer.
-    var anchors: [SIMD3<Float>] {
+    /// that sets each beat, its tip; the windpipe; high and low in the lung on the label's side.
+    var anchor: SIMD3<Float> {
         switch self {
-        case .maxPulse: [[0.008, 1.245, 0.036]]
-        case .pulseMinutes: [[0.02, 1.205, 0.072]]
-        case .hrv: [[-0.036, 1.255, 0.038]]
-        case .restingPulse: [[0.062, 1.158, 0.05]]
-        case .breathing: [[0, 1.455, 0.025]]
-        case .vo2Max: [[-0.099, 1.241, -0.004], [0.097, 1.221, -0.008]]
-        case .oxygen: [[-0.123, 1.36, 0.018], [0.10, 1.313, -0.016]]
+        case .maxPulse: [0.008, 1.245, 0.036]
+        case .pulseMinutes: [0.02, 1.205, 0.072]
+        case .hrv: [-0.036, 1.255, 0.038]
+        case .restingPulse: [0.062, 1.158, 0.05]
+        case .breathing: [0, 1.455, 0.025]
+        case .vo2Max: [-0.059, 1.351, 0.054]
+        case .oxygen: [-0.062, 1.243, 0.063]
+        }
+    }
+
+    /// How the hologram is seen while its label is chosen: the heart, or the lungs, in the middle and closer, turned so
+    /// that the point the label names faces the viewer.
+    var pose: HologramPose {
+        let heart: SIMD3<Float> = [0.012, 1.212, 0.03]
+        return switch self {
+        case .maxPulse: HologramPose(yaw: -0.15, center: heart + [0, 0.014, 0], zoom: 2.1)
+        case .pulseMinutes: HologramPose(yaw: -0.3, center: heart, zoom: 2.1)
+        case .hrv: HologramPose(yaw: 0.45, center: heart + [0, 0.008, 0], zoom: 2.1)
+        case .restingPulse: HologramPose(yaw: -0.6, center: heart + [0, -0.008, 0], zoom: 2.1)
+        case .breathing: HologramPose(yaw: 0.15, center: [0, 1.335, 0], zoom: 1.25)
+        case .vo2Max: HologramPose(yaw: 0.25, center: [0, 1.28, 0], zoom: 1.25)
+        case .oxygen: HologramPose(yaw: 0.25, center: [0, 1.28, 0], zoom: 1.25)
         }
     }
 

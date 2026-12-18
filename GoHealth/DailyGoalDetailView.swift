@@ -413,11 +413,15 @@ enum DailyGoalPage {
         case .energy: return history("active-energy")
         case .distance: return history("distance")
         case .pulse:
-            let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
-            return PulseMinutesLog.days(samples, zones: PulseZones(age: age), calendar: .current).map { ($0.key, $0.value) }
+            return health.keep("pulse days \(age ?? 0)") {
+                let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+                return PulseMinutesLog.days(samples, zones: PulseZones(age: age), calendar: .current).map { ($0.key, $0.value) }
+            }
         case .calm:
-            let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
-            return CalmPulse.days(samples, calendar: .current).map { ($0.key, $0.value) }
+            return health.keep("calm days") {
+                let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+                return CalmPulse.days(samples, calendar: .current).map { ($0.key, $0.value) }
+            }
         case .hrv:
             return Self.hrvDays(health).map { ($0.key, $0.value) }
         case .grounding:
@@ -459,11 +463,11 @@ enum DailyGoalPage {
             return minutes.isEmpty ? nil : ("Träning idag", "\(Int(minutes.reduce(0, +).rounded())) min")
         case .pulse:
             let start = calendar.startOfDay(for: .now)
-            guard let peak = health.heartRateHistory.filter({ $0.date >= start }).map(\.beatsPerMinute).max() else { return nil }
+            guard let peak = health.pulse(from: start, to: .distantFuture).map(\.bpm).max() else { return nil }
             return ("Högsta puls idag", "\(Int(peak.rounded()))")
         case .calm:
             let start = calendar.startOfDay(for: .now)
-            guard let lowest = health.heartRateHistory.filter({ $0.date >= start }).map(\.beatsPerMinute).min() else { return nil }
+            guard let lowest = health.pulse(from: start, to: .distantFuture).map(\.bpm).min() else { return nil }
             return ("Lägsta puls idag", "\(Int(lowest.rounded())) slag/min")
         case .distance:
             guard let steps = health.stepHistory.first(where: { calendar.isDateInToday($0.date) })?.count else { return nil }

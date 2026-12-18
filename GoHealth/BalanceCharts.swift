@@ -169,13 +169,18 @@ struct RisingGauge<Center: View>: View {
     @ViewBuilder var center: (Double) -> Center
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isFrontTab) private var isFrontTab
     @State private var progress: CGFloat = 0
 
     var body: some View {
         IndexGauge(arcs: arcs, gradient: gradient, progress: progress, lineWidth: lineWidth, center: center)
-            .onAppear {
-                if reduceMotion { progress = 1 } else { withAnimation(.easeOut(duration: 1.1)) { progress = 1 } }
-            }
+            .onAppear { if isFrontTab { rise() } }
+            // Rises again each time its tab comes to the front.
+            .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { progress = 0 } }
+    }
+
+    private func rise() {
+        if reduceMotion { progress = 1 } else { withAnimation(.easeOut(duration: 1.1)) { progress = 1 } }
     }
 }
 

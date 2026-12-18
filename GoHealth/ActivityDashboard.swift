@@ -28,8 +28,11 @@ struct ActivityDashboard<History: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isFrontTab) private var isFrontTab
     @SceneStorage("activitySegment") private var segment = Segment.physical
     @SceneStorage("activityPeriod") private var period = BalancePeriod.week
+    /// The part whose lower panels are in place.
+    @State private var settled: Segment?
     @State private var trendGoal = DailyGoal.steps
     @State private var trendSelection: Date?
     @State private var calendarSelection: Date?
@@ -50,7 +53,7 @@ struct ActivityDashboard<History: View>: View {
     private static var swedish: Locale { Locale(identifier: "sv_SE") }
 
     var body: some View {
-        let log = makeLog()
+        let log = health.keep("log", makeLog)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 segmentPicker
@@ -58,17 +61,21 @@ struct ActivityDashboard<History: View>: View {
                 case .physical:
                     circulationHero
                     goalsPanel(DailyGoal.physical)
-                    periodPicker(log)
-                    activityIndexPanel(log)
-                    trendPanel(log)
-                    calendarPanel(log)
+                    if settled == segment {
+                        periodPicker(log)
+                        activityIndexPanel(log)
+                        trendPanel(log)
+                        calendarPanel(log)
+                    }
                 case .recovery:
                     brainHero(log)
                     goalsPanel(DailyGoal.recovery)
-                    periodPicker(log)
-                    balancePanel(log)
-                    mapPanel(log)
-                    signalsPanel(log)
+                    if settled == segment {
+                        periodPicker(log)
+                        balancePanel(log)
+                        mapPanel(log)
+                        signalsPanel(log)
+                    }
                 }
                 if isBeta {
                     Text("Testdata")
@@ -88,14 +95,26 @@ struct ActivityDashboard<History: View>: View {
         .refreshable { await refresh() }
         .onAppear {
             grounding.use(beta: isBeta)
-            guard grown < 1 else { return }
-            if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8)) { grown = 1 } }
+            if isFrontTab { rise() }
         }
+        // The tap answers first with what is in view; the panels further down follow at once.
+        .task(id: segment) {
+            guard settled != segment else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { settled = segment }
+        }
+        .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { grown = 0 } }
         .onChange(of: period) {
             trendSelection = nil
             timelineSelection = nil
         }
         .sheet(isPresented: $showsAbout) { BalanceAboutView() }
+    }
+
+    /// Today's columns rise when the page opens.
+    private func rise() {
+        guard grown < 1 else { return }
+        if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8)) { grown = 1 } }
     }
 
     // MARK: Segments and period
@@ -184,9 +203,9 @@ struct ActivityDashboard<History: View>: View {
         let goals = DailyGoal.physical
         var shares: [DailyGoal: Double] = [:]
         for goal in goals {
-            if let value = value(goal, on: .now) { shares[goal] = value / target(goal) }
+            if let value = today(goal) { shares[goal] = value / target(goal) }
         }
-        let now = circulationNow()
+        let now = health.keep("circulation \(age ?? 0)", circulationNow)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 sectionLabel("Ditt kretslopp idag")
@@ -225,8 +244,8 @@ struct ActivityDashboard<History: View>: View {
             CirculationValue(status: value.map { "\(Int($0.rounded())) \(unit)" } ?? "—", measured: value != nil)
         }
         let today = calendar.startOfDay(for: .now)
-        let peak = health.heartRateHistory.filter { $0.date >= today }.map(\.beatsPerMinute).max()
-        let minutes = value(.pulse, on: .now)
+        let peak = health.pulse(from: today, to: .distantFuture).map(\.bpm).max()
+        let minutes = self.today(.pulse)
         let resting = health.restingHeartRateHistory.max { $0.date < $1.date }?.beatsPerMinute ?? latest("resting-heart-rate")
         let vo2Max = latest("vo2-max")
         let weekAgo = calendar.date(byAdding: .day, value: -7, to: .now) ?? today
@@ -453,7 +472,7 @@ struct ActivityDashboard<History: View>: View {
 
     /// Today's goals as columns: those for physical activity, or those for the autonomic nervous system.
     private func goalsPanel(_ goals: [DailyGoal]) -> some View {
-        let values = goals.map { value($0, on: .now) }
+        let values = goals.map(today)
         let targets = goals.map(target)
         let progress = zip(values, targets).map { value, target in value.map { $0 / target } }
         let reached = progress.filter { ($0 ?? 0) >= 1 }.count
@@ -1283,6 +1302,12 @@ struct ActivityDashboard<History: View>: View {
         )
     }
 
+    /// The goal's value today, kept until the measurements change; Grounding grows while a chapter plays.
+    private func today(_ goal: DailyGoal) -> Double? {
+        goal == .grounding ? value(goal, on: .now)
+            : health.keep("goal \(goal.rawValue) \(age ?? 0)") { value(goal, on: .now) }
+    }
+
     /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes or calm hours
     /// from the watch's pulse, the day's HRV, the chapters heard, or the night that ended that morning. nil where
     /// nothing was recorded.
@@ -1293,18 +1318,14 @@ struct ActivityDashboard<History: View>: View {
         case .calm:
             let start = calendar.startOfDay(for: day)
             let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-            let samples = health.heartRateHistory
-                .filter { $0.date >= start && $0.date < end.addingTimeInterval(PulseZones.reach) }
-                .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            let samples = health.pulse(from: start, to: end.addingTimeInterval(PulseZones.reach))
             return CalmPulse.hours(on: start, samples, calendar: calendar)
         case .hrv:
             return DailyGoalPage.hrvDays(health)[calendar.startOfDay(for: day)]
         case .pulse:
             let start = calendar.startOfDay(for: day)
             let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-            let samples = health.heartRateHistory
-                .filter { $0.date >= start && $0.date < end.addingTimeInterval(PulseZones.reach) }
-                .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
+            let samples = health.pulse(from: start, to: end.addingTimeInterval(PulseZones.reach))
             let pulse = PulseMinutesLog.day(start, samples, zones: PulseZones(age: age), calendar: calendar)
             return pulse.samples.isEmpty ? nil : pulse.pulseMinutes
         case .training:

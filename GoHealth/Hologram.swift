@@ -2,9 +2,13 @@ import SwiftUI
 import simd
 
 /**
- What the two holograms on Aktivitet share: the body under Fysisk aktivitet and the brain under Återhämtning and
- Grounding. A turn that runs by itself, by a finger or towards a chosen part; a camera from model to screen; thousands of
- dots drawn as a few dozen fills; and a pause while the hologram is out of sight.
+ What the two holograms on Aktivitet share: the circulation under Fysisk aktivitet and the brain under Återhämtning and
+ Grounding. Thousands of dots drawn as a few dozen fills; a picture of the model that is worked out once for each pose;
+ the labels beside it; and a rest while the hologram is out of sight.
+
+ Each hologram is two layers. The still one holds everything that does not move by itself and is drawn again only while
+ the pose changes. The moving one holds the heartbeat, the breath, the blood and the nerve signals, and is the only one
+ drawn frame by frame.
  */
 
 /// The magenta of the avatar on Hem, and the colours every hologram uses.
@@ -17,102 +21,91 @@ enum HologramPalette {
     }
 }
 
-/// The turn about the vertical axis: slowly by itself, by a finger, or towards a chosen part.
-struct HologramSpin {
-    var yaw: Float = 0.55
-    var since = Date()
-    var turn: (from: Float, to: Float, start: Date)?
-    /// About twenty seconds a full turn.
-    static let speed: Float = 0.3
-
-    func value(at date: Date, auto: Bool) -> Float {
-        if let turn {
-            let k = Float(min(max(date.timeIntervalSince(turn.start) / 1.1, 0), 1))
-            return turn.from + (turn.to - turn.from) * k * k * (3 - 2 * k)
-        }
-        return auto ? yaw + Float(date.timeIntervalSince(since)) * Self.speed : yaw
-    }
-
-    mutating func hold(at date: Date, auto: Bool) {
-        yaw = value(at: date, auto: auto)
-        since = date
-        turn = nil
-    }
-
-    mutating func set(_ value: Float, at date: Date) {
-        yaw = value
-        since = date
-        turn = nil
-    }
-
-    /// Turns the shortest way to `target`.
-    mutating func turn(to target: Float, at date: Date, auto: Bool) {
-        let now = value(at: date, auto: auto)
-        let to = now + (target - now).remainder(dividingBy: 2 * .pi)
-        turn = (now, to, date)
-        yaw = to
-        since = date
+/// Builds both models off the main thread, so neither is built when its tab is opened.
+enum HologramModels {
+    static func prepare() async {
+        await Task.detached(priority: .utility) {
+            _ = HeartModel.shared
+            _ = BrainModel.shared
+        }.value
     }
 }
 
-/// From the model to the screen: a turn, a tilt from above and perspective, fitting the model from `bottom` to `top`.
-struct HologramCamera {
-    let center: CGPoint
-    let focal: Float
-    let distance: Float
-    let middle: Float
-    let yaw: (sin: Float, cos: Float)
-    let pitch: (sin: Float, cos: Float)
-    let scale: Float
+/// SwiftUI runs the camera from one pose to the next.
+extension HologramPose: VectorArithmetic {
+    static let zero = HologramPose(yaw: 0, center: .zero, zoom: 0)
 
-    init(size: CGSize, top: Float, bottom: Float, distance: Float, yaw: Float, pitch: Float, scale: Float = 1,
-         fill: Float = 0.9) {
-        self.distance = distance
-        middle = (top + bottom) / 2
-        focal = Float(size.height) * fill / (top - bottom) * distance
-        center = CGPoint(x: size.width / 2, y: size.height / 2)
-        self.yaw = (sin(yaw), cos(yaw))
-        self.pitch = (sin(pitch), cos(pitch))
-        self.scale = scale
+    static func + (a: HologramPose, b: HologramPose) -> HologramPose {
+        HologramPose(yaw: a.yaw + b.yaw, center: a.center + b.center, zoom: a.zoom + b.zoom)
     }
 
-    func rotate(_ p: SIMD3<Float>) -> SIMD3<Float> {
-        let x = p.x * yaw.cos + p.z * yaw.sin
-        let z = -p.x * yaw.sin + p.z * yaw.cos
-        return SIMD3(x, p.y * pitch.cos - z * pitch.sin, p.y * pitch.sin + z * pitch.cos)
+    static func - (a: HologramPose, b: HologramPose) -> HologramPose {
+        HologramPose(yaw: a.yaw - b.yaw, center: a.center - b.center, zoom: a.zoom - b.zoom)
     }
 
-    /// The point on screen, and the turned position for depth and light.
-    func project(_ p: SIMD3<Float>) -> (CGPoint, SIMD3<Float>) {
-        var q = p
-        q.y -= middle
-        q *= scale
-        let r = rotate(q)
-        let perspective = focal / (distance - r.z)
-        return (CGPoint(x: center.x + CGFloat(r.x * perspective), y: center.y - CGFloat(r.y * perspective)), r)
+    mutating func scale(by factor: Double) {
+        let k = Float(factor)
+        yaw *= k
+        center *= k
+        zoom *= k
+    }
+
+    var magnitudeSquared: Double { Double(yaw * yaw + simd_length_squared(center) + zoom * zoom) }
+
+    /// The turn to a part, or back.
+    static let turn = Animation.smooth(duration: 0.8)
+}
+
+/// Dots of one colour and strength, drawn at once.
+struct HologramFill {
+    let path: Path
+    let color: Color
+}
+
+extension GraphicsContext {
+    func fill(_ dots: [HologramFill]) {
+        for dot in dots { fill(dot.path, with: .color(dot.color)) }
     }
 }
 
 /// Thousands of dots as a few dozen fills: grouped by colour, by one of fourteen strengths and by one of four sizes.
 struct DotBatch {
-    private var paths: [Int: Path] = [:]
-    let unit: Float
+    private var paths: [Path]
+    private let radii: [CGFloat]
 
-    init(unit: Float) { self.unit = unit }
+    /// `unit` is a point on screen at the hologram's usual size; the dots grow a little when it is seen up close.
+    init(colors: Int, unit: Float, zoom: Float = 1) {
+        paths = Array(repeating: Path(), count: colors * 64)
+        radii = [0.62, 0.85, 1.05, 1.5].map { CGFloat($0 * unit * (1 + (zoom - 1) * 0.5)) }
+    }
 
     mutating func add(_ point: CGPoint, color: Int, alpha: Float, size: Int) {
         guard alpha > 0.015 else { return }
         let level = min(Int(alpha * 14), 13)
-        let key = (color * 16 + level) * 4 + size
-        let radius = CGFloat([0.62, 0.85, 1.05, 1.5][size] * unit)
-        paths[key, default: Path()].addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius,
-                                                         width: radius * 2, height: radius * 2))
+        let radius = radii[size]
+        paths[(color * 16 + level) * 4 + size].addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius,
+                                                                    width: radius * 2, height: radius * 2))
     }
 
-    func fill(_ context: GraphicsContext, palette: [SIMD3<Float>]) {
-        for (key, path) in paths {
+    func fills(_ palette: [SIMD3<Float>]) -> [HologramFill] {
+        paths.indices.filter { !paths[$0].isEmpty }.map { key in
             let alpha = Double((key / 4) % 16) / 14 + 0.035
-            context.fill(path, with: .color(HologramPalette.color(palette[key / 64]).opacity(min(alpha, 1))))
+            return HologramFill(path: paths[key], color: HologramPalette.color(palette[key / 64]).opacity(min(alpha, 1)))
+        }
+    }
+}
+
+/// The last picture worked out, for both layers and every frame until the pose or the values change.
+final class HologramCache<Key: Equatable, Picture>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: (key: Key, picture: Picture)?
+
+    func picture(_ key: Key, _ make: () -> Picture) -> Picture {
+        lock.withLock {
+            if let last, last.key == key { return last.picture }
+            let picture = make()
+            last = (key, picture)
+            return picture
         }
     }
 }
@@ -129,7 +122,9 @@ enum HologramLabel {
                      chosen: Bool, context: GraphicsContext) {
         let onLeft = slot.minX < size.width / 2
         let start = CGPoint(x: onLeft ? slot.maxX + 2 : slot.minX - 2, y: slot.midY)
-        let elbow = CGPoint(x: start.x + (onLeft ? 14 : -14), y: start.y)
+        // The bend comes before the part, so the line never turns back.
+        let reach = min(max(onLeft ? target.x - start.x : start.x - target.x, 0), 14)
+        let elbow = CGPoint(x: start.x + (onLeft ? reach : -reach), y: start.y)
         var path = Path()
         path.move(to: start)
         path.addLine(to: elbow)
@@ -150,7 +145,8 @@ enum HologramLabel {
 }
 
 extension View {
-    /// Tells whether the view is on screen: in the visible part of its scroll view and not covered by a pushed page.
+    /// Tells whether the view is on screen: in the visible part of its scroll view, not covered by a pushed page and
+    /// not on a tab behind another.
     func onScreen(_ visible: Binding<Bool>) -> some View {
         modifier(OnScreen(visible: visible))
     }
@@ -158,6 +154,7 @@ extension View {
 
 private struct OnScreen: ViewModifier {
     @Binding var visible: Bool
+    @Environment(\.isFrontTab) private var isFrontTab
     @State private var appeared = false
     @State private var inView = true
 
@@ -166,18 +163,10 @@ private struct OnScreen: ViewModifier {
             .onGeometryChange(for: Bool.self) { proxy in
                 guard let viewport = proxy.bounds(of: .scrollView) else { return true }
                 return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
-            } action: { value in
-                inView = value
-                visible = appeared && inView
-            }
-            .onAppear {
-                appeared = true
-                visible = inView
-            }
-            .onDisappear {
-                appeared = false
-                visible = false
-            }
+            } action: { inView = $0 }
+            .onAppear { appeared = true }
+            .onDisappear { appeared = false }
+            .onChange(of: appeared && inView && isFrontTab, initial: true) { _, value in visible = value }
     }
 }
 

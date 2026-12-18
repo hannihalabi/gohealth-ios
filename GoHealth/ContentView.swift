@@ -338,6 +338,10 @@ struct ContentView: View {
     @State private var showsProfileNameError = false
     @State private var profileNameDraft = ""
     @State private var selectedTab: DashboardTab = .home
+    /// Aktivitet, the heaviest page, is in memory behind the other tabs: once Hem has been in front a moment, or the
+    /// tab has been opened. Left on a page behind it, it is built anew.
+    @State private var keepsActivity = false
+    @State private var activityAtRoot = true
     /// The health grade's scan and assistant fill the screen; the tab bar steps aside meanwhile.
     @State private var gradeImmersive = false
     @State private var glassBarHeight: CGFloat = 0
@@ -692,42 +696,21 @@ struct ContentView: View {
 
     private var dashboard: some View {
         VStack(spacing: 0) {
-            NavigationStack {
-                Group {
-                    switch selectedTab {
-                    case .home: homePage
-                    case .activity: activityPage
-                    case .nutrition: nutritionPage
-                    case .recovery:
-                        HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
-                                           scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
-                                           allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot,
-                                           glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now),
-                                           bloodTests: BloodTestGradeSnapshot.make(BodyOrgan.allCases.flatMap { displayedMetrics($0) })) {
-                            if let avatar {
-                                BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
-                                    .id(avatar.id)
-                            } else {
-                                bodyDiagram(standardAppearance ?? .male, showsMarkers: false)
-                            }
-                        } measurements: {
-                            HealthSummaryView(
-                                health: health, vaccinations: vaccinations, healthLinked: healthLinked,
-                                age: healthProfile?.age, isBeta: isBeta, imagingToken: imagingAccessToken,
-                                connect: { showsHealthLinkConfirmation = true },
-                                refreshHealth: syncHealth,
-                                openVaccinations: { showSummarySource(.vaccinations) },
-                                openImaging: { showSummarySource(.imaging) }
-                            )
-                            .safeAreaPadding(.bottom, glassBarInset)
+            ZStack {
+                if selectedTab != .activity { openTab }
+                if selectedTab == .activity || keepsActivity {
+                    KeptTab(isFront: selectedTab == .activity) {
+                        NavigationStack {
+                            activityPage
+                                .onAppear { activityAtRoot = true }
+                                .onDisappear { activityAtRoot = false }
+                                .navigationBarTitleDisplayMode(.inline)
                         }
-                        .safeAreaPadding(.bottom, glassBarInset)
-                    case .more: morePage
                     }
+                    // The header's place counts only from the tab in front.
+                    .transformPreference(HomePanelFramePreference.self) { if selectedTab != .activity { $0 = [:] } }
                 }
-                .navigationBarTitleDisplayMode(.inline)
             }
-            .id(selectedTab)
             .allowsHitTesting(homePanel != .messages)
             .accessibilityHidden(homePanel == .messages)
             .overlay {
@@ -755,12 +738,23 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .onChange(of: selectedTab) { _, _ in gradeImmersive = false }
+        .onChange(of: selectedTab) { old, new in
+            gradeImmersive = false
+            // A page behind Aktivitet closes with the tab, which also stops a chapter that plays there.
+            if new == .activity { keepsActivity = true } else if old == .activity { keepsActivity = activityAtRoot }
+        }
         // The test profile's messages come from the doctor chosen at sign-up.
         .onChange(of: chosenDoctorID, initial: true) { _, id in
             guard isBeta else { return }
             let doctor = DemoDoctor(rawValue: id) ?? .sofia
             messages.useBetaClinician(doctor.name, portrait: doctor.portraitAsset)
+        }
+        // Aktivitet is made ready in a quiet moment on Hem, so the first tap on it answers at once too.
+        .task(priority: .utility) { await HologramModels.prepare() }
+        .task(id: canPrepareActivity) {
+            guard canPrepareActivity else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { keepsActivity = true }
         }
         // Intag and Hälsobetyg both read the meals, the tablets and the sensor.
         .task {
@@ -786,6 +780,51 @@ struct ContentView: View {
                 homePanelFrames.merge(frames.filter { !$0.value.isEmpty }, uniquingKeysWith: { _, newest in newest })
             }
         }
+    }
+
+    private var canPrepareActivity: Bool {
+        selectedTab == .home && homePanel == nil && !isWelcoming && scenePhase == .active
+            && healthLinked && !health.isLoading && !health.readings.isEmpty
+    }
+
+    /// The tab in front, built when it is opened, other than Aktivitet.
+    private var openTab: some View {
+        NavigationStack {
+            Group {
+                switch selectedTab {
+                case .home: homePage
+                case .activity: EmptyView()
+                case .nutrition: nutritionPage
+                case .recovery:
+                    HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
+                                       scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
+                                       allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot,
+                                       glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now),
+                                       bloodTests: BloodTestGradeSnapshot.make(BodyOrgan.allCases.flatMap { displayedMetrics($0) })) {
+                        if let avatar {
+                            BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
+                                .id(avatar.id)
+                        } else {
+                            bodyDiagram(standardAppearance ?? .male, showsMarkers: false)
+                        }
+                    } measurements: {
+                        HealthSummaryView(
+                            health: health, vaccinations: vaccinations, healthLinked: healthLinked,
+                            age: healthProfile?.age, isBeta: isBeta, imagingToken: imagingAccessToken,
+                            connect: { showsHealthLinkConfirmation = true },
+                            refreshHealth: syncHealth,
+                            openVaccinations: { showSummarySource(.vaccinations) },
+                            openImaging: { showSummarySource(.imaging) }
+                        )
+                        .safeAreaPadding(.bottom, glassBarInset)
+                    }
+                    .safeAreaPadding(.bottom, glassBarInset)
+                case .more: morePage
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .id(selectedTab)
     }
 
     private var firstLaunch: some View {
