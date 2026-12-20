@@ -3,73 +3,100 @@ import Foundation
 import simd
 
 // Run from the repository root with
-// swiftc -parse-as-library GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift Tests/HeartModelTests.swift
+// swiftc -parse-as-library GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift scripts/HeartShape.swift Tests/HeartModelTests.swift
 @main
 enum HeartModelTests {
-    static func main() {
+    static func main() throws {
         func check(_ condition: Bool, _ message: String) {
             if !condition { print("FAIL: \(message)"); exit(1) }
         }
-        let model = HeartModel()
-        check((6_000...12_000).contains(model.points.count), "a dense but light model: \(model.points.count) points")
-        let thorax = HeartModel.thorax
-        let heart = model.points.filter { $0.kind == .heart }
-        check(heart.count > 600 && heart.allSatisfy { thorax.contains($0.position) }, "the heart sits inside the chest")
-        // The heart lies left of the middle, its tip further left and lower than its base.
-        let tip = heart.max { $0.position.x < $1.position.x }!.position
-        check(tip.x > 0.05 && tip.y < HeartModel.heartCenter.y, "the tip points left and down: \(tip)")
-        let lungs = model.points.filter { $0.kind == .lung }
-        // The tops of the lungs rise a little above the ribs into the base of the neck, as they do.
-        check(lungs.allSatisfy { point in HeartModel.skin.contains { $0.contains(point.position) } }, "the lungs sit inside the body")
-        check(lungs.filter { $0.position.x < 0 }.count > lungs.filter { $0.position.x > 0 }.count,
-              "the right lung is the larger, the left leaves room for the heart")
-        check(lungs.allSatisfy { (0...1).contains($0.phase) }, "lung heights from 0 to 1, for filling")
-        for region in CirculationRegion.allCases {
-            check(model.points.filter { $0.region == region }.count >= 300, "\(region.title) has points")
+        func box(_ points: [HeartModel.Point]) -> (low: SIMD3<Float>, high: SIMD3<Float>) {
+            points.reduce((points[0].position, points[0].position)) { (simd_min($0.0, $1.position), simd_max($0.1, $1.position)) }
         }
-        // Every vessel runs the way the blood flows: arteries away from the heart, veins towards it.
-        for vessel in HeartModel.arteries {
-            check(simd_distance(vessel.path.first!, HeartModel.heartCenter) < simd_distance(vessel.path.last!, HeartModel.heartCenter),
-                  "an artery leaves the heart")
+
+        // The app's file is the one the shapes give, and nothing is lost on the way through it.
+        let file = try Data(contentsOf: URL(fileURLWithPath: "GoHealth/HeartPoints.bin"))
+        let model = HeartModel(file), made = HeartShape.model()
+        check(model.data == file, "the file reads and writes the same")
+        for kind in [HeartModel.Kind.lung, .airway, .windpipe, .heart, .artery, .vein, .pulmonary] {
+            check(model[kind].count >= 300, "\(kind) has points")
+            check(model[kind].count == made[kind].count && zip(model[kind], made[kind]).allSatisfy {
+                simd_distance($0.position, $1.position) < 0.0001 && simd_distance($0.normal, $1.normal) < 0.02 && abs($0.shade - $1.shade) < 0.01
+            }, "\(kind): HeartPoints.bin is up to date; else run scripts/make-heart-points.sh")
         }
-        let atrium = HeartModel.chambers[2].center
-        for vessel in HeartModel.veins {
-            check(simd_distance(vessel.path.last!, atrium) <= simd_distance(vessel.path.first!, atrium), "a vein returns to the heart")
+        let count = model.points.values.reduce(0) { $0 + $1.count }
+        check((15_000...26_000).contains(count), "dense enough for smooth surfaces, light enough to turn: \(count) points")
+        check(HeartModel(Data()).points.isEmpty, "a missing file gives an empty picture, not a crash")
+
+        // The heart against the lungs, as in an adult on an X-ray: twelve to fourteen centimetres across and a little under
+        // half the width of the lungs, two thirds of it on the left, its tip left, down and forward.
+        let heart = box(model[.heart]), lungs = box(model[.lung])
+        let across = heart.high.x - heart.low.x, chest = lungs.high.x - lungs.low.x
+        check((0.12...0.14).contains(across), "the heart's width: \(across)")
+        check((0.42...0.5).contains(across / chest), "the heart against the lungs: \(across / chest)")
+        check((0.60...0.72).contains(heart.high.x / across), "two thirds of it on the left: \(heart.high.x / across)")
+        let tip = model[.heart].max { simd_dot($0.position, [1, -1, 0.6]) < simd_dot($1.position, [1, -1, 0.6]) }!.position
+        check(tip.x > 0.07 && tip.y < HeartModel.heartCenter.y - 0.03 && tip.z > HeartModel.heartCenter.z, "the tip: \(tip)")
+        // The lungs reach above the heart to the collarbones and below its middle, and lie round it without meeting it.
+        check(lungs.high.y > heart.high.y + 0.14 && lungs.low.y < HeartModel.heartCenter.y - 0.06, "the lungs' height: \(lungs)")
+        check(abs(lungs.low.y - HeartModel.lungHeights.lowerBound) < 0.004 && abs(lungs.high.y - HeartModel.lungHeights.upperBound) < 0.004,
+              "the heights the lungs fill between: \(lungs.low.y) to \(lungs.high.y)")
+        check(model[.lung].allSatisfy { HeartShape.heart($0.position) > 0 }, "the lungs leave room for the heart")
+        func volume(_ side: Float) -> Int {
+            var inside = 0
+            for x in stride(from: Float(0.004), to: 0.146, by: 0.006) {
+                for y in stride(from: Float(1.08), to: 1.44, by: 0.006) {
+                    for z in stride(from: Float(-0.096), to: 0.08, by: 0.006) where HeartShape.lung([x * side, y, z], side: side) < 0 { inside += 1 }
+                }
+            }
+            return inside
         }
-        check(HeartModel.vessels.allSatisfy { $0.length > 0.03 }, "no vessel too short to see")
-        // Each label points at its own part: the heart's at the heart, the lungs' into a lung or the windpipe.
+        let right = volume(-1), left = volume(1)
+        check(right > left, "the right lung is the larger, the left leaves room for the heart: \(right) and \(left)")
+        // Every vessel runs the way the blood flows: arteries away from the heart, the great veins into it.
+        for vessel in HeartShape.vessels where vessel.kind != .vein {
+            let start = HeartShape.heart(vessel.path.first!), end = HeartShape.heart(vessel.path.last!)
+            check(start < end, "an artery leaves the heart: \(start) to \(end)")
+        }
+        for vessel in HeartShape.vessels.filter({ $0.kind == .vein }).prefix(2) {
+            check(HeartShape.heart(vessel.path.last!) < 0 && HeartShape.heart(vessel.path.first!) > 0.03, "a great vein enters the heart")
+        }
+
+        // Each label points at its own part: the heart's at the heart or the aorta, the lungs' at a lung or the windpipe.
         for measure in CirculationMeasure.allCases {
-            let parts = model.points.filter { measure.organ == .heart ? $0.kind == .heart : $0.kind == .lung || $0.kind == .airway }
-            let nearest = parts.map { simd_distance($0.position, measure.anchor) }.min() ?? 1
+            let kinds: [HeartModel.Kind] = measure.organ == .heart ? [.heart, .artery] : [.lung, .windpipe]
+            let nearest = kinds.flatMap { model[$0] }.map { simd_distance($0.position, measure.anchor) }.min() ?? 1
             check(nearest < 0.015, "\(measure.title) points at its part: \(measure.anchor), \(nearest) away")
         }
-        // A chosen label brings its organ to the middle of the picture, closer than at rest and whole.
-        let size = CGSize(width: 350, height: 420)
+
+        let size = CGSize(width: 350, height: 320)
         func camera(_ pose: HologramPose) -> HologramCamera {
-            HologramCamera(size: size, height: HeartModel.top - HeartModel.bottom, distance: 1.65, pose: pose, pitch: 0.1, fill: 0.92)
+            HologramCamera(size: size, height: HeartModel.height, distance: 1.65, pose: pose, pitch: 0.06, fill: 1)
         }
         func extent(_ parts: [HeartModel.Point], _ camera: HologramCamera) -> CGRect {
             let on = parts.map { camera.project($0.position).0 }
             let (xs, ys) = (on.map(\.x), on.map(\.y))
             return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
         }
-        let whole = extent(model.points, camera(HeartModel.resting))
-        // The neck, the arms and their vessels fade out above and below, so only the width counts.
-        check(whole.minX >= 0 && whole.maxX <= size.width, "at rest the chest fits: \(whole)")
+        // At rest the lungs fill the picture's height, with room to breathe in, and stand in the middle.
+        let whole = extent(model[.lung], camera(HeartModel.resting))
+        check(whole.minY > 8 && whole.maxY < 300 && whole.height > 262, "at rest the lungs fill the picture: \(whole)")
+        check(abs(whole.midX - size.width / 2) < 8, "in the middle: \(whole)")
         check(camera(HeartModel.resting).visibility(CGPoint(x: 1, y: 1)) == 1, "and nothing fades at its edges")
+        // A chosen label brings the heart to the middle, closer and whole, or turns the lungs.
         for measure in CirculationMeasure.allCases {
-            let organ = measure.organ == .heart ? heart : lungs
+            let organ = model[measure.organ == .heart ? .heart : .lung]
             let near = extent(organ, camera(measure.pose)), far = extent(organ, camera(HeartModel.resting))
-            check(abs(near.midX - size.width / 2) < 20 && abs(near.midY - size.height / 2) < 48, "\(measure.title): the organ in the middle, \(near)")
-            check(near.height > far.height * (measure.organ == .heart ? 1.9 : 1.2), "\(measure.title): closer, \(near.height) from \(far.height)")
+            check(abs(near.midX - size.width / 2) < 20 && abs(near.midY - size.height / 2) < 40, "\(measure.title): the organ in the middle, \(near)")
+            check(near.height > far.height * (measure.organ == .heart ? 1.3 : 0.98), "\(measure.title): close, \(near.height) from \(far.height)")
             check(near.minX > 0 && near.maxX < size.width && near.minY > 0 && near.maxY < size.height, "\(measure.title): the whole organ shows")
             let (point, _) = camera(measure.pose).project(measure.anchor)
             check(camera(measure.pose).visibility(point) == 1, "\(measure.title): its point shows, at \(point)")
-            if measure.organ == .lungs { check(point.x > 128, "\(measure.title): right of its label, at \(point)") }
         }
         let heights = CirculationMeasure.allCases.filter { $0.organ == .heart }.map(\.height)
         check(heights == heights.sorted() && CirculationMeasure.maxPulse.height < CirculationMeasure.restingPulse.height,
               "the heart's labels from the ceiling, maxpuls, to the floor, vilopuls")
-        print("Heart model tests passed: \(model.points.count) points.")
+        check(CirculationMeasure.maxPulse.height * size.height - 17 > 70, "and the first clear of the gauge in the corner")
+        print("Heart model tests passed: \(count) points.")
     }
 }

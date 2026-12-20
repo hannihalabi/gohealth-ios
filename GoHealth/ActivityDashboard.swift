@@ -2,9 +2,9 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart, lungs and great vessels with the
- day's pulse, HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy, distance, pulse minutes and
- training, and over a week or a month the activity index, the trend of each goal and a calendar of active days.
+ Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart and the lungs with the day's pulse,
+ HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy,
+ distance, pulse minutes and training, a calendar of active days, and the activity index over a week or a month.
  Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
  today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
  day, the balance map and the body's signals against their usual range. A tap on a goal's column opens a page of its
@@ -33,8 +33,6 @@ struct ActivityDashboard<History: View>: View {
     @SceneStorage("activityPeriod") private var period = BalancePeriod.week
     /// The part whose lower panels are in place.
     @State private var settled: Segment?
-    @State private var trendGoal = DailyGoal.steps
-    @State private var trendSelection: Date?
     @State private var calendarSelection: Date?
     /// The month the activity calendar shows; nil for this month.
     @State private var calendarMonth: Date?
@@ -62,10 +60,9 @@ struct ActivityDashboard<History: View>: View {
                     circulationHero
                     goalsPanel(DailyGoal.physical)
                     if settled == segment {
+                        calendarPanel(log)
                         periodPicker(log)
                         activityIndexPanel(log)
-                        trendPanel(log)
-                        calendarPanel(log)
                     }
                 case .recovery:
                     brainHero(log)
@@ -104,10 +101,7 @@ struct ActivityDashboard<History: View>: View {
             if !Task.isCancelled { settled = segment }
         }
         .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { grown = 0 } }
-        .onChange(of: period) {
-            trendSelection = nil
-            timelineSelection = nil
-        }
+        .onChange(of: period) { timelineSelection = nil }
         .sheet(isPresented: $showsAbout) { BalanceAboutView() }
     }
 
@@ -197,8 +191,8 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Today
 
-    /// First on Fysisk aktivitet: the heart, lungs and great vessels as a hologram, each goal lighting its part, and
-    /// the whole day's goals as one gauge.
+    /// First on Fysisk aktivitet: the heart and the lungs as a hologram with the day's values, and in its corner the
+    /// whole day's goals as one gauge.
     private var circulationHero: some View {
         let goals = DailyGoal.physical
         var shares: [DailyGoal: Double] = [:]
@@ -207,18 +201,16 @@ struct ActivityDashboard<History: View>: View {
         }
         let now = health.keep("circulation \(age ?? 0)", circulationNow)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                sectionLabel("Ditt kretslopp idag")
-                Spacer()
-                dayGauge(goals, shares: shares)
-            }
-            ZStack {
+            ZStack(alignment: .topTrailing) {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
-                               center: .center, startRadius: 0, endRadius: 230)
+                               center: .center, startRadius: 0, endRadius: 200)
                 HeartHologram(values: now.values, vitals: now.vitals, selected: $circulationPart)
+                dayGauge(goals, shares: shares)
+                    .padding(.trailing, 4)
             }
-            .frame(height: 420)
+            .frame(height: 320)
             .padding(.horizontal, -6)
+            .padding(.vertical, -6)
             if let chosen = circulationPart {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(circulationText(chosen, peak: now.peak))
@@ -606,66 +598,6 @@ struct ActivityDashboard<History: View>: View {
                 .font(.system(size: 9.5))
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func trendPanel(_ log: BalanceLog) -> some View {
-        let goal = trendGoal
-        let window = log.window(period)
-        let values = window.map { goal.value(in: $0) }
-        let bars = zip(window, values).map { TrendBars.Bar(date: $0.date, value: $1) }
-        let met = values.filter { ($0 ?? 0) >= goal.target }.count
-        let measured = values.compactMap { $0 }
-        let average = measured.isEmpty ? nil : measured.reduce(0, +) / Double(measured.count)
-
-        return VStack(alignment: .leading, spacing: 14) {
-            sectionLabel("Trend")
-            picker(goal)
-            HStack(alignment: .lastTextBaseline) {
-                HStack(alignment: .lastTextBaseline, spacing: 6) {
-                    Text("\(met)/\(window.count)")
-                        .font(.system(size: 30, weight: .semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                    Text("dagar nådde målet")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                if let average {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(goal.format(average))
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text("snitt \(goal.unit) per dag")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .accessibilityElement(children: .combine)
-
-            TrendBars(bars: bars, target: goal.target, color: goal.color,
-                      label: { "\(goal.format($0)) \(goal.unit)" }, goalLabel: "Mål \(goal.format(goal.target))",
-                      average: period == .month ? BalanceLog.rolling(values) : [],
-                      today: log.today?.date ?? .now, selection: $trendSelection)
-                .id("\(period.rawValue)-\(goal.rawValue)")
-
-            HStack(spacing: 12) {
-                legendSwatch(goal.color, "Nådde målet")
-                legendSwatch(goal.color.opacity(0.3), "Under målet")
-                if period == .month {
-                    HStack(spacing: 4) {
-                        Capsule().fill(GoalStyle.ink.opacity(0.78)).frame(width: 14, height: 2.5)
-                        Text("7 dagars snitt")
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .lineLimit(1)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-        .goalPanel()
     }
 
     /// A whole calendar month as a heatmap of the days' activity index, this month first; the arrows or a swipe go
@@ -1181,40 +1113,6 @@ struct ActivityDashboard<History: View>: View {
         }
     }
 
-    /// A plain segmented control: the chosen goal on a white segment with a hairline, the others on grey.
-    private func picker(_ selection: DailyGoal) -> some View {
-        HStack(spacing: 0) {
-            ForEach(DailyGoal.trendChoices) { goal in
-                let selected = goal == selection
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                        trendGoal = goal
-                        trendSelection = nil
-                    }
-                } label: {
-                    Text(goal.title)
-                        .font(.footnote.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? GoalStyle.ink : .secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(.white)
-                                    .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(GoalStyle.hairline) }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-
     /// A tap opens the goal's page; Sömn opens the nights.
     @ViewBuilder
     private func link<Label: View>(_ goal: DailyGoal, @ViewBuilder label: () -> Label) -> some View {
@@ -1398,9 +1296,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
     static let physical: [DailyGoal] = [.steps, .energy, .distance, .pulse, .training]
     static let recovery: [DailyGoal] = [.sleep, .grounding, .calm, .hrv]
 
-    /// The goals the trend can show; sleep has its own page behind its column under Återhämtning.
-    static let trendChoices: [DailyGoal] = [.steps, .energy, .distance, .training]
-
     var title: String {
         switch self {
         case .steps: "Steg"
@@ -1495,19 +1390,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: nil
         case .sleep: "sleep"
         case .training, .grounding, .calm, .hrv: nil
-        }
-    }
-
-    /// The goal's value on a day of the log.
-    func value(in day: BalanceDay) -> Double? {
-        switch self {
-        case .steps: day.steps
-        case .energy: day.energy
-        case .distance: day.distance
-        case .training: day.training
-        case .sleep: day.sleep
-        case .hrv: day.hrv
-        case .pulse, .grounding, .calm: nil
         }
     }
 

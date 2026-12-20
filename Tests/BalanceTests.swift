@@ -98,10 +98,6 @@ enum BalanceTests {
         let range = log.usualRange(\.hrv)!
         check(range.lowerBound < 61 && range.upperBound > 62, "usual range around the mean: \(range)")
 
-        let average = BalanceLog.rolling([1, 2, nil, 3, 4, 5, 6, 7, 8], window: 3, minimum: 2)
-        check(average[0] == nil && near(average[1], 1.5) && near(average[2], 1.5) && near(average[8], 7),
-              "trailing mean: \(average)")
-
         let calm = BalanceLog.centered([10, 20, nil, 40, 50], radius: 1)
         check(near(calm[0], 15) && calm[2] == nil && near(calm[3], 45) && near(calm[1], 15),
               "centred mean keeps the gaps: \(calm)")

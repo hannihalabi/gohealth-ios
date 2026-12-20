@@ -29,7 +29,7 @@ run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
 run pulse-minutes GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
 run recovery-goals GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift Tests/RecoveryGoalsTests.swift
 run brain-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Tests/BrainModelTests.swift
-run heart-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift Tests/HeartModelTests.swift
+run heart-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift scripts/HeartShape.swift Tests/HeartModelTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

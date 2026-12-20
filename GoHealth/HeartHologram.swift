@@ -2,13 +2,12 @@ import SwiftUI
 import simd
 
 /**
- Fysisk aktivitet's circulation as a hologram, first on Aktivitet: a see-through chest in the grey of the avatar on Hem
- with the heart, the lungs and the great vessels. The heart beats at the resting pulse and glows as the day's pulse
- minutes add up; the lungs breathe at the breathing rate and fill to the oxygen saturation; blood runs out through the
- arteries in surges and back through the veins. Labels on the right point at the heart, from the ceiling (today's
- highest pulse) through the pulse minutes and HRV to the floor (the resting pulse); those on the left at the lungs: the
- breathing rate, VO₂ max and the oxygen saturation. It stands still until a label is chosen: then it turns to that part,
- in the middle and closer, and back when the label is tapped again. A scroll that starts on it always scrolls.
+ Fysisk aktivitet's heart and lungs as a hologram, first on Aktivitet. The heart beats at the resting pulse and glows as
+ the day's pulse minutes add up; the lungs breathe softly at the breathing rate and fill to the oxygen saturation. Labels
+ on the right point at the heart, from the ceiling (today's highest pulse) through the pulse minutes and HRV to the floor
+ (the resting pulse); those on the left at the lungs: the breathing rate, VO₂ max and the oxygen saturation. It stands
+ still until a label is chosen: then it turns to that part, in the middle and closer, and back when the label is tapped
+ again. A scroll that starts on it always scrolls.
  */
 struct HeartHologram: View {
     /// What each label says.
@@ -18,18 +17,21 @@ struct HeartHologram: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var onScreen = false
+    /// How wide each label is, so its line starts at its edge.
+    @State private var widths: [CirculationMeasure: CGFloat] = [:]
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let pose = selected?.pose ?? HeartModel.resting
-            HeartLayers(pose: pose, vitals: vitals, measured: Set(values.filter(\.value.measured).keys),
-                        selected: selected, moves: !reduceMotion, runs: onScreen && !reduceMotion)
-                .animation(reduceMotion ? nil : HologramPose.turn, value: pose)
+            HeartLayers(pose: selected?.pose ?? HeartModel.resting, focus: HeartFocus(selected?.organ), vitals: vitals,
+                        measured: Set(values.filter(\.value.measured).keys), selected: selected, widths: widths,
+                        moves: !reduceMotion, runs: onScreen && !reduceMotion)
+                .animation(reduceMotion ? nil : HologramPose.turn, value: selected)
             ForEach(CirculationMeasure.allCases) { measure in
                 let slot = HeartRenderer.slot(measure, in: size)
                 let left = slot.minX < size.width / 2
                 label(measure, alignment: left ? .leading : .trailing)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[measure] = $0 }
                     .frame(width: slot.width, height: slot.height, alignment: left ? .leading : .trailing)
                     .position(x: slot.midX, y: slot.midY)
             }
@@ -74,91 +76,102 @@ struct CirculationVitals: Equatable {
     var oxygen: Double?
 }
 
-/// The hologram's two layers, with the camera's way from one pose to the next.
+/// How strongly the heart and the lungs are drawn: the one a label is chosen for stands out and the other steps back.
+struct HeartFocus: Equatable {
+    var heart = 1.0
+    var lungs = 1.0
+
+    init(_ chosen: CirculationOrgan?) {
+        if chosen == .lungs { heart = 0.35 }
+        if chosen == .heart { lungs = 0.35 }
+    }
+}
+
+/// The picture, with the camera's way from one pose to the next.
 private struct HeartLayers: View, Animatable {
     var pose: HologramPose
+    var focus: HeartFocus
     let vitals: CirculationVitals
     /// The labels with a value, whose lines are coloured.
     let measured: Set<CirculationMeasure>
     let selected: CirculationMeasure?
-    /// Whether the heart beats, the lungs breathe and the blood runs: not with Reduce Motion.
+    let widths: [CirculationMeasure: CGFloat]
+    /// Whether the heart beats and the lungs breathe: not with Reduce Motion.
     let moves: Bool
     /// Whether they do so now: not while the hologram is out of sight.
     let runs: Bool
     @State private var cache = HologramCache<HeartPicture.Key, HeartPicture>()
 
-    nonisolated var animatableData: HologramPose {
-        get { pose }
-        set { pose = newValue }
+    nonisolated var animatableData: AnimatablePair<HologramPose, AnimatablePair<Double, Double>> {
+        get { AnimatablePair(pose, AnimatablePair(focus.heart, focus.lungs)) }
+        set {
+            pose = newValue.first
+            focus.heart = newValue.second.first
+            focus.lungs = newValue.second.second
+        }
     }
 
     var body: some View {
-        let cache = cache, pose = pose, vitals = vitals, measured = measured, selected = selected, moves = moves
-        func picture(_ size: CGSize) -> HeartPicture {
-            let key = HeartPicture.Key(size: size, pose: pose, vitals: vitals, selected: selected)
-            return cache.picture(key) { HeartRenderer.picture(key) }
-        }
-        return ZStack {
+        let cache = cache, pose = pose, focus = focus, vitals = vitals, measured = measured, selected = selected
+        let widths = widths, moves = moves
+        // Thirty frames a second are enough for a heartbeat.
+        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !runs)) { timeline in
+            let time = timeline.date.timeIntervalSinceReferenceDate
             Canvas(rendersAsynchronously: true) { context, size in
-                context.fill(picture(size).still)
-            }
-            // Thirty frames a second are enough for a heartbeat.
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !runs)) { timeline in
-                let time = timeline.date.timeIntervalSinceReferenceDate
-                Canvas(rendersAsynchronously: true) { context, size in
-                    HeartRenderer.draw(context, picture(size), measured: measured, time: moves ? time : nil)
-                }
+                let key = HeartPicture.Key(size: size, pose: pose, oxygen: vitals.oxygen)
+                HeartRenderer.draw(context, cache.picture(key) { HeartRenderer.picture(key) }, vitals: vitals, focus: focus,
+                                   measured: measured, selected: selected, widths: widths, time: moves ? time : nil)
             }
         }
     }
 }
 
-/// The circulation from one pose: everything that is the same from frame to frame.
+/// The heart and the lungs from one pose, at rest: what the beat and the breath then only move and stretch.
 struct HeartPicture {
     struct Key: Equatable {
         var size: CGSize
         var pose: HologramPose
-        var vitals: CirculationVitals
-        var selected: CirculationMeasure?
+        var oxygen: Double?
     }
 
-    /// A vessel's centre line on screen, from where the blood comes to where it goes.
-    struct Stream {
-        let vessel: HeartModel.Vessel
-        let length: Float
-        /// How far apart its ends are in the rhythm, so the vessels do not pulse alike.
-        let offset: Float
-        let line: [(point: CGPoint, fade: Float)]
-
-        func at(_ t: Float) -> (point: CGPoint, fade: Float) {
-            let place = t * Float(line.count - 1)
-            let index = min(Int(place), line.count - 2)
-            let (a, b, k) = (line[index], line[index + 1], place - Float(index))
-            return (CGPoint(x: a.point.x + (b.point.x - a.point.x) * CGFloat(k),
-                            y: a.point.y + (b.point.y - a.point.y) * CGFloat(k)), a.fade + (b.fade - a.fade) * k)
-        }
+    /// A surface with shadow and light, and the fine dots on it.
+    struct Layer {
+        var surface: SolidBuffer.Picture?
+        var dots: [HologramFill]
     }
 
-    let key: Key
     let camera: HologramCamera
-    /// The skin, the bones and the vessels.
-    let still: [HologramFill]
-    /// The right and the left lung with their airways, as they are when breathed out.
-    let lungs: [[HologramFill]]
-    /// The heart at rest, and all its dots as one, for the flash of each beat.
-    let heart: [HologramFill]
-    let heartShape: Path
-    let streams: [Stream]
+    /// Breathed out, with the windpipe behind them.
+    let windpipe: Layer
+    let lungs: Layer
+    /// From the back to the front: the aorta and the veins, the heart, and the pulmonary artery.
+    let vessels: Layer
+    let heart: Layer
+    let pulmonary: Layer
 }
 
 enum HeartRenderer {
     static let distance: Float = 1.65
-    private static let streams = HeartModel.vessels
-    // Grey skin, magenta edge, bone, then each region from its pale to its own colour.
-    private static let palette: [SIMD3<Float>] = [HologramPalette.grey, HologramPalette.accent, SIMD3(0.42, 0.42, 0.47)]
-        + CirculationRegion.allCases.flatMap { region in
-            [simd_mix(SIMD3<Float>(0.62, 0.6, 0.66), region.rgb, SIMD3(repeating: 0.35)), region.rgb]
+    private static let light = simd_normalize(SIMD3<Float>(-0.42, 0.62, 0.66))
+    private static let half = simd_normalize(light + [0, 0, 1])
+
+    /// A surface's colour from shadow to light.
+    private struct Ramp {
+        let stops: [SIMD3<Float>]
+
+        func color(_ tone: Float) -> SIMD3<Float> {
+            let place = min(max(tone, 0), 0.999) * Float(stops.count - 1)
+            let index = Int(place)
+            return simd_mix(stops[index], stops[index + 1], SIMD3(repeating: place - Float(index)))
         }
+    }
+    private static let muscle = Ramp(stops: [[0.34, 0.05, 0.10], [0.58, 0.12, 0.17], [0.77, 0.23, 0.26], [0.89, 0.41, 0.39], [0.99, 0.78, 0.73]])
+    private static let artery = Ramp(stops: [[0.50, 0.08, 0.10], [0.78, 0.20, 0.17], [0.91, 0.38, 0.31], [0.97, 0.63, 0.55], [1, 0.90, 0.86]])
+    private static let vein = Ramp(stops: [[0.15, 0.18, 0.40], [0.27, 0.34, 0.62], [0.44, 0.52, 0.78], [0.66, 0.72, 0.90], [0.92, 0.94, 1]])
+    private static let tissue = Ramp(stops: [[0.66, 0.28, 0.44], [0.86, 0.54, 0.64], [0.96, 0.76, 0.80], [1, 0.93, 0.94]])
+    /// Lung above the oxygen level.
+    private static let pale = Ramp(stops: [[0.60, 0.57, 0.62], [0.78, 0.75, 0.79], [0.90, 0.88, 0.91], [0.98, 0.97, 0.98]])
+    private static let cartilage = Ramp(stops: [[0.58, 0.40, 0.48], [0.80, 0.64, 0.70], [0.93, 0.83, 0.86], [1, 0.96, 0.97]])
 
     /// The heart's labels on the right, the lungs' on the left, each at its height.
     static func slot(_ measure: CirculationMeasure, in size: CGSize) -> CGRect {
@@ -168,223 +181,294 @@ enum HeartRenderer {
     /// The ventricles squeeze over the first third of each beat.
     static func squeeze(_ time: Double, rate: Double) -> Float {
         let phase = (time * rate).truncatingRemainder(dividingBy: 1)
-        return phase < 0.32 ? Float(sin(.pi * phase / 0.32)) : 0
+        return phase < 0.36 ? Float(pow(sin(.pi * phase / 0.36), 1.5)) : 0
     }
 
-    /// How lit a part is: the heart by the pulse minutes, the lungs once they have a measurement, the vessels always,
-    /// so the blood is seen moving.
-    private static func lit(_ region: CirculationRegion, _ vitals: CirculationVitals) -> Float {
-        switch region {
-        case .heart: Float(min(max(vitals.pulseShare ?? 0, 0), 1))
-        case .lungs: vitals.breathing != nil || vitals.oxygen != nil ? 1 : 0
-        case .arteries, .veins: 0.7
-        }
+    /// How full of air the lungs are, 0 to 1: in over two fifths of each breath, out a little slower, then a short rest,
+    /// all without a sudden turn.
+    static func breath(_ time: Double, rate: Double) -> Float {
+        let phase = (time * rate).truncatingRemainder(dividingBy: 1)
+        func ease(_ t: Double) -> Double { 0.5 - 0.5 * cos(.pi * t) }
+        return Float(phase < 0.42 ? ease(phase / 0.42) : phase < 0.92 ? 1 - ease((phase - 0.42) / 0.5) : 0)
     }
 
-    /// A chosen organ stands out and the rest steps back.
-    private static func focus(_ region: CirculationRegion, _ selected: CirculationMeasure?) -> Float {
-        guard let chosen = selected?.organ else { return 1 }
-        return region == chosen ? 1.35 : 0.4
-    }
-
-    private static func pale(_ region: CirculationRegion) -> Int { 3 + region.rawValue * 2 }
-    private static func full(_ region: CirculationRegion) -> Int { 4 + region.rawValue * 2 }
-
-    /// Vessels fade out up the neck and down the arms, where the chest ends.
-    private static func fade(_ y: Float) -> Float {
-        y > 1.46 ? max((1.56 - y) / 0.1, 0) : y < 1.17 ? max((y - HeartModel.bottom) / 0.19, 0.25) : 1
+    static func camera(_ size: CGSize, _ pose: HologramPose) -> HologramCamera {
+        HologramCamera(size: size, height: HeartModel.height, distance: distance, pose: pose, pitch: 0.06, fill: 1)
     }
 
     // MARK: Once for each pose
 
     static func picture(_ key: HeartPicture.Key) -> HeartPicture {
-        let camera = HologramCamera(size: key.size, height: HeartModel.top - HeartModel.bottom, distance: distance,
-                                    pose: key.pose, pitch: 0.1, fill: 0.92)
-        let unit = Float(key.size.height) / 420
-        let light = simd_normalize(SIMD3<Float>(-0.45, 0.65, 0.62))
-        let heartLit = lit(.heart, key.vitals), vesselLit = lit(.arteries, key.vitals)
-        let heartFocus = focus(.heart, key.selected), lungFocus = focus(.lungs, key.selected)
-        // The lungs fill from the base to the oxygen saturation.
-        let fill = Float(min(max(key.vitals.oxygen ?? 0, 0), 1))
-        let batch = DotBatch(colors: palette.count, unit: unit, zoom: key.pose.zoom)
-        var still = batch, heart = batch, lungs = [batch, batch]
+        let camera = camera(key.size, key.pose)
+        let scale = camera.scale(at: 0), model = HeartModel.shared
 
-        for point in HeartModel.shared.points {
-            let (screen, r) = camera.project(point.position)
-            let visible = camera.visibility(screen)
-            guard visible > 0 else { continue }
-            switch point.kind {
-            case .skin:
-                let normal = camera.rotate(point.normal)
-                let rim = pow(1 - abs(normal.z), 3)
-                let lambert = max(simd_dot(normal, light), 0)
-                var alpha = 0.05 + 0.3 * pow(lambert, 1.3) * (normal.z > 0 ? 1 : 0.2) + rim * 0.38
-                if point.position.y > 1.5 { alpha *= max((HeartModel.top - point.position.y) / 0.06, 0) }
-                if point.position.y < 1.1 { alpha *= max((point.position.y - HeartModel.bottom) / 0.12, 0) }
-                still.add(screen, color: rim > 0.42 ? 1 : 0, alpha: alpha * visible, size: 0)
-            case .bone:
-                let depth = 0.45 + 0.55 * min(max((r.z + 0.12) / 0.24, 0), 1)
-                still.add(screen, color: 2, alpha: (0.1 + 0.2 * point.phase) * depth * (key.selected == nil ? 1 : 0.5) * visible,
-                          size: 0)
-            case .vessel:
-                guard let region = point.region else { continue }
-                let rim = pow(1 - abs(camera.rotate(point.normal).z), 2)
-                let depth = 0.55 + 0.45 * min(max((r.z + 0.1) / 0.2, 0), 1)
-                let alpha = (0.14 + 0.3 * rim) * depth * (0.7 + 0.8 * vesselLit) * fade(point.position.y)
-                still.add(screen, color: full(region), alpha: min(alpha * focus(region, key.selected), 1) * visible, size: 0)
-            case .lung:
-                let rim = pow(1 - abs(camera.rotate(point.normal).z), 2)
-                let depth = 0.5 + 0.5 * min(max((r.z + 0.1) / 0.2, 0), 1)
-                let filled = point.phase <= fill
-                let alpha = (filled ? 0.34 + 0.36 * rim : 0.06 + 0.14 * rim) * depth
-                lungs[point.position.x < 0 ? 0 : 1].add(screen, color: filled ? full(.lungs) : pale(.lungs),
-                                                        alpha: alpha * lungFocus * visible, size: 1)
-            case .airway:
-                // The windpipe's rings fainter than the fine airways, so it does not take over the middle.
-                var alpha = point.normal == .zero ? (0.25 + 0.4 * point.phase) * (0.6 + 0.4 * fill)
-                    : 0.1 + 0.16 * pow(1 - abs(camera.rotate(point.normal).z), 2) + 0.06 * fill
-                if point.position.y > 1.46 { alpha *= max((1.56 - point.position.y) / 0.1, 0) }
-                lungs[point.position.x < 0 ? 0 : 1].add(screen, color: fill > 0 ? full(.lungs) : pale(.lungs),
-                                                        alpha: alpha * lungFocus * visible, size: point.phase > 0.7 ? 2 : 1)
-            case .heart, .coronary:
-                let normal = camera.rotate(point.normal)
-                let lambert = point.normal == .zero ? 0.8 : 0.45 + 0.55 * max(simd_dot(normal, light), 0)
-                let depth = 0.55 + 0.45 * min(max((r.z + 0.06) / 0.12, 0), 1)
-                let alpha = point.kind == .coronary ? 0.5 + 0.4 * heartLit
-                    : (0.18 + 0.32 * point.phase) * lambert * depth * (0.75 + 0.6 * heartLit)
-                heart.add(screen, color: heartLit > 0 ? full(.heart) : pale(.heart), alpha: min(alpha * heartFocus, 1) * visible,
-                          size: point.kind == .coronary ? 2 : 1)
+        typealias Dot = (point: HeartModel.Point, screen: CGPoint, z: Float, normal: SIMD3<Float>)
+        /// The points that face the viewer, and those just round the edge, which close the outline.
+        func facing(_ kinds: HeartModel.Kind...) -> [(kind: HeartModel.Kind, dots: [Dot])] {
+            kinds.map { kind in
+                (kind, model[kind].compactMap { point in
+                    let normal = camera.rotate(point.normal)
+                    guard normal.z > -0.35 else { return nil }
+                    let (screen, r) = camera.project(point.position)
+                    return camera.visibility(screen) > 0 ? (point, screen, r.z, normal) : nil
+                })
             }
         }
+        func layer(_ parts: [(kind: HeartModel.Kind, dots: [Dot])], spacing: Float, grain: (SIMD3<Float>, Float, Float),
+                   behind other: SolidBuffer? = nil, color: (HeartModel.Kind, Dot) -> SIMD4<Float>) -> (HeartPicture.Layer, SolidBuffer) {
+            let reach = spacing * scale
+            var buffer = SolidBuffer(around: parts.flatMap { $0.dots.map(\.screen) }, margin: reach * 1.9, in: key.size,
+                                     cell: reach * 0.36, thickness: spacing * 3.5)
+            for (_, dots) in parts {
+                for dot in dots where dot.normal.z > 0 { buffer.cover(dot.screen, radius: reach * 1.05, z: dot.z) }
+            }
+            var fine = DotBatch(colors: 1, radii: [grain.1 * scale])
+            for (kind, dots) in parts {
+                for dot in dots where other?.hides(dot.screen, dot.z, by: 0.003) != true {
+                    var value = color(kind, dot)
+                    value.w *= camera.visibility(dot.screen)
+                    buffer.paint(dot.screen, radius: reach * 1.9, z: dot.z, value)
+                    if dot.normal.z > 0.12, !buffer.hides(dot.screen, dot.z, by: spacing * 1.3) {
+                        fine.add(dot.screen, color: 0, alpha: value.w * grain.2, size: 0)
+                    }
+                }
+            }
+            return (HeartPicture.Layer(surface: buffer.picture(), dots: fine.fills([grain.0])), buffer)
+        }
+        /// Lit from above on the left, with a highlight, and darker in the grooves.
+        func tone(_ dot: Dot, shine: Float) -> Float {
+            let lambert = max(simd_dot(dot.normal, light), 0)
+            let highlight = pow(max(simd_dot(dot.normal, half), 0), 36)
+            let edge = pow(1 - max(dot.normal.z, 0), 3)
+            return (0.12 + 0.58 * lambert) * (0.35 + 0.65 * dot.point.shade) + shine * highlight + 0.12 * edge
+        }
+        /// The vessels fade out where they leave the chest, inside the picture.
+        func fade(_ p: SIMD3<Float>) -> Float {
+            min(max((1.408 - p.y) / 0.045, 0), 1) * min(max((0.072 - abs(p.x)) / 0.025, 0), 1) * min(max((p.y - 1.102) / 0.055, 0), 1)
+        }
 
-        let beating = heart.fills(palette)
-        return HeartPicture(
-            key: key, camera: camera, still: still.fills(palette), lungs: lungs.map { $0.fills(palette) }, heart: beating,
-            heartShape: beating.reduce(into: Path()) { $0.addPath($1.path) },
-            streams: streams.enumerated().map { index, vessel in
-                let length = vessel.length
-                let steps = max(Int(length / 0.004), 8)
-                return HeartPicture.Stream(vessel: vessel, length: length, offset: Float(index) * 0.137, line: (0...steps).map { step in
-                    let position = vessel.point(Float(step) / Float(steps))
-                    let (screen, _) = camera.project(position)
-                    return (screen, fade(position.y) * camera.visibility(screen))
-                })
-            })
+        let spacing = HeartModel.heartSpacing
+        let grain = (SIMD3<Float>(0.25, 0.02, 0.06), spacing * 0.2, Float(0.2))
+        let (vessels, behind) = layer(facing(.artery, .vein), spacing: spacing, grain: grain) { kind, dot in
+            SIMD4((kind == .artery ? artery : vein).color(tone(dot, shine: 0.28)), fade(dot.point.position))
+        }
+        let (heart, _) = layer(facing(.heart), spacing: spacing, grain: grain, behind: behind) { _, dot in
+            SIMD4(muscle.color(tone(dot, shine: 0.22)), 1)
+        }
+        let (pulmonary, _) = layer(facing(.pulmonary), spacing: spacing, grain: grain) { _, dot in
+            // It grows out of the muscle.
+            let root = min(max((dot.point.shade - 0.45) / 0.45, 0), 1)
+            return SIMD4(vein.color(tone(dot, shine: 0.28)), fade(dot.point.position) * root * root * (3 - 2 * root))
+        }
+        let (windpipe, _) = layer(facing(.windpipe), spacing: spacing, grain: (CirculationOrgan.lungs.rgb, spacing * 0.2, 0.2)) { _, dot in
+            SIMD4(cartilage.color(tone(dot, shine: 0.2) + 0.12), min(max((1.436 - dot.point.position.y) / 0.045, 0), 1))
+        }
+
+        // The lungs fill from the base to the oxygen saturation; from 95 %, the normal range, they are full.
+        let low = HeartModel.lungHeights.lowerBound, high = HeartModel.lungHeights.upperBound
+        let level = low + (high - low) * Float(min(max(key.oxygen ?? 1, 0), 1) / 0.95)
+        var (lungs, _) = layer(facing(.lung), spacing: HeartModel.lungSpacing,
+                               grain: (CirculationOrgan.lungs.rgb, 0.0009, 0.42)) { _, dot in
+            let ramp = dot.point.position.y > level ? pale : tissue
+            return SIMD4(ramp.color(tone(dot, shine: 0.12) * 1.1), 0.72)
+        }
+        // The airways show through the tissue.
+        var airways = DotBatch(colors: 1, radii: [0.0006 * scale, 0.0010 * scale])
+        for point in model[.airway] {
+            let (screen, _) = camera.project(point.position)
+            airways.add(screen, color: 0, alpha: (0.10 + 0.34 * point.shade) * camera.visibility(screen), size: point.shade > 0.6 ? 1 : 0)
+        }
+        lungs.dots += airways.fills([CirculationOrgan.lungs.rgb])
+        return HeartPicture(camera: camera, windpipe: windpipe, lungs: lungs, vessels: vessels, heart: heart, pulmonary: pulmonary)
     }
 
     // MARK: Frame by frame
 
-    /// What moves, at `time`; nil for a still picture.
-    static func draw(_ context: GraphicsContext, _ picture: HeartPicture, measured: Set<CirculationMeasure>, time: Double?) {
-        let (size, vitals, selected) = (picture.key.size, picture.key.vitals, picture.key.selected)
-        let camera = picture.camera, zoom = picture.key.pose.zoom
-        let unit = Float(size.height) / 420 * zoom
+    /// The heart and the lungs at `time`; nil for a still picture.
+    static func draw(_ context: GraphicsContext, _ picture: HeartPicture, vitals: CirculationVitals, focus: HeartFocus,
+                     measured: Set<CirculationMeasure>, selected: CirculationMeasure?, widths: [CirculationMeasure: CGFloat],
+                     time: Double?) {
+        let camera = picture.camera, size = camera.size
+        let unit = camera.scale(at: 0) / 900
         // Beats and breaths a second, from the measurements, or a calm 66 and twelve a minute without them.
         let beatRate = min(max(vitals.restingPulse ?? 66, 36), 110) / 60
         let breathRate = min(max(vitals.breathing ?? 12, 6), 30) / 60
         let squeeze = time.map { squeeze($0, rate: beatRate) } ?? 0
         let beatPhase = Float(((time ?? 0) * beatRate).truncatingRemainder(dividingBy: 1))
-        let breath = time.map { Float(0.5 - 0.5 * cos($0 * breathRate * 2 * .pi)) } ?? 0.5
-        let heartLit = lit(.heart, vitals), lungsLit = lit(.lungs, vitals)
-        let heartFocus = focus(.heart, selected), lungFocus = focus(.lungs, selected)
+        let breath = time.map { breath($0, rate: breathRate) } ?? 0.5
+        /// Today's pulse minutes light the heart.
+        let lit = Float(min(max(vitals.pulseShare ?? 0, 0), 1))
 
-        // The heart squeezes towards its middle; each lung swells from its own middle as it breathes in.
-        let heart = camera.project(HeartModel.heartCenter).0
-        let beat = CGAffineTransform.scaling(1 - 0.075 * squeeze, 1 - 0.075 * squeeze, about: heart)
-        let breathe = HeartModel.lungs.map { lung in
-            let (center, r) = camera.project(lung.center)
-            return CGAffineTransform.scaling(1 + 0.05 * breath, 1 + 0.035 * breath, about: center)
-                .concatenating(CGAffineTransform(translationX: 0, y: CGFloat(0.008 * breath * camera.scale(at: r.z))))
-        }
+        // The heart squeezes towards its base, where the great vessels hold it; the lungs swell out from the middle of
+        // the chest and down with the diaphragm, their tops still.
+        let beat = CGAffineTransform.scaling(1 - 0.05 * squeeze, 1 - 0.06 * squeeze, about: camera.project(HeartModel.heartBase).0)
+        let breathe = CGAffineTransform.scaling(1 + 0.035 * breath, 1 + 0.05 * breath, about: camera.project(HeartModel.lungRoot).0)
 
-        // The glow of the heart, brighter with the pulse minutes, and a wave out of it with each beat once it has some.
-        let heartColor = HologramPalette.color(CirculationRegion.heart.rgb)
-        HologramLabel.glow(at: heart, radius: CGFloat(unit * (30 + 10 * squeeze)), color: heartColor,
-                           strength: Double(0.12 + 0.3 * heartLit * (0.6 + 0.4 * squeeze)) * Double(min(heartFocus, 1)),
-                           context: context)
-        if heartLit > 0, time != nil, beatPhase < 0.7 {
-            let radius = CGFloat(unit * (22 + 70 * beatPhase))
-            let ring = Path(ellipseIn: CGRect(x: heart.x - radius, y: heart.y - radius, width: radius * 2, height: radius * 2))
-            context.stroke(ring, with: .color(heartColor.opacity(Double(0.45 * heartLit * min(heartFocus, 1) * (1 - beatPhase / 0.7)))),
-                           lineWidth: 1.2)
-        }
-        level(context, picture, breathe: breathe, focus: lungFocus)
-        if lungsLit > 0 {
-            for lung in HeartModel.lungs {
-                HologramLabel.glow(at: camera.project(lung.center).0, radius: CGFloat(unit * 46),
-                                   color: HologramPalette.color(CirculationRegion.lungs.rgb),
-                                   strength: Double(0.1 * lungsLit * (0.7 + 0.3 * breath)) * Double(min(lungFocus, 1)),
-                                   context: context)
-            }
-        }
-
-        for (lung, transform) in zip(picture.lungs, breathe) {
+        func draw(_ layer: HeartPicture.Layer, _ transform: CGAffineTransform = .identity, in context: GraphicsContext) {
             var context = context
             context.concatenate(transform)
-            context.fill(lung)
-        }
-        var beating = context
-        beating.concatenate(beat)
-        beating.fill(picture.heart)
-        if squeeze * heartLit > 0 {
-            beating.opacity = Double(0.28 * squeeze * heartLit * min(heartFocus, 1))
-            beating.fill(picture.heartShape, with: .color(heartColor))
+            if let surface = layer.surface { context.draw(surface.image, in: surface.frame) }
+            context.fill(layer.dots)
         }
 
-        // Blood along the vessels: out through the arteries in a surge after each beat, back through the veins
-        // steadily.
-        var blood = DotBatch(colors: palette.count, unit: Float(size.height) / 420, zoom: zoom)
-        for stream in picture.streams {
-            let region = stream.vessel.region, arterial = region == .arteries
-            let a = lit(region, vitals)
-            let count = Int(stream.length / 0.011 * (0.35 + 0.65 * a))
-            let surge = arterial ? 1 + 2.2 * squeeze : 1
-            // The surge moves the whole column a little further on each beat.
-            let travel = time.map { time in
-                (Float(time.truncatingRemainder(dividingBy: 10_000)) * (arterial ? 0.09 : 0.05)
-                    + (arterial ? Float((time * beatRate).rounded(.down).truncatingRemainder(dividingBy: 10_000)) * 0.04
-                        + (1 - pow(1 - beatPhase, 2)) * 0.04 : 0)) / stream.length
-            } ?? 0
-            let strength = (0.35 + 0.55 * a) * min(surge, 1.6) / 1.2 * focus(region, selected)
-            for k in 0..<count {
-                let t = (Float(k) / Float(count) + stream.offset + travel).truncatingRemainder(dividingBy: 1)
-                let (point, fade) = stream.at(t)
-                blood.add(point, color: full(region), alpha: min(strength * fade, 1), size: stream.vessel.radius > 0.008 ? 3 : 2)
-            }
+        var stepped = context
+        stepped.opacity = focus.lungs
+        draw(picture.windpipe, breathe, in: stepped)
+        draw(picture.lungs, breathe, in: stepped)
+
+        // The glow of the heart, brighter with the pulse minutes, and a wave out of it with each beat once it has some.
+        let heart = camera.project(HeartModel.heartCenter).0
+        let heartColor = HologramPalette.color(CirculationOrgan.heart.rgb)
+        HologramLabel.glow(at: heart, radius: CGFloat(unit * (98 + 14 * squeeze)), color: heartColor,
+                           strength: Double(0.16 + 0.5 * lit * (0.6 + 0.4 * squeeze)) * focus.heart, context: context)
+        if lit > 0, time != nil, beatPhase < 0.7 {
+            let radius = CGFloat(unit * (66 + 56 * beatPhase))
+            let ring = Path(ellipseIn: CGRect(x: heart.x - radius, y: heart.y - radius, width: radius * 2, height: radius * 2))
+            context.stroke(ring, with: .color(heartColor.opacity(Double(0.4 * lit * (1 - beatPhase / 0.7)) * focus.heart)), lineWidth: 1.2)
         }
-        context.fill(blood.fills(palette))
+        // As one when it steps back, so the vessels behind it do not show through.
+        func drawHeart(in context: GraphicsContext) {
+            draw(picture.vessels, in: context)
+            draw(picture.heart, beat, in: context)
+            draw(picture.pulmonary, in: context)
+        }
+        if focus.heart < 1 {
+            stepped.opacity = focus.heart
+            stepped.drawLayer { layer in
+                layer.opacity = 1
+                drawHeart(in: layer)
+            }
+        } else {
+            drawHeart(in: context)
+        }
 
         // From each label to its part, moving with the beat or the breath; a chosen label's alone.
         for measure in CirculationMeasure.allCases where selected == nil || selected == measure {
-            let (point, r) = camera.project(measure.anchor)
-            let measuredNow = measured.contains(measure), chosen = selected == measure
-            HologramLabel.line(from: slot(measure, in: size), in: size,
-                               to: point.applying(measure.organ == .heart ? beat : breathe[measure.anchor.x < 0 ? 0 : 1]),
-                               behind: r.z < -0.02, color: measuredNow ? HologramPalette.color(measure.organ.rgb) : .gray,
-                               opacity: chosen ? 0.9 : measuredNow ? 0.45 : 0.2, chosen: chosen, context: context)
+            let (point, _) = camera.project(measure.anchor)
+            let measuredNow = measured.contains(measure), chosen = selected == measure, inHeart = measure.organ == .heart
+            var slot = slot(measure, in: size)
+            if let width = widths[measure] {
+                slot = CGRect(x: inHeart ? slot.maxX - width : slot.minX, y: slot.minY, width: width, height: slot.height)
+            }
+            HologramLabel.line(from: slot, in: size, to: point.applying(inHeart ? beat : breathe), behind: false,
+                               color: measuredNow ? HologramPalette.color(measure.organ.rgb) : .gray,
+                               opacity: chosen ? 0.9 : measuredNow ? 0.6 : 0.45, chosen: chosen, halo: true, context: context)
+        }
+    }
+}
+
+/**
+ A surface given as dots, drawn as a picture with soft shadows: each dot spreads its colour over the squares around it,
+ and only the nearest surface in each square counts. It also tells what the surface hides.
+ */
+struct SolidBuffer {
+    struct Picture {
+        let image: Image
+        let frame: CGRect
+    }
+
+    /// The squares, and where the first one lies.
+    private struct Grid {
+        let origin: SIMD2<Float>
+        let cell: Float
+        let columns: Int
+        let rows: Int
+
+        /// Those within `radius` of a point, each with its distance as a share of the radius, squared.
+        func spread(_ point: CGPoint, _ radius: Float, _ body: (Int, Float) -> Void) {
+            let x = (Float(point.x) - origin.x) / cell, y = (Float(point.y) - origin.y) / cell, reach = radius / cell
+            guard x + reach > 0, y + reach > 0 else { return }
+            let left = max(Int(x - reach), 0), right = min(Int(x + reach), columns - 1)
+            let top = max(Int(y - reach), 0), bottom = min(Int(y + reach), rows - 1)
+            guard left <= right, top <= bottom else { return }
+            for row in top...bottom {
+                let dy = Float(row) + 0.5 - y
+                for column in left...right {
+                    let dx = Float(column) + 0.5 - x
+                    let share = (dx * dx + dy * dy) / (reach * reach)
+                    if share < 1 { body(row * columns + column, share) }
+                }
+            }
         }
     }
 
-    /// The level the lungs are filled to, as a glowing surface across each, while it is below their tops.
-    private static func level(_ context: GraphicsContext, _ picture: HeartPicture, breathe: [CGAffineTransform], focus: Float) {
-        let fill = Float(min(max(picture.key.vitals.oxygen ?? 0, 0), 1))
-        guard fill > 0.02 && fill / 0.9 < 0.92 else { return }
-        let radius = CGFloat(0.9 * Float(picture.key.size.height) / 420)
-        var level = Path()
-        for (lung, transform) in zip(HeartModel.lungs, breathe) {
-            let low = lung.center.y - lung.radii.y * 0.78
-            let y = low + (fill / 0.9) * lung.radii.y * 1.78
-            let across = max(1 - pow((y - lung.center.y) / lung.radii.y, 2), 0).squareRoot()
-            for step in 0..<48 {
-                let angle = Float(step) / 48 * 2 * .pi
-                let p = SIMD3<Float>(lung.center.x + cos(angle) * lung.radii.x * across * 0.92, y,
-                                     lung.center.z + sin(angle) * lung.radii.z * across * 0.92)
-                if HeartModel.mediastinum.contains(where: { $0.contains(p) }) { continue }
-                let point = picture.camera.project(p).0.applying(transform)
-                level.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+    private let grid: Grid
+    /// How far behind the nearest dot the same surface can be, where it turns away.
+    private let thickness: Float
+    private var depths: [Float]
+    /// Red, green, blue and opacity, each times the weight.
+    private var sums: [SIMD4<Float>]
+    private var weights: [Float]
+
+    /// Room for the points with a margin, inside the picture.
+    init(around points: [CGPoint], margin: Float, in size: CGSize, cell: Float, thickness: Float) {
+        self.thickness = thickness
+        var low = SIMD2<Float>(Float(size.width), Float(size.height)), high = SIMD2<Float>.zero
+        for point in points {
+            let p = SIMD2<Float>(Float(point.x), Float(point.y))
+            low = simd_min(low, p - margin)
+            high = simd_max(high, p + margin)
+        }
+        low = simd_max(low, .zero)
+        high = simd_max(simd_min(high, SIMD2(Float(size.width), Float(size.height))), low)
+        grid = Grid(origin: low, cell: cell, columns: Int((high.x - low.x) / cell) + 1, rows: Int((high.y - low.y) / cell) + 1)
+        let count = grid.columns * grid.rows
+        depths = Array(repeating: -.infinity, count: count)
+        sums = Array(repeating: .zero, count: count)
+        weights = Array(repeating: 0, count: count)
+    }
+
+    /// First for every dot that faces the viewer: how near the surface is.
+    mutating func cover(_ point: CGPoint, radius: Float, z: Float) {
+        let grid = grid
+        depths.withUnsafeMutableBufferPointer { depths in
+            grid.spread(point, radius) { index, _ in if depths[index] < z { depths[index] = z } }
+        }
+    }
+
+    /// Then its colour, with the opacity last, where nothing is nearer.
+    mutating func paint(_ point: CGPoint, radius: Float, z: Float, _ color: SIMD4<Float>) {
+        let grid = grid, depths = depths, thickness = thickness
+        sums.withUnsafeMutableBufferPointer { sums in
+            weights.withUnsafeMutableBufferPointer { weights in
+                grid.spread(point, radius) { index, share in
+                    guard z > depths[index] - thickness else { return }
+                    let weight = (1 - share) * (1 - share)
+                    sums[index] += color * weight
+                    weights[index] += weight
+                }
             }
         }
-        context.fill(level, with: .color(HologramPalette.color(CirculationRegion.lungs.rgb).opacity(0.75 * Double(min(focus, 1)))))
+    }
+
+    /// Whether the surface is more than `margin` in front of the point.
+    func hides(_ point: CGPoint, _ z: Float, by margin: Float) -> Bool {
+        let column = Int(((Float(point.x) - grid.origin.x) / grid.cell).rounded(.down))
+        let row = Int(((Float(point.y) - grid.origin.y) / grid.cell).rounded(.down))
+        guard column >= 0, row >= 0, column < grid.columns, row < grid.rows else { return false }
+        return depths[row * grid.columns + column] > z + margin
+    }
+
+    func picture() -> Picture? {
+        let (columns, rows) = (grid.columns, grid.rows)
+        var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            for index in weights.indices where weights[index] > 0.6 {
+                let value = sums[index] / weights[index]
+                // The outline runs where the dots' weight is about half of what it is inside, so it is smooth.
+                let cover = min((weights[index] - 0.6) / 0.6, 1) * value.w
+                let color = SIMD4<Float>(value.x * cover, value.y * cover, value.z * cover, cover)
+                let bytes = simd_clamp(color * 255, .zero, SIMD4(repeating: 255))
+                for k in 0..<4 { pixels[index * 4 + k] = UInt8(bytes[k]) }
+            }
+        }
+        guard let data = CGDataProvider(data: Data(pixels) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4,
+                                  space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        return Picture(image: Image(decorative: image, scale: 1).interpolation(.high),
+                       frame: CGRect(x: CGFloat(grid.origin.x), y: CGFloat(grid.origin.y),
+                                     width: CGFloat(Float(columns) * grid.cell), height: CGFloat(Float(rows) * grid.cell)))
     }
 }
 

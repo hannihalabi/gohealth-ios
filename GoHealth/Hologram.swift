@@ -2,13 +2,12 @@ import SwiftUI
 import simd
 
 /**
- What the two holograms on Aktivitet share: the circulation under Fysisk aktivitet and the brain under Återhämtning and
- Grounding. Thousands of dots drawn as a few dozen fills; a picture of the model that is worked out once for each pose;
- the labels beside it; and a rest while the hologram is out of sight.
+ What the two holograms on Aktivitet share: the heart and the lungs under Fysisk aktivitet and the brain under
+ Återhämtning and Grounding. Thousands of dots drawn as a few dozen fills; a picture of the model that is worked out once
+ for each pose; the labels beside it; and a rest while the hologram is out of sight.
 
- Each hologram is two layers. The still one holds everything that does not move by itself and is drawn again only while
- the pose changes. The moving one holds the heartbeat, the breath, the blood and the nerve signals, and is the only one
- drawn frame by frame.
+ What does not move by itself is worked out again only while the pose changes. Frame by frame only the heartbeat, the
+ breath and the nerve signals are drawn.
  */
 
 /// The magenta of the avatar on Hem, and the colours every hologram uses.
@@ -79,6 +78,12 @@ struct DotBatch {
         radii = [0.62, 0.85, 1.05, 1.5].map { CGFloat($0 * unit * (1 + (zoom - 1) * 0.5)) }
     }
 
+    /// Dots of the given sizes, in points on screen.
+    init(colors: Int, radii: [Float]) {
+        paths = Array(repeating: Path(), count: colors * 64)
+        self.radii = radii.map { CGFloat($0) }
+    }
+
     mutating func add(_ point: CGPoint, color: Int, alpha: Float, size: Int) {
         guard alpha > 0.015 else { return }
         let level = min(Int(alpha * 14), 13)
@@ -119,7 +124,7 @@ enum HologramLabel {
     }
 
     static func line(from slot: CGRect, in size: CGSize, to target: CGPoint, behind: Bool, color: Color, opacity: Double,
-                     chosen: Bool, context: GraphicsContext) {
+                     chosen: Bool, halo: Bool = false, context: GraphicsContext) {
         let onLeft = slot.minX < size.width / 2
         let start = CGPoint(x: onLeft ? slot.maxX + 2 : slot.minX - 2, y: slot.midY)
         // The bend comes before the part, so the line never turns back.
@@ -129,11 +134,17 @@ enum HologramLabel {
         path.move(to: start)
         path.addLine(to: elbow)
         path.addLine(to: target)
+        let width: CGFloat = chosen ? 1.2 : 0.8, ring: CGFloat = chosen ? 4.5 : 3
+        let end = Path(ellipseIn: CGRect(x: target.x - ring, y: target.y - ring, width: ring * 2, height: ring * 2))
+        // A white edge, so it shows on a part of its own colour.
+        if halo {
+            context.stroke(path, with: .color(.white.opacity(chosen ? 0.8 : 0.45)), lineWidth: width + 1.4)
+            context.fill(end, with: .color(.white.opacity(0.9)))
+            context.stroke(end, with: .color(.white.opacity(0.9)), lineWidth: 3)
+        }
         context.stroke(path, with: .color(color.opacity(opacity)),
-                       style: StrokeStyle(lineWidth: chosen ? 1.2 : 0.8, dash: behind ? [2, 2] : []))
-        let ring = CGFloat(chosen ? 4.5 : 3)
-        context.stroke(Path(ellipseIn: CGRect(x: target.x - ring, y: target.y - ring, width: ring * 2, height: ring * 2)),
-                       with: .color(color.opacity(min(opacity + 0.2, 1))), lineWidth: 1)
+                       style: StrokeStyle(lineWidth: width, dash: behind ? [2, 2] : []))
+        context.stroke(end, with: .color(color.opacity(min(opacity + 0.2, 1))), lineWidth: 1)
     }
 
     /// A soft glow behind a lit part.

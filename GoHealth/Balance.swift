@@ -296,14 +296,6 @@ struct BalanceLog: Equatable {
         return (mean - sd)...(mean + sd)
     }
 
-    /// A trailing mean over `window` days, from at least `minimum` values.
-    static func rolling(_ values: [Double?], window: Int = 7, minimum: Int = 3) -> [Double?] {
-        values.indices.map { index in
-            let recent = values[max(0, index - window + 1)...index].compactMap { $0 }
-            return recent.count >= minimum ? mean(recent) : nil
-        }
-    }
-
     /// A centred mean over `radius` days on each side, for a calm curve through a month of daily values.
     static func centered(_ values: [Double?], radius: Int = 2) -> [Double?] {
         values.indices.map { index in

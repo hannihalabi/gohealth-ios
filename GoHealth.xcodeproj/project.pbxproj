@@ -50,6 +50,7 @@
 		EBFFD0000000000000000001 /* GroundingListening.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD0000000000000000002 /* GroundingListening.swift */; };
 		EBFFD2000000000000000001 /* BrainModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD2000000000000000002 /* BrainModel.swift */; };
 		EBFFD8000000000000000001 /* HologramCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD8000000000000000002 /* HologramCamera.swift */; };
+		EBFFDA000000000000000001 /* HeartPoints.bin in Resources */ = {isa = PBXBuildFile; fileRef = EBFFDA000000000000000002 /* HeartPoints.bin */; };
 		EBFFD9000000000000000001 /* KeptTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD9000000000000000002 /* KeptTab.swift */; };
 		EBFFD4000000000000000001 /* Hologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD4000000000000000002 /* Hologram.swift */; };
 		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
@@ -123,6 +124,7 @@
 		EBFFD0000000000000000002 /* GroundingListening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingListening.swift; sourceTree = "<group>"; };
 		EBFFD2000000000000000002 /* BrainModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainModel.swift; sourceTree = "<group>"; };
 		EBFFD8000000000000000002 /* HologramCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HologramCamera.swift; sourceTree = "<group>"; };
+		EBFFDA000000000000000002 /* HeartPoints.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = HeartPoints.bin; sourceTree = "<group>"; };
 		EBFFD9000000000000000002 /* KeptTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeptTab.swift; sourceTree = "<group>"; };
 		EBFFD4000000000000000002 /* Hologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hologram.swift; sourceTree = "<group>"; };
 		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
@@ -226,6 +228,7 @@
 				EBFFD9000000000000000002 /* KeptTab.swift */,
 				EBFFD4000000000000000002 /* Hologram.swift */,
 				EBFFD5000000000000000002 /* HeartModel.swift */,
+				EBFFDA000000000000000002 /* HeartPoints.bin */,
 				EBFFD6000000000000000002 /* HeartHologram.swift */,
 				EBFFC9000000000000000002 /* DetailPanels.swift */,
 				EBFFCA000000000000000002 /* DailyLog.swift */,
@@ -328,6 +331,7 @@
 			files = (
 				AABBCCDDEE00000000000105 /* PrivacyInfo.xcprivacy in Resources */,
 				0B429B75309EC6A700FB37C4 /* Assets.xcassets in Resources */,
+				EBFFDA000000000000000001 /* HeartPoints.bin in Resources */,
 				AABBCCDDEE00000000000003 /* RecoveryDemo in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -507,7 +511,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -524,7 +528,7 @@
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "$(GOHEALTH_DEBUG_OPTIMIZATION:default=-Onone)";
+				SWIFT_OPTIMIZATION_LEVEL = "$(GOHEALTH_DEBUG_OPTIMIZATION:default=-O)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -582,7 +586,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
