@@ -1271,7 +1271,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "Steg"
         case .energy: "Energi"
         case .distance: "Distans"
-        case .pulse: "Pulsminuter"
+        case .pulse: "PPₘ"
         case .training: "Träning"
         case .sleep: "Sömn"
         case .grounding: "Grounding"
@@ -1322,7 +1322,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Muted, solid colours: one per goal, nothing glowing.
+    /// One clear colour per goal, at the top of its column.
     var color: Color {
         switch self {
         case .steps: BalancePalette.steps
@@ -1336,6 +1336,18 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .hrv: DailyGoalPage.hrv.main
         }
     }
+
+    /// The lighter shade its column fades to at the bottom.
+    var light: Color {
+        switch self {
+        case .training: BalancePalette.trainingLight
+        case .sleep: BalancePalette.sleepLight
+        default: page?.light ?? color
+        }
+    }
+
+    /// What VoiceOver says.
+    var spoken: String { self == .pulse ? "Pulsminuter" : title }
 
     /// The page of its own a goal opens, where it has one.
     var page: DailyGoalPage? {
@@ -1409,7 +1421,7 @@ private struct GoalColumn: View {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(goal.color.opacity(0.12))
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(goal.color)
+                    .fill(LinearGradient(colors: [goal.color, goal.light], startPoint: .top, endPoint: .bottom))
                     .frame(height: height * fill)
             }
             .frame(width: width, height: height)
@@ -1449,7 +1461,7 @@ private struct GoalColumn: View {
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(goal.title): \(value.map { "\(goal.format($0)) av \(goal.format(target)) \(goal.unit)" } ?? "ingen mätning")")
+        .accessibilityLabel("\(goal.spoken): \(value.map { "\(goal.format($0)) av \(goal.format(target)) \(goal.unit)" } ?? "ingen mätning")")
     }
 }
 

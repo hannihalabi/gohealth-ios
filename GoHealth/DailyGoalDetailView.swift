@@ -2,10 +2,10 @@ import Charts
 import SwiftUI
 
 /**
- A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or Pulsminuter under Fysisk aktivitet,
+ A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or PPₘ under Fysisk aktivitet,
  Grounding, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
  bests and the year so far, the days over 30 days, 12 weeks or 12 months, the best weekdays, how the days spread over four
- levels, and every day as a list; Pulsminuter has its pulse through the day on top. Grounding has only its brain,
+ levels, and every day as a list; PPₘ, the pulse minutes, has its pulse through the day on top. Grounding has only its brain,
  player and chapters. Each panel comes alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has
  them, Garmin's steps first while the watch is worn.
  */
@@ -125,7 +125,7 @@ struct DailyGoalDetailView: View {
 }
 
 /// What differs between the pages that open from Dagens mål: the goal, the colours, the words and where the days come
-/// from. Steg, Energi, Distans and Pulsminuter under Fysisk aktivitet; Grounding, Vilopuls and HRV under Återhämtning.
+/// from. Steg, Energi, Distans and PPₘ under Fysisk aktivitet; Grounding, Vilopuls and HRV under Återhämtning.
 enum DailyGoalPage {
     case steps, energy, distance, pulse, grounding, calm, hrv
 
@@ -134,7 +134,7 @@ enum DailyGoalPage {
         case .steps: "Steg"
         case .energy: "Energi"
         case .distance: "Distans"
-        case .pulse: "Pulsminuter"
+        case .pulse: "PPₘ"
         case .grounding: "Grounding"
         case .calm: "Vilopuls"
         case .hrv: "HRV"
@@ -211,8 +211,8 @@ enum DailyGoalPage {
         case .distance: Color(red: 0.30, green: 0.76, blue: 0.58)
         case .pulse: Color(red: 0.97, green: 0.50, blue: 0.52)
         case .grounding: GroundingPalette.light
-        case .calm: Color(red: 0.95, green: 0.55, blue: 0.58)
-        case .hrv: Color(red: 0.36, green: 0.78, blue: 0.74)
+        case .calm: Color(red: 1.0, green: 0.55, blue: 0.56)
+        case .hrv: Color(red: 0.38, green: 0.85, blue: 0.74)
         }
     }
 
@@ -293,7 +293,7 @@ enum DailyGoalPage {
         case .steps: "Redan fler steg än"
         case .energy, .grounding: "Redan mer än"
         case .distance: "Redan längre än"
-        case .pulse: "Redan fler pulsminuter än"
+        case .pulse: "Redan fler PPₘ än"
         case .calm: "Redan mer lugn puls än"
         case .hrv: "Högre än"
         }

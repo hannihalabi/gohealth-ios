@@ -7,11 +7,13 @@ enum BalancePalette {
     static let energy = Color(red: 0.84, green: 0.40, blue: 0.16)
     static let distance = Color(red: 0.12, green: 0.54, blue: 0.40)
     static let training = Color(red: 0.62, green: 0.18, blue: 0.40)
-    static let sleep = Color(red: 0.26, green: 0.30, blue: 0.56)
+    static let trainingLight = Color(red: 0.85, green: 0.42, blue: 0.62)
+    static let sleep = Color(red: 0.25, green: 0.36, blue: 0.88)
+    static let sleepLight = Color(red: 0.52, green: 0.68, blue: 1.0)
 
     static let activity = Color(red: 0.88, green: 0.42, blue: 0.16)
-    static let recovery = Color(red: 0.10, green: 0.55, blue: 0.53)
-    static let restingHeartRate = Color(red: 0.80, green: 0.27, blue: 0.33)
+    static let recovery = Color(red: 0.0, green: 0.62, blue: 0.58)
+    static let restingHeartRate = Color(red: 0.91, green: 0.22, blue: 0.43)
 
     static func part(_ part: ActivityScore.Part) -> Color {
         switch part {

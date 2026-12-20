@@ -1,7 +1,7 @@
 import Foundation
 
 /**
- Pulsminuter: minutes with a pulse over 130, from the heart rate the watch writes to Apple Hälsa; at least ten a day to
+ Pulse minutes, shown as PPₘ: minutes with a pulse over 130, from the heart rate the watch writes to Apple Hälsa; at least ten a day to
  begin with. A reading holds until the next one, but for at most ten minutes, so a watch left on the table does not
  count. The zones, from 220 minus the age, colour the pulse in the charts. Foundation only, so the tests can run it with
  swiftc.

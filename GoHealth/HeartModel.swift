@@ -120,7 +120,7 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .maxPulse: "Maxpuls"
-        case .pulseMinutes: "Pulsminuter"
+        case .pulseMinutes: "PPₘ"
         case .hrv: "HRV"
         case .restingPulse: "Vilopuls"
         case .breathing: "AF i snitt"
@@ -128,6 +128,9 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .oxygen: "SpO₂"
         }
     }
+
+    /// What VoiceOver says.
+    var spoken: String { self == .pulseMinutes ? "Pulsminuter" : title }
 
     /// The organ it belongs to, for its colour.
     var organ: CirculationOrgan {

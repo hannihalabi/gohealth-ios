@@ -50,7 +50,7 @@ struct HeartHologram: View {
                            chosen: chosen, done: value?.done ?? false, alignment: alignment) {
             withAnimation(.easeInOut(duration: 0.25)) { selected = chosen ? nil : measure }
         }
-        .accessibilityLabel("\(measure.title): \(value?.measured == true ? value!.status : "ingen mätning")")
+        .accessibilityLabel("\(measure.spoken): \(value?.measured == true ? value!.status : "ingen mätning")")
     }
 
     static func number(_ value: Double) -> String {

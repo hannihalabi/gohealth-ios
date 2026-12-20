@@ -50,8 +50,8 @@ extension GroundingChapter {
 }
 
 enum GroundingPalette {
-    static let main = Color(red: 0.42, green: 0.33, blue: 0.70)
-    static let light = Color(red: 0.66, green: 0.56, blue: 0.92)
+    static let main = Color(red: 0.55, green: 0.29, blue: 0.86)
+    static let light = Color(red: 0.83, green: 0.58, blue: 0.98)
     /// The magenta of the avatar on Hem.
     static let accent = Color(red: 0.73, green: 0.20, blue: 0.47)
 }
