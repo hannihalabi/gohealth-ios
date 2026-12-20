@@ -29,20 +29,23 @@ enum BrainModelTests {
             check(model.anchors[region]?.allSatisfy(insideHead) == true, "\(region.title)'s labels point inside the head")
         }
         // A chosen region comes to the middle of the picture, closer than at rest, with its label's point facing the viewer.
-        let size = CGSize(width: 350, height: 390)
-        func camera(_ pose: HologramPose) -> HologramCamera {
-            HologramCamera(size: size, height: BrainModel.top - BrainModel.bottom, distance: 7.5, pose: pose, pitch: 0.14)
-        }
-        for point in model.points.map({ camera(BrainModel.resting).project($0.position).0 }) {
-            // The shoulders have faded out at the very bottom, so only the top and the sides count.
-            check(point.x >= 0 && point.x <= size.width && point.y >= 0, "at rest the bust fits: \(point)")
-        }
-        for region in BrainRegion.allCases {
-            let seen = camera(region.pose)
-            let points = model.anchors[region]!.map { seen.project($0).0 }
-            let middle = CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count), y: points.map(\.y).reduce(0, +) / CGFloat(points.count))
-            check(abs(middle.x - size.width / 2) < 50 && abs(middle.y - size.height / 2) < 30, "\(region.title) in the middle: \(middle)")
-            check(region.pose.zoom > 1.3 && points.allSatisfy { seen.visibility($0) == 1 }, "\(region.title) closer, and it shows")
+        // So on Grounding's page, with the whole bust, and on Återhämtning, with the head in a lower picture.
+        for (crop, size) in [(BrainCrop.bust, CGSize(width: 350, height: 390)), (.head, CGSize(width: 350, height: 300))] {
+            func camera(_ pose: HologramPose) -> HologramCamera {
+                HologramCamera(size: size, height: crop.height, distance: 7.5, pose: pose, pitch: 0.14)
+            }
+            for point in model.points where point.position.y > crop.bottom {
+                // The neck and the shoulders have faded out at the very bottom, so only the top and the sides count.
+                let (on, _) = camera(crop.resting).project(point.position)
+                check(on.x >= 0 && on.x <= size.width && on.y >= 0, "at rest the \(crop) fits: \(on)")
+            }
+            for region in BrainRegion.allCases {
+                let seen = camera(region.pose)
+                let points = model.anchors[region]!.map { seen.project($0).0 }
+                let middle = CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count), y: points.map(\.y).reduce(0, +) / CGFloat(points.count))
+                check(abs(middle.x - size.width / 2) < 50 && abs(middle.y - size.height / 2) < 30, "\(region.title) in the middle: \(middle)")
+                check(region.pose.zoom > 1.3 && points.allSatisfy { seen.visibility($0) == 1 }, "\(region.title) closer, and it shows")
+            }
         }
         // Symmetric: as many points on each side of the midline, within a few per cent.
         let right = model.points.filter { $0.position.x > 0.01 }.count, left = model.points.filter { $0.position.x < -0.01 }.count

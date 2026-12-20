@@ -41,8 +41,6 @@ struct BrainModel {
     /// The bust from the top of the head to the shoulders' fade.
     static let top: Float = 1.22
     static let bottom: Float = -1.92
-    /// The whole bust, turned so both its face and its side show.
-    static let resting = HologramPose(yaw: 0.45, center: [0, (top + bottom) / 2, 0], zoom: 1)
 
     // The bust: cranium, face, chin, nose, brow, ears, neck and shoulders.
     static let head: [Ellipsoid] = [
@@ -218,6 +216,17 @@ struct Ellipsoid {
             return (center + unit * radii, simd_normalize(unit / radii))
         }
     }
+}
+
+/// How much of the bust the hologram shows at rest: all of it, or the head down to the neck, which takes less room.
+enum BrainCrop {
+    case bust, head
+
+    /// The lowest point in the picture.
+    var bottom: Float { self == .bust ? BrainModel.bottom : -1.36 }
+    var height: Float { BrainModel.top - bottom }
+    /// In the middle, turned so both the face and the side show.
+    var resting: HologramPose { HologramPose(yaw: 0.45, center: [0, (BrainModel.top + bottom) / 2, 0], zoom: 1) }
 }
 
 /// The four parts of the brain and nervous system that Grounding works on, in the order they light up as today's

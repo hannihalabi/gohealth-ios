@@ -357,26 +357,21 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityLabel("\(Int(total.rounded())) procent av dagens mål")
     }
 
-    /// First on Återhämtning: Grounding's brain, lit by today's chapter, with this morning's recovery as a gauge and
-    /// the way to the chapter.
+    /// First on Återhämtning: Grounding's brain, lit by today's chapter, and in its corner this morning's recovery as a
+    /// gauge. The chapter itself is behind Grounding's column in today's goals.
     private func brainHero(_ log: BalanceLog) -> some View {
-        let listened = grounding.log
-        let progress = min(listened.value(on: .now, calendar: calendar), 1)
-        let chapter = GroundingChapter.next(listened, now: .now, calendar: calendar)
-        let reach = listened.reach(chapter.id, on: .now, calendar: calendar)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                sectionLabel("Ditt nervsystem idag")
-                Spacer()
-                recoveryGauge(log)
-            }
-            ZStack {
+        let progress = min(grounding.log.value(on: .now, calendar: calendar), 1)
+        return VStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .topTrailing) {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
-                               center: .center, startRadius: 0, endRadius: 220)
-                BrainHologram(progress: progress, selected: $brainPart)
+                               center: .center, startRadius: 0, endRadius: 200)
+                BrainHologram(progress: progress, selected: $brainPart, crop: .head)
+                recoveryGauge(log)
+                    .padding(.trailing, 4)
             }
-            .frame(height: 390)
+            .frame(height: 300)
             .padding(.horizontal, -6)
+            .padding(.vertical, -6)
             if let part = brainPart {
                 HStack(alignment: .top, spacing: 10) {
                     Circle().fill(BrainRenderer.color(part.rgb)).frame(width: 8, height: 8).padding(.top, 5)
@@ -390,31 +385,6 @@ struct ActivityDashboard<History: View>: View {
                     }
                 }
                 .transition(.opacity)
-            }
-            GroundingBar(progress: progress)
-            link(.grounding) {
-                HStack(spacing: 10) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(GroundingPalette.accent, in: Circle())
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(progress >= 1 ? "Dagens kapitel är klart"
-                             : reach > 0 ? "Fortsätt med kapitel \(chapter.number)" : "Lyssna på kapitel \(chapter.number)")
-                            .font(.subheadline.weight(.semibold))
-                        Text(progress >= 1 ? "Nästa: \(chapter.title)"
-                             : "\(chapter.title) · \(GroundingPanel.clock(reach)) av \(GroundingPanel.clock(chapter.duration))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
             }
         }
         .animation(.easeInOut(duration: 0.25), value: brainPart)
