@@ -2,14 +2,16 @@ import Foundation
 import simd
 
 /**
- Fysisk aktivitet's heart and lungs as points, for the hologram on top of Aktivitet: the heart with the great arteries
- and veins at its base, and the two lungs with their airways. The points lie evenly over the surfaces and are worked out
+ Fysisk aktivitet's heart and lungs as points, for the hologram on top of Aktivitet: a see-through chest with ribs, spine
+ and collarbones, the heart with the great arteries and veins at its base, and the two lungs with their airways. The
+ points lie evenly over the surfaces and are worked out
  beforehand from the shapes in scripts/HeartShape.swift, so the app only reads them; scripts/make-heart-points.sh writes
  the file again after a change there. Foundation and simd only, so the tests can check it with swiftc. Units are metres:
  x to the body's left (the viewer's right from the front), y up from the floor, z forward.
  */
 struct HeartModel {
     enum Kind: UInt8 {
+        case skin, bone
         case lung
         /// The fine airways inside the lungs, as lines.
         case airway
@@ -36,11 +38,13 @@ struct HeartModel {
     static let shared = HeartModel(Bundle.main.url(forResource: "HeartPoints", withExtension: "bin")
         .flatMap { try? Data(contentsOf: $0) } ?? Data())
 
-    /// How far apart the dots are on the heart and the great vessels, and on the lungs.
-    static let heartSpacing: Float = 0.0023
-    static let lungSpacing: Float = 0.0046
-    /// The height the picture shows at a zoom of 1: from the base of the lungs to their tops, and room to breathe.
-    static let height: Float = 0.352
+    static let top: Float = 1.56
+    static let bottom: Float = 0.98
+    /// How far apart the dots are on the heart, and on the lungs.
+    static let heartSpacing: Float = 0.0030
+    static let lungSpacing: Float = 0.0064
+    /// The height the picture shows at a zoom of 1: from the neck to under the lungs.
+    static let height: Float = 0.427
     static let heartCenter = SIMD3<Float>(0.020, 1.198, 0.026)
     /// Where the great vessels hold the heart: it squeezes towards this point.
     static let heartBase = SIMD3<Float>(0.014, 1.246, 0.034)
@@ -48,13 +52,13 @@ struct HeartModel {
     static let lungRoot = SIMD3<Float>(0, 1.405, -0.01)
     /// From the base of the lungs to their tops.
     static let lungHeights: ClosedRange<Float> = 1.125...1.433
-    /// The heart and the lungs, turned a little so the heart's front shows.
-    static let resting = HologramPose(yaw: -0.12, center: [0.002, 1.271, 0], zoom: 1)
+    /// The whole chest, turned a little so the heart's front shows.
+    static let resting = HologramPose(yaw: -0.12, center: [0.002, 1.290, 0], zoom: 1)
 
     // MARK: The file
 
     /// The middle of the box the points lie in and half its size, for storing a position as three whole numbers.
-    private static let box = (center: SIMD3<Float>(0, 1.28, 0), half: SIMD3<Float>(repeating: 0.2))
+    private static let box = (center: SIMD3<Float>(0, 1.27, 0), half: SIMD3<Float>(repeating: 0.32))
     /// Position, normal, shade and kind.
     private static let stride = 11
 
@@ -156,8 +160,8 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .pulseMinutes: HologramPose(yaw: -0.2, center: heart, zoom: 1.42)
         case .hrv: HologramPose(yaw: 0.45, center: heart, zoom: 1.42)
         case .restingPulse: HologramPose(yaw: -0.6, center: heart, zoom: 1.42)
-        case .breathing: HologramPose(yaw: 0.1, center: [0, 1.271, 0], zoom: 1)
-        case .vo2Max, .oxygen: HologramPose(yaw: 0.35, center: [0, 1.271, 0], zoom: 1)
+        case .breathing: HologramPose(yaw: 0.1, center: [0, 1.290, 0], zoom: 1)
+        case .vo2Max, .oxygen: HologramPose(yaw: 0.35, center: [0, 1.290, 0], zoom: 1)
         }
     }
 

@@ -208,7 +208,7 @@ struct ActivityDashboard<History: View>: View {
                 dayGauge(goals, shares: shares)
                     .padding(.trailing, 4)
             }
-            .frame(height: 320)
+            .frame(height: 300)
             .padding(.horizontal, -6)
             .padding(.vertical, -6)
             if let chosen = circulationPart {

@@ -2,13 +2,29 @@ import Foundation
 import simd
 
 /**
- The shapes behind GoHealth/HeartPoints.bin: the heart, the great vessels and the lungs as solids with the proportions of
- an adult's. The heart is twelve to thirteen centimetres across, a little under half the width of the lungs, and lies
+ The shapes behind GoHealth/HeartPoints.bin: a chest with ribs, spine and collarbones, and in it the heart, the great
+ vessels and the lungs as solids with the proportions of an adult's. The heart is twelve to thirteen centimetres across, a little under half the width of the lungs, and lies
  between them with two thirds of it on the left and its tip down to the left and forward. Each solid is a distance
  function, made of a few rounded shapes melted together, and dots are spread evenly over its surface. Not part of the
  app: scripts/make-heart-points.sh runs it and Tests/HeartModelTests.swift checks that the file is up to date.
  */
 enum HeartShape {
+    static let skin: [Ellipsoid] = [
+        Ellipsoid(center: [0, 1.535, -0.005], radii: [0.058, 0.10, 0.06]),
+        Ellipsoid(center: [0, 1.42, -0.015], radii: [0.205, 0.075, 0.095]),
+        Ellipsoid(center: [0.195, 1.39, 0], radii: [0.066, 0.076, 0.07]),
+        Ellipsoid(center: [-0.195, 1.39, 0], radii: [0.066, 0.076, 0.07]),
+        Ellipsoid(center: [0.216, 1.21, 0], radii: [0.05, 0.15, 0.055]),
+        Ellipsoid(center: [-0.216, 1.21, 0], radii: [0.05, 0.15, 0.055]),
+        Ellipsoid(center: [0, 1.25, 0], radii: [0.165, 0.19, 0.112]),
+        Ellipsoid(center: [0, 1.05, 0.01], radii: [0.145, 0.13, 0.105]),
+        // The lower ribs, round the base of the lungs.
+        Ellipsoid(center: [0, 1.165, -0.006], radii: [0.168, 0.165, 0.118]),
+        // The upper ribs, which fill out the chest under the collarbones.
+        Ellipsoid(center: [0, 1.355, -0.01], radii: [0.172, 0.095, 0.108]),
+    ]
+    static var thorax: Ellipsoid { skin[6] }
+
     /// The heart's muscle: the left ventricle to the tip, the right in front of it and up to the pulmonary artery, the
     /// two atria and their ears.
     static let chambers: [Solid] = [
@@ -94,6 +110,44 @@ enum HeartShape {
                                                               shade: min(max(shade, 0), 1)))
         }
 
+        // The skin, one smooth outline over neck, shoulders, chest and the top of the belly.
+        for (index, shape) in skin.enumerated() {
+            let others = skin.enumerated().filter { $0.offset != index }.map(\.element)
+            for (position, normal) in shape.surface(count: Int(shape.area * 5_000)) {
+                guard position.y > HeartModel.bottom, position.y < HeartModel.top,
+                      !others.contains(where: { $0.contains(position, margin: 0.995) }) else { continue }
+                add(.skin, Solid.Dot(position: position, normal: normal), shade: 1)
+            }
+        }
+
+        // Ribs from the spine round to the front, sloping down, with the breastbone, the collarbones and the spine.
+        func bone(_ position: SIMD3<Float>, _ shade: Float) {
+            guard position.y > HeartModel.bottom else { return }
+            add(.bone, Solid.Dot(position: position, normal: .zero), shade: shade)
+        }
+        for side: Float in [-1, 1] {
+            for rib in 0..<10 {
+                let y = 1.40 - Float(rib) * 0.031
+                let span: Float = rib < 7 ? 0.86 : 0.86 - Float(rib - 6) * 0.1
+                for step in 0..<60 {
+                    let angle = Float(step) / 59 * .pi * span
+                    let height = y - 0.055 * angle / .pi
+                    let across = max(1 - pow((height - thorax.center.y) / thorax.radii.y, 2), 0).squareRoot() * 0.96
+                    bone([side * thorax.radii.x * across * sin(angle), height, -thorax.radii.z * across * cos(angle)], 0.6)
+                }
+            }
+            for step in 0..<34 {
+                let t = Float(step) / 33
+                bone([side * (0.02 + 0.15 * t), 1.405 + 0.02 * t, 0.09 - 0.075 * t], 0.8)
+            }
+        }
+        for vertebra in 0..<22 {
+            let y = HeartModel.top - 0.012 - Float(vertebra) * 0.03
+            for _ in 0..<9 {
+                bone(SIMD3(0, y, -0.088) + SIMD3(random.next(-0.014, 0.014), random.next(-0.008, 0.008), random.next(-0.01, 0.01)), 1)
+            }
+        }
+
         // The heart, darker down in the grooves between its chambers.
         for dot in Solid.dots(box: ([-0.054, 1.126, -0.050], [0.094, 1.272, 0.084]), spacing: HeartModel.heartSpacing, distance: heart) {
             add(.heart, dot, shade: heart(dot.position + dot.normal * 0.008) / 0.008)
@@ -101,7 +155,7 @@ enum HeartShape {
 
         // The vessels as tubes, from where they leave the heart, with a little shadow there.
         for vessel in vessels {
-            let width = max(vessel.radii.0, vessel.radii.1), spacing = HeartModel.heartSpacing
+            let width = max(vessel.radii.0, vessel.radii.1), spacing: Float = 0.0040
             let steps = max(Int(vessel.length / (spacing * 0.6)), 2)
             let dots = tube(steps: steps, ring: max(Int(2 * .pi * width / (spacing * 0.8)), 6),
                             center: { BrainModel.curve(vessel.path, $0) },
@@ -148,7 +202,7 @@ enum HeartShape {
             let length = simd_distance(start, stop)
             let dots = tube(steps: Int(length / 0.0014), ring: 28, center: { simd_mix(start, stop, SIMD3(repeating: $0)) },
                             radius: { _ in radius })
-            for dot in Solid.thin(dots, spacing: HeartModel.heartSpacing) {
+            for dot in Solid.thin(dots, spacing: 0.0042) {
                 let along = simd_dot(dot.position - start, simd_normalize(stop - start))
                 add(.windpipe, dot, shade: 0.72 + 0.28 * sin(along / 0.0062 * 2 * .pi))
             }

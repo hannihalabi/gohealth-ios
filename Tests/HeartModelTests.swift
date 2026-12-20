@@ -18,14 +18,14 @@ enum HeartModelTests {
         let file = try Data(contentsOf: URL(fileURLWithPath: "GoHealth/HeartPoints.bin"))
         let model = HeartModel(file), made = HeartShape.model()
         check(model.data == file, "the file reads and writes the same")
-        for kind in [HeartModel.Kind.lung, .airway, .windpipe, .heart, .artery, .vein, .pulmonary] {
-            check(model[kind].count >= 300, "\(kind) has points")
+        for kind in [HeartModel.Kind.skin, .bone, .lung, .airway, .windpipe, .heart, .artery, .vein, .pulmonary] {
+            check(model[kind].count >= 250, "\(kind) has points")
             check(model[kind].count == made[kind].count && zip(model[kind], made[kind]).allSatisfy {
                 simd_distance($0.position, $1.position) < 0.0001 && simd_distance($0.normal, $1.normal) < 0.02 && abs($0.shade - $1.shade) < 0.01
             }, "\(kind): HeartPoints.bin is up to date; else run scripts/make-heart-points.sh")
         }
         let count = model.points.values.reduce(0) { $0 + $1.count }
-        check((15_000...26_000).contains(count), "dense enough for smooth surfaces, light enough to turn: \(count) points")
+        check((10_000...18_000).contains(count), "dense enough for clear outlines, light enough to turn: \(count) points")
         check(HeartModel(Data()).points.isEmpty, "a missing file gives an empty picture, not a crash")
 
         // The heart against the lungs, as in an adult on an X-ray: twelve to fourteen centimetres across and a little under
@@ -53,6 +53,7 @@ enum HeartModelTests {
         }
         let right = volume(-1), left = volume(1)
         check(right > left, "the right lung is the larger, the left leaves room for the heart: \(right) and \(left)")
+        check(model[.lung].allSatisfy { point in HeartShape.skin.contains { $0.contains(point.position) } }, "the lungs sit inside the body")
         // Every vessel runs the way the blood flows: arteries away from the heart, the great veins into it.
         for vessel in HeartShape.vessels where vessel.kind != .vein {
             let start = HeartShape.heart(vessel.path.first!), end = HeartShape.heart(vessel.path.last!)
@@ -69,7 +70,7 @@ enum HeartModelTests {
             check(nearest < 0.015, "\(measure.title) points at its part: \(measure.anchor), \(nearest) away")
         }
 
-        let size = CGSize(width: 350, height: 320)
+        let size = CGSize(width: 350, height: 300)
         func camera(_ pose: HologramPose) -> HologramCamera {
             HologramCamera(size: size, height: HeartModel.height, distance: 1.65, pose: pose, pitch: 0.06, fill: 1)
         }
@@ -78,9 +79,9 @@ enum HeartModelTests {
             let (xs, ys) = (on.map(\.x), on.map(\.y))
             return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
         }
-        // At rest the lungs fill the picture's height, with room to breathe in, and stand in the middle.
+        // At rest the lungs fill most of the picture's height, with room to breathe in, and stand in the middle.
         let whole = extent(model[.lung], camera(HeartModel.resting))
-        check(whole.minY > 8 && whole.maxY < 300 && whole.height > 262, "at rest the lungs fill the picture: \(whole)")
+        check(whole.minY > 8 && whole.maxY < 280 && whole.height > 205, "at rest the lungs fill the picture: \(whole)")
         check(abs(whole.midX - size.width / 2) < 8, "in the middle: \(whole)")
         check(camera(HeartModel.resting).visibility(CGPoint(x: 1, y: 1)) == 1, "and nothing fades at its edges")
         // A chosen label brings the heart to the middle, closer and whole, or turns the lungs.
