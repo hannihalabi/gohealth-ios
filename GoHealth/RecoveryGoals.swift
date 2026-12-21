@@ -2,46 +2,117 @@ import Foundation
 
 /**
  Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as the day's sound heard to
- the end, Vilopuls as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
+ the end, Lugn puls as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
  it with swiftc (together with PulseMinutes.swift for the pulse readings).
  */
 
-// MARK: - Vilopuls
+// MARK: - The day
+
+/// Today's goals for recovery as one number. A goal without a measurement is left out instead of counting as nothing
+/// done: a night or an HRV that the watch did not measure says nothing about the person. The goals for physical activity
+/// count it as nothing, as the phone always measures movement.
+struct RecoveryGoalSum: Equatable {
+    /// The mean of the measured goals, each at most 1; nil when none is measured.
+    let share: Double?
+    let reached: Int
+    let measured: Int
+
+    /// `progress` is each goal's value against its target, nil without a measurement.
+    init(_ progress: [Double?]) {
+        let known = progress.compactMap { $0 }
+        share = known.isEmpty ? nil : known.reduce(0) { $0 + min($1, 1) } / Double(known.count)
+        reached = known.filter { $0 >= 1 }.count
+        measured = known.count
+    }
+}
+
+// MARK: - Lugn puls
+
+/// The person's normal resting pulse on any day: the mean of the 30 days before it, from at least four of them.
+struct RestingNormal {
+    static let window = 30, minimum = 4
+
+    private let days: [Date]
+    /// The sum of every day's mean up to and including the day before each index.
+    private let sums: [Double]
+
+    init(_ samples: [(date: Date, value: Double)], calendar: Calendar) {
+        let byDay = HRVGoal.days(samples, calendar: calendar).sorted { $0.key < $1.key }
+        days = byDay.map(\.key)
+        sums = byDay.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.value) }
+    }
+
+    func mean(before day: Date) -> Double? {
+        // An hour's room for the days when the clocks change.
+        let from = index(day.addingTimeInterval(-Double(Self.window) * 86_400 - 5_400)), to = index(day)
+        guard to - from >= Self.minimum else { return nil }
+        return (sums[to] - sums[from]) / Double(to - from)
+    }
+
+    /// The first day not before `date`.
+    private func index(_ date: Date) -> Int {
+        var low = 0, high = days.count
+        while low < high {
+            let middle = (low + high) / 2
+            if days[middle] < date { low = middle + 1 } else { high = middle }
+        }
+        return low
+    }
+}
 
 /// Hours of the day with a calm pulse. 40–70 beats a minute: up to 70, where higher resting pulse begins to add risk
-/// (Zhang et al., CMAJ 2016), and down to 40, which is normal asleep and for well-trained people. The goal is eight
-/// hours: the seven hours of sleep adults need (AASM/SRS 2015), when the pulse falls, and a calm hour awake.
+/// (Zhang et al., CMAJ 2016), and down to 40, which is normal asleep and for well-trained people. Someone whose own
+/// resting pulse lies near or outside those limits gets ten beats of room round it, so a good night counts for them too.
+/// The goal is eight hours: the seven hours of sleep adults need (AASM/SRS 2015), when the pulse falls, and a calm hour
+/// awake.
 enum CalmPulse {
     static let range: ClosedRange<Double> = 40...70
+    /// How far from the person's own resting pulse still is calm.
+    static let room = 10.0
+    /// The furthest the limits move: a pulse from 90 is no longer calm for anyone.
+    static let widest: ClosedRange<Double> = 30...90
     /// The daily goal, in hours.
     static let goal = 8.0
 
-    static func isCalm(_ bpm: Double) -> Bool { range.contains(bpm) }
+    /// What is calm for someone with this normal resting pulse; 40–70 when it is not known. Never narrower than that.
+    static func range(normal: Double?) -> ClosedRange<Double> {
+        guard let normal, normal.isFinite, normal > 0 else { return range }
+        let low = max((normal - room).rounded(), widest.lowerBound), high = min((normal + room).rounded(), widest.upperBound)
+        return min(low, range.lowerBound)...max(high, range.upperBound)
+    }
 
     /// Hours with a calm pulse on every day with readings, keyed by the start of the day. A reading holds until the next
-    /// for at most `PulseZones.reach`, so a watch left on the table counts nothing, and counts on its own day.
-    static func days(_ samples: [PulseSample], calendar: Calendar) -> [Date: Double] {
+    /// for at most `PulseZones.reach`, so a watch left on the table counts nothing, and counts on its own day. Each day
+    /// goes by the resting pulse the person had then.
+    static func days(_ samples: [PulseSample], resting: RestingNormal? = nil, calendar: Calendar) -> [Date: Double] {
         let ordered = samples.sorted { $0.date < $1.date }
         var result: [Date: Double] = [:]
+        var day = Date.distantPast, end = Date.distantPast, calm = range
         for (index, sample) in ordered.enumerated() {
-            let day = calendar.startOfDay(for: sample.date)
+            // The calendar is asked once a day: years from a watch are hundreds of thousands of readings.
+            if sample.date >= end {
+                day = calendar.startOfDay(for: sample.date)
+                end = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+                calm = range(normal: resting?.mean(before: day))
+            }
             let next = index + 1 < ordered.count ? ordered[index + 1].date : sample.date.addingTimeInterval(60)
             let held = min(max(next.timeIntervalSince(sample.date), 0), PulseZones.reach)
-            result[day, default: 0] += isCalm(sample.bpm) ? held / 3600 : 0
+            result[day, default: 0] += calm.contains(sample.bpm) ? held / 3600 : 0
         }
         return result
     }
 
     /// One day's calm hours from readings in any order; nil when the day has none. Readings just after midnight close
     /// the last minutes of the day.
-    static func hours(on day: Date, _ samples: [PulseSample], calendar: Calendar) -> Double? {
+    static func hours(on day: Date, _ samples: [PulseSample], resting: RestingNormal? = nil, calendar: Calendar) -> Double? {
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let inside = samples.filter { $0.date >= start && $0.date < end }.sorted { $0.date < $1.date }
         guard !inside.isEmpty else { return nil }
+        let calm = range(normal: resting?.mean(before: start))
         let after = samples.filter { $0.date >= end }.map(\.date).min()
         var hours = 0.0
-        for (index, sample) in inside.enumerated() where isCalm(sample.bpm) {
+        for (index, sample) in inside.enumerated() where calm.contains(sample.bpm) {
             let next = index + 1 < inside.count ? inside[index + 1].date : (after ?? sample.date.addingTimeInterval(60))
             hours += min(max(next.timeIntervalSince(sample.date), 0), PulseZones.reach) / 3600
         }

@@ -181,11 +181,20 @@ struct BrainModel {
         let p0 = points[max(index - 1, 0)], p1 = points[index], p2 = points[index + 1]
         let p3 = points[min(index + 2, points.count - 1)]
         let t2 = local * local, t3 = t2 * local
-        let a = 2 * p1
-        let b = (p2 - p0) * local
-        let c = (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
-        let d = (3 * p1 - p0 - 3 * p2 + p3) * t3
-        return 0.5 * (a + b + c + d)
+        // A step at a time: older compilers give up on the whole formula at once.
+        var c: SIMD3<Float> = 2 * p0
+        c -= 5 * p1
+        c += 4 * p2
+        c -= p3
+        var d: SIMD3<Float> = 3 * p1
+        d -= p0
+        d -= 3 * p2
+        d += p3
+        var sum: SIMD3<Float> = 2 * p1
+        sum += (p2 - p0) * local
+        sum += c * t2
+        sum += d * t3
+        return 0.5 * sum
     }
 }
 

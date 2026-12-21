@@ -303,14 +303,18 @@ struct BalanceLog: Equatable {
     /// from yesterday, as the watch measures HRV and resting pulse at different times of day.
     func recovery(_ day: BalanceDay) -> RecoveryScore? {
         guard let index = days.firstIndex(where: { $0.date == day.date }) else { return nil }
-        var hrv = day.hrv, resting = day.restingHeartRate
-        if index == days.count - 1, index > 0 {
-            hrv = hrv ?? days[index - 1].hrv
-            resting = resting ?? days[index - 1].restingHeartRate
-        }
+        let isToday = index == days.count - 1
+        let hrv = isToday ? latest(\.hrv)?.value : day.hrv
+        let resting = isToday ? latest(\.restingHeartRate)?.value : day.restingHeartRate
         return RecoveryScore(hrv: hrv, hrvNormal: normal(\.hrv, before: index),
                              restingHeartRate: resting, restingNormal: normal(\.restingHeartRate, before: index),
                              sleep: day.sleep, restorative: day.restorative)
+    }
+
+    /// This morning's signal, or yesterday's while today's is not measured yet.
+    func latest(_ key: KeyPath<BalanceDay, Double?>) -> (value: Double, isYesterday: Bool)? {
+        if let value = days.last?[keyPath: key] { return (value, false) }
+        return days.dropLast().last?[keyPath: key].map { ($0, true) }
     }
 
     /// The person's normal: the mean of up to 30 days before, from at least four of them; with fewer, of every day.

@@ -17,8 +17,31 @@ enum RecoveryGoalsTests {
         func near(_ a: Double?, _ b: Double, _ tolerance: Double = 0.001) -> Bool { a.map { abs($0 - b) < tolerance } ?? false }
         func pulse(_ date: Date, _ bpm: Double) -> PulseSample { PulseSample(date: date, bpm: bpm) }
 
-        // Vilopuls: 40–70 is calm, the edges included.
-        check([39, 40, 55, 70, 71].map(CalmPulse.isCalm) == [false, true, true, true, false], "the calm range")
+        // The day's sum: what is not measured is left out, what is measured and not done counts as it is.
+        check(RecoveryGoalSum([0.8, 0, 1.2, nil]) == RecoveryGoalSum([0.8, 0, 1.2]), "a goal without a measurement is left out")
+        let sum = RecoveryGoalSum([0.8, 0, 1.2, nil])
+        check(near(sum.share, 0.6) && sum.reached == 1 && sum.measured == 3, "\(sum)")
+        check(near(RecoveryGoalSum([1, 1.4, 2, nil]).share, 1), "all that is measured reached is 100 %")
+        check(RecoveryGoalSum([nil, nil]).share == nil, "nothing measured, no number")
+
+        // Lugn puls: 40–70 is calm, the edges included, and never less than that for anyone.
+        check([39, 40, 55, 70, 71].map(CalmPulse.range.contains) == [false, true, true, true, false], "the calm range")
+        check(CalmPulse.range(normal: nil) == 40...70 && CalmPulse.range(normal: 55) == 40...70, "the usual limits")
+        check(CalmPulse.range(normal: 68) == 40...78, "room over a higher resting pulse")
+        check(CalmPulse.range(normal: 42) == 32...70, "and under a low one")
+        check(CalmPulse.range(normal: 88) == 40...90 && CalmPulse.range(normal: 34) == 30...70, "but not without end")
+        // A good night at 73 for someone whose resting pulse is 68 counts, and by the resting pulse of that time.
+        let monthBefore = calendar.date(byAdding: .day, value: -30, to: at(9, 0))!
+        let resting = RestingNormal((0..<30).map { (calendar.date(byAdding: .day, value: $0, to: monthBefore)!.addingTimeInterval(8 * 3600), 68) },
+                                    calendar: calendar)
+        check(near(resting.mean(before: at(9, 0)), 68), "the normal of the 30 days before")
+        check(resting.mean(before: calendar.date(byAdding: .day, value: 4, to: monthBefore)!) != nil
+              && resting.mean(before: calendar.date(byAdding: .day, value: 3, to: monthBefore)!) == nil, "from four days")
+        check(resting.mean(before: calendar.date(byAdding: .day, value: 60, to: at(9, 0))!) == nil, "old readings no longer count")
+        let high = stride(from: 0.0, through: 420, by: 5).map { pulse(at(9, 0).addingTimeInterval($0 * 60), $0 < 420 ? 73 : 95) }
+        check(near(CalmPulse.hours(on: at(9, 0), high, calendar: calendar), 0), "seven hours at 73 by the usual limits")
+        check(near(CalmPulse.hours(on: at(9, 0), high, resting: resting, calendar: calendar), 7), "and by the person's own")
+        check(near(CalmPulse.days(high, resting: resting, calendar: calendar)[at(9, 0)], 7), "the same in the history")
 
         // A night every five minutes at 52 from 23:00 to 07:00: eight calm hours, split at midnight.
         var night: [PulseSample] = []

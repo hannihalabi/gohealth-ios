@@ -3,7 +3,7 @@ import SwiftUI
 
 /**
  A goal from Dagens mål, opened from its column on Aktivitet: Steg, Energi, Distans or PPₘ under Fysisk aktivitet,
- Grounding, Vilopuls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
+ Grounding, Lugn puls or HRV under Återhämtning. Today as a ring against the goal, the streak of days that got there, personal
  bests and the year so far, the days over 30 days, 12 weeks or 12 months, the best weekdays, how the days spread over four
  levels, and every day as a list; PPₘ, the pulse minutes, has its pulse through the day on top. Grounding has only its brain,
  today's sound, the pulse under white noise and all the sounds. Each panel comes alive as it scrolls into view. The days come from Apple Hälsa as HealthStore has
@@ -35,6 +35,10 @@ struct DailyGoalDetailView: View {
                     EmptyView()
                 } else if log.isEmpty {
                     ContentUnavailableView(page.empty.title, systemImage: page.symbol, description: Text(page.empty.text))
+                        .padding(.top, 40)
+                } else if !page.hasGoal(health) {
+                    ContentUnavailableView("Ditt normala är på väg", systemImage: page.symbol,
+                                           description: Text("Målet är ditt eget och visas efter fyra dagar med HRV."))
                         .padding(.top, 40)
                 } else {
                     if page == .pulse {
@@ -92,7 +96,7 @@ struct DailyGoalDetailView: View {
                     allDaysLink("Alla dagar") { MetricHistoryView(health: health, reading: reading) }
                 }
             }
-            Text(page.footnote)
+            Text(page == .calm ? CalmPulse.footnote(page.calmRange(health)) : page.footnote)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -124,7 +128,7 @@ struct DailyGoalDetailView: View {
 }
 
 /// What differs between the pages that open from Dagens mål: the goal, the colours, the words and where the days come
-/// from. Steg, Energi, Distans and PPₘ under Fysisk aktivitet; Grounding, Vilopuls and HRV under Återhämtning.
+/// from. Steg, Energi, Distans and PPₘ under Fysisk aktivitet; Grounding, Lugn puls and HRV under Återhämtning.
 enum DailyGoalPage {
     case steps, energy, distance, pulse, grounding, calm, hrv
 
@@ -135,7 +139,7 @@ enum DailyGoalPage {
         case .distance: "Distans"
         case .pulse: "PPₘ"
         case .grounding: "Grounding"
-        case .calm: "Vilopuls"
+        case .calm: "Lugn puls"
         case .hrv: "HRV"
         }
     }
@@ -162,8 +166,15 @@ enum DailyGoalPage {
         case .pulse: PulseZones.goal
         case .grounding: 1
         case .calm: CalmPulse.goal
+        // The 50 is never shown: without a normal of the person's own there is no goal yet (see `hasGoal`).
         case .hrv: HRVGoal.target(before: .now, Self.hrvDays(health), calendar: .current) ?? 50
         }
+    }
+
+    /// Whether there is a goal to measure against: HRV's comes from the person's own normal, after four days.
+    @MainActor
+    func hasGoal(_ health: HealthStore) -> Bool {
+        self != .hrv || HRVGoal.target(before: .now, Self.hrvDays(health), calendar: .current) != nil
     }
 
     /// Where the levels above the lowest begin; the last is the goal.
@@ -281,7 +292,7 @@ enum DailyGoalPage {
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
         case .pulse: "Minuter med puls över 130 räknas. Målet är minst tio minuter om dagen till att börja med."
         case .grounding: "Dagens ljud räknas när du har lyssnat från början till slut samma dag, med ljud och i den öppna appen."
-        case .calm: "Timmar med puls mellan 40 och 70. Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
+        case .calm: CalmPulse.footnote(CalmPulse.range)
         case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
         }
     }
@@ -416,7 +427,7 @@ enum DailyGoalPage {
         case .calm:
             return health.keep("calm days") {
                 let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
-                return CalmPulse.days(samples, calendar: .current).map { ($0.key, $0.value) }
+                return CalmPulse.days(samples, resting: Self.restingNormal(health), calendar: .current).map { ($0.key, $0.value) }
             }
         case .hrv:
             return Self.hrvDays(health).map { ($0.key, $0.value) }
@@ -430,6 +441,23 @@ enum DailyGoalPage {
     static func hrvDays(_ health: HealthStore) -> [Date: Double] {
         let samples = (health.metricHistory["hrv"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
         return HRVGoal.days(samples, calendar: .current)
+    }
+
+    /// The person's normal resting pulse, day by day.
+    @MainActor
+    static func restingNormal(_ health: HealthStore) -> RestingNormal {
+        health.keep("resting normal") {
+            let samples: [(date: Date, value: Double)] = health.restingHeartRateHistory.isEmpty
+                ? (health.metricHistory["resting-heart-rate"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
+                : health.restingHeartRateHistory.map { ($0.date, $0.beatsPerMinute) }
+            return RestingNormal(samples, calendar: .current)
+        }
+    }
+
+    /// The calm pulse today.
+    @MainActor
+    func calmRange(_ health: HealthStore) -> ClosedRange<Double> {
+        CalmPulse.range(normal: Self.restingNormal(health).mean(before: Calendar.current.startOfDay(for: .now)))
     }
 
     /// The day's list as before.
@@ -494,6 +522,12 @@ enum DailyGoalPage {
         default:
             (amount(year.total / Double(max(year.days, 1))), "om dagen i snitt")
         }
+    }
+}
+
+private extension CalmPulse {
+    static func footnote(_ range: ClosedRange<Double>) -> String {
+        "Timmar med puls mellan \(Int(range.lowerBound)) och \(Int(range.upperBound))\(range == Self.range ? "" : ", anpassat efter din vilopuls"). Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
     }
 }
 

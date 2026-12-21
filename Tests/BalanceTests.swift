@@ -116,6 +116,15 @@ enum BalanceTests {
         check(near(today.scores[.restingHeartRate], 75), "yesterday's resting pulse for this morning")
         check(near(log.normal(\.hrv, before: 13), 60), "the normal from the days before")
         check(log.recoveryIndex(week) != nil, "a recovery index for the week")
+        // Before the watch has measured this morning, yesterday's signal is used and said to be yesterday's.
+        check(log.latest(\.hrv)?.isYesterday == false, "today's HRV is measured")
+        var unmeasured = log.days
+        unmeasured[unmeasured.count - 1].hrv = nil
+        unmeasured[unmeasured.count - 2].hrv = 44
+        let early = BalanceLog(days: unmeasured).latest(\.hrv)
+        check(early?.value == 44 && early?.isYesterday == true, "yesterday's HRV: \(String(describing: early))")
+        unmeasured[unmeasured.count - 2].hrv = nil
+        check(BalanceLog(days: unmeasured).latest(\.hrv) == nil, "never older than yesterday")
         let range = log.usualRange(\.hrv)!
         check(range.lowerBound < 61 && range.upperBound > 62, "usual range around the mean: \(range)")
 
