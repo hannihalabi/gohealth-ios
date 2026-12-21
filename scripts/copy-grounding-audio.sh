@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-# The Grounding chapters are someone else's recording, kept out of git and out of Release/App Store archives until
-# the app has the rights to them. A Debug build on this Mac carries them when GoHealth/GroundingAudio has them.
+# The Grounding chapters and the white noise are someone else's recordings, kept out of git and out of Release/App
+# Store archives until the app has the rights to them. A Debug build on this Mac carries them when
+# GoHealth/GroundingAudio has them.
 if [ "${CONFIGURATION}" != "Debug" ]; then
     exit 0
 fi
@@ -16,8 +17,9 @@ fi
 
 # Write only the declared output files (see copy-radiology-demo.sh).
 /bin/mkdir -p "${destination_path}"
-for number in 01 02 03 04 05 06 07 08 09; do
-    name="grounding-${number}.m4a"
+for sound in grounding-01 grounding-02 grounding-03 grounding-04 grounding-05 grounding-06 grounding-07 grounding-08 \
+    grounding-09 white-noise; do
+    name="${sound}.m4a"
     if [ -f "${source_path}/${name}" ]; then
         /bin/cat "${source_path}/${name}" > "${destination_path}/${name}"
     fi

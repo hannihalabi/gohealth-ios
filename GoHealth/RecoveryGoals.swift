@@ -1,8 +1,8 @@
 import Foundation
 
 /**
- Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as a chapter heard to the
- end, Vilopuls as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
+ Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as the day's sound heard to
+ the end, Vilopuls as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
  it with swiftc (together with PulseMinutes.swift for the pulse readings).
  */
 
@@ -82,18 +82,43 @@ enum HRVGoal {
 
 // MARK: - Grounding
 
-/// One chapter of Grounding's material, "Stoicism morning discipline": an intro, seven principles and a closing, in
-/// English. The sound is the file grounding-01.m4a and on in the app's GroundingAudio folder; the length is the file's.
+/// What Grounding is on a day: a chapter of the Stoics or white noise. The app chooses one for each day, and the day's
+/// goal is to hear it.
+enum GroundingSound: String, CaseIterable {
+    case stoic, noise
+
+    /// The app's choice for a day, the same on every look: each pair of days has one of each in an order that varies, so
+    /// neither comes more than two days in a row.
+    static func choice(on date: Date, calendar: Calendar) -> GroundingSound {
+        let day = number(date, calendar: calendar)
+        var mix = UInt64(day / 2) &* 0x9E37_79B9_7F4A_7C15
+        mix = (mix ^ (mix >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mix ^= mix >> 27
+        return (day % 2 == 0) == (mix & 1 == 0) ? .noise : .stoic
+    }
+
+    /// Days since 1 March of the year 0 by the date alone, so the time zone and the hour never move the choice.
+    private static func number(_ date: Date, calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let month = parts.month ?? 1, year = (parts.year ?? 0) - (month <= 2 ? 1 : 0)
+        return 365 * year + year / 4 - year / 100 + year / 400 + (153 * ((month + 9) % 12) + 2) / 5 + (parts.day ?? 1) - 1
+    }
+}
+
+/// One sound of Grounding's. Nine are the chapters of "Stoicism morning discipline": an intro, seven principles and a
+/// closing, in English, in the files grounding-01.m4a and on in the app's GroundingAudio folder; the tenth is ten minutes
+/// of white noise. The lengths are the files'.
 struct GroundingChapter: Identifiable, Equatable {
-    /// 1 to 9, in the order of the series.
+    /// 1 to 9, in the order of the series; 0 for the white noise.
     let number: Int
     let title: String
     /// The title in the recording.
     let original: String
     let duration: TimeInterval
 
-    var id: String { String(format: "kapitel-%02d", number) }
-    var file: String { String(format: "grounding-%02d", number) }
+    var sound: GroundingSound { number == 0 ? .noise : .stoic }
+    var id: String { sound == .noise ? "white-noise" : String(format: "kapitel-%02d", number) }
+    var file: String { sound == .noise ? "white-noise" : String(format: "grounding-%02d", number) }
 
     /// Seconds before the end that still count as heard to the end: the last look at the player comes up to half a
     /// second before it, and every chapter ends in a pause.
@@ -104,6 +129,9 @@ struct GroundingChapter: Identifiable, Equatable {
     /// How much of the chapter `reach` is, 0 to 1.
     func share(_ reach: Double) -> Double { min(max(reach / duration, 0), 1) }
 
+    static let whiteNoise = GroundingChapter(number: 0, title: "White noise", original: "White noise", duration: 600)
+
+    /// The Stoics' chapters.
     static let all: [GroundingChapter] = [
         GroundingChapter(number: 1, title: "Därför spelar morgonen roll", original: "Intro: Why your mornings matter",
                          duration: 232.6),
@@ -178,12 +206,16 @@ struct ListeningMeter {
     }
 }
 
-/// Listening per day, by the day's date as "2026-12-15" in the phone's calendar: the seconds, and how far into each
-/// chapter the listening reached without a gap. The goal is one chapter heard from start to end in a day.
+/// Listening per day, by the day's date as "2026-12-15" in the phone's calendar: the seconds, how far into each sound the
+/// listening reached without a gap, and what the app chose. The goal is the day's choice heard from start to end: a
+/// chapter, or the white noise.
 struct ListeningDays: Codable, Equatable {
     private(set) var seconds: [String: Double] = [:]
-    /// Seconds into each chapter, by day and then by chapter id.
+    /// Seconds into each sound, by day and then by its id.
     private(set) var reach: [String: [String: Double]] = [:]
+    /// The app's choice on each day with listening since there was a choice, as `GroundingSound`'s name. Kept, so another
+    /// way to choose never changes a day that was.
+    private(set) var choices: [String: String] = [:]
 
     /// The furthest a look may start past what was heard and still carry on from it: a look at the player that came
     /// late.
@@ -191,16 +223,18 @@ struct ListeningDays: Codable, Equatable {
     /// The goal before the chapters, ten minutes; days from then count by it.
     private static let minutesGoal: TimeInterval = 10 * 60
 
-    init(seconds: [String: Double] = [:], reach: [String: [String: Double]] = [:]) {
+    init(seconds: [String: Double] = [:], reach: [String: [String: Double]] = [:], choices: [String: String] = [:]) {
         self.seconds = seconds
         self.reach = reach
+        self.choices = choices
     }
 
-    /// Also what was saved before the chapters, with the seconds alone.
+    /// Also what was saved before the chapters, with the seconds alone, and before the choice.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         seconds = try container.decodeIfPresent([String: Double].self, forKey: .seconds) ?? [:]
         reach = try container.decodeIfPresent([String: [String: Double]].self, forKey: .reach) ?? [:]
+        choices = try container.decodeIfPresent([String: String].self, forKey: .choices) ?? [:]
     }
 
     static func key(_ date: Date, calendar: Calendar) -> String {
@@ -212,6 +246,20 @@ struct ListeningDays: Codable, Equatable {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    /// What the day's goal is to hear: the choice kept for the day; a chapter on a day begun before there was a choice;
+    /// otherwise the app's choice.
+    func choice(on date: Date, calendar: Calendar) -> GroundingSound {
+        let day = Self.key(date, calendar: calendar)
+        if let kept = choices[day].flatMap(GroundingSound.init) { return kept }
+        return seconds[day] != nil || reach[day] != nil ? .stoic : GroundingSound.choice(on: date, calendar: calendar)
+    }
+
+    /// Settles the day's choice, from its first listening on.
+    mutating func settle(_ choice: GroundingSound, on date: Date, calendar: Calendar) {
+        let day = Self.key(date, calendar: calendar)
+        if choices[day] == nil { choices[day] = choice.rawValue }
     }
 
     mutating func add(_ amount: TimeInterval, at date: Date, calendar: Calendar) {
@@ -236,14 +284,21 @@ struct ListeningDays: Codable, Equatable {
         reach[Self.key(date, calendar: calendar)]?[chapter] ?? 0
     }
 
-    /// The day against the goal of one chapter: the chapters heard to the end, and the share of the furthest heard of
-    /// the others. A day from before the chapters counts its minutes against the ten of then, at most the goal.
+    /// The day against its goal. White noise: how much of it is heard. The Stoics: the chapters heard to the end, and the
+    /// share of the furthest heard of the others. What was not the day's choice does not count. A day from before the
+    /// chapters counts its minutes against the ten of then, at most the goal.
     func value(on date: Date, calendar: Calendar, chapters: [GroundingChapter] = GroundingChapter.all) -> Double {
         value(Self.key(date, calendar: calendar), chapters: chapters)
     }
 
     private func value(_ key: String, chapters: [GroundingChapter]) -> Double {
-        guard let heard = reach[key], !heard.isEmpty else { return min((seconds[key] ?? 0) / Self.minutesGoal, 1) }
+        if choices[key] == GroundingSound.noise.rawValue {
+            let heard = reach[key]?[GroundingChapter.whiteNoise.id] ?? 0
+            return GroundingChapter.whiteNoise.isFinished(heard) ? 1 : GroundingChapter.whiteNoise.share(heard)
+        }
+        guard let heard = reach[key], !heard.isEmpty else {
+            return choices[key] == nil ? min((seconds[key] ?? 0) / Self.minutesGoal, 1) : 0
+        }
         var finished = 0.0
         var furthest = 0.0
         for chapter in chapters {

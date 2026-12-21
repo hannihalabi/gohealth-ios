@@ -28,8 +28,10 @@ run training GoHealth/Training.swift Tests/TrainingTests.swift
 run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
 run pulse-minutes GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
 run recovery-goals GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift Tests/RecoveryGoalsTests.swift
+run grounding GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift GoHealth/GroundingPulse.swift GoHealth/QuietRoom.swift Tests/GroundingTests.swift
 run brain-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Tests/BrainModelTests.swift
 run heart-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift scripts/HeartShape.swift Tests/HeartModelTests.swift
+run listener-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift Tests/ListenerModelTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

@@ -50,6 +50,13 @@
 		EBFFD0000000000000000001 /* GroundingListening.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD0000000000000000002 /* GroundingListening.swift */; };
 		EBFFD2000000000000000001 /* BrainModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD2000000000000000002 /* BrainModel.swift */; };
 		EBFFD8000000000000000001 /* HologramCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD8000000000000000002 /* HologramCamera.swift */; };
+		EBFFDB000000000000000013 /* GroundingSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000014 /* GroundingSessionView.swift */; };
+		EBFFDB000000000000000011 /* GroundingPulsePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000012 /* GroundingPulsePanel.swift */; };
+		EBFFDB000000000000000009 /* GroundingSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000010 /* GroundingSensors.swift */; };
+		EBFFDB000000000000000007 /* ListenerHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000008 /* ListenerHologram.swift */; };
+		EBFFDB000000000000000005 /* ListenerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000006 /* ListenerModel.swift */; };
+		EBFFDB000000000000000003 /* QuietRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000004 /* QuietRoom.swift */; };
+		EBFFDB000000000000000001 /* GroundingPulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFDB000000000000000002 /* GroundingPulse.swift */; };
 		EBFFDA000000000000000001 /* HeartPoints.bin in Resources */ = {isa = PBXBuildFile; fileRef = EBFFDA000000000000000002 /* HeartPoints.bin */; };
 		EBFFD9000000000000000001 /* KeptTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD9000000000000000002 /* KeptTab.swift */; };
 		EBFFD4000000000000000001 /* Hologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD4000000000000000002 /* Hologram.swift */; };
@@ -124,6 +131,13 @@
 		EBFFD0000000000000000002 /* GroundingListening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingListening.swift; sourceTree = "<group>"; };
 		EBFFD2000000000000000002 /* BrainModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainModel.swift; sourceTree = "<group>"; };
 		EBFFD8000000000000000002 /* HologramCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HologramCamera.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000014 /* GroundingSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingSessionView.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000012 /* GroundingPulsePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingPulsePanel.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000010 /* GroundingSensors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingSensors.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000008 /* ListenerHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerHologram.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000006 /* ListenerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerModel.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000004 /* QuietRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietRoom.swift; sourceTree = "<group>"; };
+		EBFFDB000000000000000002 /* GroundingPulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingPulse.swift; sourceTree = "<group>"; };
 		EBFFDA000000000000000002 /* HeartPoints.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = HeartPoints.bin; sourceTree = "<group>"; };
 		EBFFD9000000000000000002 /* KeptTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeptTab.swift; sourceTree = "<group>"; };
 		EBFFD4000000000000000002 /* Hologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hologram.swift; sourceTree = "<group>"; };
@@ -225,6 +239,13 @@
 				EBFFD2000000000000000002 /* BrainModel.swift */,
 				EBFFD3000000000000000002 /* BrainHologram.swift */,
 				EBFFD8000000000000000002 /* HologramCamera.swift */,
+				EBFFDB000000000000000014 /* GroundingSessionView.swift */,
+				EBFFDB000000000000000012 /* GroundingPulsePanel.swift */,
+				EBFFDB000000000000000010 /* GroundingSensors.swift */,
+				EBFFDB000000000000000008 /* ListenerHologram.swift */,
+				EBFFDB000000000000000006 /* ListenerModel.swift */,
+				EBFFDB000000000000000004 /* QuietRoom.swift */,
+				EBFFDB000000000000000002 /* GroundingPulse.swift */,
 				EBFFD9000000000000000002 /* KeptTab.swift */,
 				EBFFD4000000000000000002 /* Hologram.swift */,
 				EBFFD5000000000000000002 /* HeartModel.swift */,
@@ -425,6 +446,13 @@
 				EBFFD2000000000000000001 /* BrainModel.swift in Sources */,
 				EBFFD3000000000000000001 /* BrainHologram.swift in Sources */,
 				EBFFD8000000000000000001 /* HologramCamera.swift in Sources */,
+				EBFFDB000000000000000013 /* GroundingSessionView.swift in Sources */,
+				EBFFDB000000000000000011 /* GroundingPulsePanel.swift in Sources */,
+				EBFFDB000000000000000009 /* GroundingSensors.swift in Sources */,
+				EBFFDB000000000000000007 /* ListenerHologram.swift in Sources */,
+				EBFFDB000000000000000005 /* ListenerModel.swift in Sources */,
+				EBFFDB000000000000000003 /* QuietRoom.swift in Sources */,
+				EBFFDB000000000000000001 /* GroundingPulse.swift in Sources */,
 				EBFFD9000000000000000001 /* KeptTab.swift in Sources */,
 				EBFFD4000000000000000001 /* Hologram.swift in Sources */,
 				EBFFD5000000000000000001 /* HeartModel.swift in Sources */,
@@ -511,14 +539,16 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 38;
+				CURRENT_PROJECT_VERSION = 39;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = GoHealth;
 				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för helkroppsbilder till din 3D-avatar, som bearbetas på den här iPhonen, och för att fotografera måltider som du väljer att låta analysera.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Blodsocker från din sensor visas i appen och stannar på din iPhone. Biologiskt kön används för kroppsfiguren.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "GoHealth tar emot pulsen direkt från din klocka eller ditt pulsband medan du lyssnar på Grounding.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GoHealth mäter hur tyst det är omkring dig innan Grounding startar. Inget ljud sparas eller skickas.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -586,14 +616,16 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 38;
+				CURRENT_PROJECT_VERSION = 39;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = GoHealth;
 				INFOPLIST_KEY_NSCameraUsageDescription = "GoHealth använder kameran för helkroppsbilder till din 3D-avatar, som bearbetas på den här iPhonen, och för att fotografera måltider som du väljer att låta analysera.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Blodsocker från din sensor visas i appen och stannar på din iPhone. Biologiskt kön används för kroppsfiguren.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "GoHealth tar emot pulsen direkt från din klocka eller ditt pulsband medan du lyssnar på Grounding.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GoHealth mäter hur tyst det är omkring dig innan Grounding startar. Inget ljud sparas eller skickas.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

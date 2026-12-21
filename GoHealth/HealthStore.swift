@@ -106,6 +106,21 @@ final class HealthStore: ObservableObject {
             .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
     }
 
+    /// The pulse Apple Hälsa has for a stretch of time right now, also what came after the history was read; oldest first.
+    func freshPulse(from start: Date, to end: Date) async -> [PulseSample] {
+        guard !isBeta, HKHealthStore.isHealthDataAvailable() else { return pulse(from: start, to: end).reversed() }
+        return await withCheckedContinuation { continuation in
+            store.execute(HKSampleQuery(sampleType: HKQuantityType(.heartRate),
+                                        predicate: HKQuery.predicateForSamples(withStart: start, end: end),
+                                        limit: HKObjectQueryNoLimit,
+                                        sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: true)]) { _, samples, _ in
+                let unit = HKUnit.count().unitDivided(by: .minute())
+                continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKQuantitySample }
+                    .map { PulseSample(date: $0.endDate, bpm: $0.quantity.doubleValue(for: unit)) })
+            })
+        }
+    }
+
     // In-memory fixtures only. These never read HealthKit or upload to an account.
     private func loadBetaData(now: Date = Date()) {
         guard isBeta else { return }

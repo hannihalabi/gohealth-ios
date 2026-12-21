@@ -615,6 +615,8 @@ private final class GoHealthAccount: ObservableObject {
         for key in defaults.dictionaryRepresentation().keys where key.contains(marker) {
             defaults.removeObject(forKey: key)
         }
+        // What was listened to and the pulse meanwhile belong to the phone, not to an account ID.
+        GroundingStore.shared.forget()
         let manager = FileManager.default
         guard let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
               let files = manager.enumerator(at: support, includingPropertiesForKeys: nil) else { return }

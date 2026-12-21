@@ -364,8 +364,8 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityLabel("\(Int(total.rounded())) procent av dagens mål")
     }
 
-    /// First on Återhämtning: Grounding's brain, lit by today's chapter, and in its corner this morning's recovery as a
-    /// gauge. The chapter itself is behind Grounding's column in today's goals.
+    /// First on Återhämtning: Grounding's brain, lit by today's sound, and in its corner this morning's recovery as a
+    /// gauge. The sound itself is behind Grounding's column in today's goals.
     private func brainHero(_ log: BalanceLog) -> some View {
         let progress = min(grounding.log.value(on: .now, calendar: calendar), 1)
         return VStack(alignment: .leading, spacing: 10) {
@@ -1112,14 +1112,14 @@ struct ActivityDashboard<History: View>: View {
         )
     }
 
-    /// The goal's value today, kept until the measurements change; Grounding grows while a chapter plays.
+    /// The goal's value today, kept until the measurements change; Grounding grows while its sound plays.
     private func today(_ goal: DailyGoal) -> Double? {
         goal == .grounding ? value(goal, on: .now)
             : health.keep("goal \(goal.rawValue) \(age ?? 0)") { value(goal, on: .now) }
     }
 
     /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes or calm hours
-    /// from the watch's pulse, the day's HRV, the chapters heard, or the night that ended that morning. nil where
+    /// from the watch's pulse, the day's HRV, how much of Grounding's sound was heard, or the night that ended that morning. nil where
     /// nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
@@ -1172,7 +1172,7 @@ struct BalanceAboutView: View {
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
         ("Vilopuls", "Pulsen i vila. Några slag över det normala är ofta ett tidigt tecken på belastning. 5 % över det normala ger 50 poäng och 5 % under ger full poäng."),
         ("Sömn", "Längden från 4 till 8 timmar ger upp till 70 poäng och djup sömn och REM upp till 40 % av natten upp till 30. Utan sömnstadier räknas bara längden."),
-        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Grounding: ett kapitel om dagen, lyssnat från början till slut med ljud. Vilopuls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse."),
+        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. Vilopuls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1229,7 +1229,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: "km"
         case .pulse: "min"
         case .training: "min"
-        case .grounding: "kapitel"
+        case .grounding: "ljud"
         case .sleep, .calm: "tim"
         case .hrv: "ms"
         }

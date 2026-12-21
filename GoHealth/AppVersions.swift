@@ -14,6 +14,11 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 39, date: "2026-12-21", title: "White noise i Grounding", changes: [
+            "Appen väljer dagens ljud på Grounding: ibland ett kapitel, ibland tio minuter white noise. Hela ljudet fyller målet.",
+            "När du trycker på play öppnas en helskärm med tre steg: hörlurar på, blunda och tyst omkring dig. Mikrofonen mäter om det är tillräckligt tyst. Inget ljud sparas.",
+            "Under white noise följs pulsen varje sekund om klockan sänder den via Bluetooth. Efteråt ser du om pulsen sjönk, vilket kan tyda på att vagusnerven aktiverades.",
+        ]),
         AppRelease(build: 38, date: "2026-12-21", title: "Dagen i kalendern", changes: [
             "Tryck på en dag i Aktivitetskalendern så laddas dagens aktivitetsindex upp, med steg, aktiv energi och träning.",
             "Senaste 7 dagarna och den förklarande texten under kalendern är borttagna från Fysisk aktivitet.",
