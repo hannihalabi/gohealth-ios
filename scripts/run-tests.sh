@@ -17,7 +17,7 @@ run() {
 }
 RUN_ARGS=""
 run app-versions GoHealth/AppVersions.swift Tests/AppVersionsTests.swift
-run balance GoHealth/Balance.swift Tests/BalanceTests.swift
+run balance GoHealth/Balance.swift GoHealth/PulseMinutes.swift Tests/BalanceTests.swift
 run garmin-steps GoHealth/GarminSteps.swift Tests/GarminStepsTests.swift
 run glucose GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/Glucose.swift GoHealth/GlucoseSamples.swift GoHealth/Supplement.swift Tests/GlucoseTests.swift
 run nutrition GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/NutritionTests.swift

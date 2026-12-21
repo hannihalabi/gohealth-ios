@@ -412,10 +412,7 @@ enum DailyGoalPage {
         case .energy: return history("active-energy")
         case .distance: return history("distance")
         case .pulse:
-            return health.keep("pulse days \(age ?? 0)") {
-                let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
-                return PulseMinutesLog.days(samples, zones: PulseZones(age: age), calendar: .current).map { ($0.key, $0.value) }
-            }
+            return health.pulseMinutesByDay(age: age).map { ($0.key, $0.value) }
         case .calm:
             return health.keep("calm days") {
                 let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }

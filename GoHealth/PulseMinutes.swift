@@ -94,14 +94,29 @@ enum PulseMinutesLog {
 
     /// The pulse minutes of every day with readings, keyed by the start of the day. A reading counts on its own day.
     static func days(_ samples: [PulseSample], zones: PulseZones, calendar: Calendar) -> [Date: Double] {
-        let ordered = samples.sorted { $0.date < $1.date }
+        days(newestFirst: samples.sorted { $0.date > $1.date }, zones: zones, calendar: calendar) { $0 }
+    }
+
+    /// The same from a whole history, newest first as Apple Hälsa gives it: one pass that asks the calendar only once a
+    /// day, as years from a watch are hundreds of thousands of readings.
+    static func days<Reading>(newestFirst readings: [Reading], zones: PulseZones, calendar: Calendar,
+                              sample: (Reading) -> PulseSample) -> [Date: Double] {
         var result: [Date: Double] = [:]
-        for (index, sample) in ordered.enumerated() {
-            let day = calendar.startOfDay(for: sample.date)
-            let next = index + 1 < ordered.count ? ordered[index + 1].date : sample.date.addingTimeInterval(60)
-            let held = min(max(next.timeIntervalSince(sample.date), 0), PulseZones.reach) / 60
-            result[day, default: 0] += held * zones.weight(sample.bpm)
+        var start = Date.distantFuture, total = 0.0
+        /// The reading after this one, which ends it.
+        var next: Date?
+        for reading in readings {
+            let sample = sample(reading)
+            if sample.date < start {
+                if next != nil { result[start] = total }
+                start = calendar.startOfDay(for: sample.date)
+                total = 0
+            }
+            let held = min(max((next ?? sample.date.addingTimeInterval(60)).timeIntervalSince(sample.date), 0), PulseZones.reach) / 60
+            total += held * zones.weight(sample.bpm)
+            next = sample.date
         }
+        if next != nil { result[start] = total }
         return result
     }
 

@@ -106,6 +106,15 @@ final class HealthStore: ObservableObject {
             .map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
     }
 
+    /// The pulse minutes of every day with a pulse, keyed by the start of the day.
+    func pulseMinutesByDay(age: Int?) -> [Date: Double] {
+        keep("pulse minutes \(age ?? 0)") {
+            PulseMinutesLog.days(newestFirst: heartRateHistory, zones: PulseZones(age: age), calendar: .current) {
+                PulseSample(date: $0.date, bpm: $0.beatsPerMinute)
+            }
+        }
+    }
+
     /// The pulse Apple Hälsa has for a stretch of time right now, also what came after the history was read; oldest first.
     func freshPulse(from start: Date, to end: Date) async -> [PulseSample] {
         guard !isBeta, HKHealthStore.isHealthDataAvailable() else { return pulse(from: start, to: end).reversed() }

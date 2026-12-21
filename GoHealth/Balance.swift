@@ -1,8 +1,8 @@
 import Foundation
 
 /**
- Fysisk aktivitet mot återhämtning. Every day gets an activity index from steps, active energy and training against
- everyday goals, and a recovery index from heart rate variability and resting heart rate against the person's own
+ Fysisk aktivitet mot återhämtning. Every day gets an activity index from the five goals in Dagens mål (steps, energy,
+ distance, pulse minutes and training), and a recovery index from heart rate variability and resting heart rate against the person's own
  normal and from the night's sleep. Where a day lands between the two says whether there is room for more or a need
  for rest. Wellness indicators made from the phone's and watch's data, not a medical assessment.
  */
@@ -26,6 +26,8 @@ struct BalanceDay: Identifiable, Equatable {
     var energy: Double? = nil
     /// Walking and running, km.
     var distance: Double? = nil
+    /// Minutes with a pulse over 130; nil without a pulse that day.
+    var pulseMinutes: Double? = nil
     /// Workout minutes; 0 on a day with activity data and no workout, nil with no data at all.
     var training: Double? = nil
     /// Hours asleep in the night that ended this morning.
@@ -59,37 +61,48 @@ enum IndexBand: Int, CaseIterable {
 
 // MARK: - Activity
 
-/// A day's activity, 0 to 100: steps and active energy 35 points each and training 30, each against its everyday goal.
-/// A part that was not measured is left out and the others count for more.
+/// A day's activity, 0 to 100: a fifth for each of the five goals in Dagens mål, by how much of it was reached. Counted
+/// as there, so the calendar, the gauge and the goals show the same number: a goal without a measurement gives nothing.
 struct ActivityScore: Equatable {
     enum Part: String, CaseIterable, Identifiable {
-        case steps, energy, training
+        case steps, energy, distance, pulse, training
 
         var id: Self { self }
-        var title: String { ["steps": "Steg", "energy": "Aktiv energi", "training": "Träning"][rawValue]! }
-        var goal: Double { [Part.steps: 10_000, .energy: 500, .training: 30][self]! }
-        var weight: Double { self == .training ? 30 : 35 }
-        var unit: String { [Part.steps: "steg", .energy: "kcal", .training: "min"][self]! }
+
+        /// The everyday goal: steps, kcal, km, pulse minutes and minutes of training.
+        var goal: Double {
+            switch self {
+            case .steps: 10_000
+            case .energy: 500
+            case .distance: 8
+            case .pulse: PulseZones.goal
+            case .training: 30
+            }
+        }
+
+        func value(_ day: BalanceDay) -> Double? {
+            switch self {
+            case .steps: day.steps
+            case .energy: day.energy
+            case .distance: day.distance
+            case .pulse: day.pulseMinutes
+            case .training: day.training
+            }
+        }
     }
 
-    /// Share of each goal reached, at most 1.
-    let shares: [Part: Double]
-    /// Each part's points; together the total.
+    /// Each part's points, at most 20; together the total.
     let points: [Part: Double]
     let total: Double
 
+    /// nil for a day without any measurement.
     init?(_ day: BalanceDay) {
-        var shares: [Part: Double] = [:]
-        for (part, value) in [(Part.steps, day.steps), (.energy, day.energy), (.training, day.training)] {
-            if let value { shares[part] = min(max(value, 0) / part.goal, 1) }
-        }
-        guard !shares.isEmpty else { return nil }
-        let weights = shares.keys.reduce(0) { $0 + $1.weight }
-        var points: [Part: Double] = [:]
-        for (part, share) in shares { points[part] = 100 * part.weight * share / weights }
-        self.shares = shares
-        self.points = points
-        total = points.values.reduce(0, +)
+        guard Part.allCases.contains(where: { $0.value(day) != nil }) else { return nil }
+        let most = 100 / Double(Part.allCases.count)
+        points = Dictionary(uniqueKeysWithValues: Part.allCases.map { part in
+            (part, most * min(max(part.value(day) ?? 0, 0) / part.goal, 1))
+        })
+        total = Part.allCases.reduce(0) { [points] in $0 + (points[$1] ?? 0) }
     }
 }
 
@@ -97,9 +110,7 @@ struct ActivityScore: Equatable {
 struct ActivityIndex: Equatable {
     let total: Double
     let points: [ActivityScore.Part: Double]
-    /// The mean share of each day's goal, as the index counts it: a day over the goal counts as reached.
-    let shares: [ActivityScore.Part: Double]
-    /// The mean per day: steps, kcal and minutes.
+    /// The mean of each part over the days it was measured.
     let averages: [ActivityScore.Part: Double]
     let days: Int
 
@@ -109,23 +120,13 @@ struct ActivityIndex: Equatable {
         let count = Double(scored.count)
         total = scored.reduce(0) { $0 + $1.1.total } / count
         var points: [ActivityScore.Part: Double] = [:]
-        var shares: [ActivityScore.Part: Double] = [:]
         var averages: [ActivityScore.Part: Double] = [:]
         for part in ActivityScore.Part.allCases {
             points[part] = scored.reduce(0) { $0 + ($1.1.points[part] ?? 0) } / count
-            let measured = scored.compactMap { $0.1.shares[part] }
-            if !measured.isEmpty { shares[part] = measured.reduce(0, +) / Double(measured.count) }
-            let values = scored.compactMap { day, _ -> Double? in
-                switch part {
-                case .steps: day.steps
-                case .energy: day.energy
-                case .training: day.training
-                }
-            }
+            let values = scored.compactMap { part.value($0.0) }
             if !values.isEmpty { averages[part] = values.reduce(0, +) / Double(values.count) }
         }
         self.points = points
-        self.shares = shares
         self.averages = averages
         self.days = scored.count
     }
@@ -325,10 +326,10 @@ struct BalanceLog: Equatable {
     static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
 
     /// The days from `lookback` days ago to today, from the measurements as Apple Hälsa gives them: daily totals,
-    /// workouts by their start, nights by the morning they end, and HRV and resting pulse as the day's mean.
+    /// pulse minutes by the start of the day, workouts by their start, nights by the morning they end, and HRV and resting pulse as the day's mean.
     static func make(now: Date, lookback: Int = 90, calendar: Calendar, steps: [Sample], energy: [Sample],
-                     distance: [Sample], workouts: [Sample], nights: [Night], hrv: [Sample],
-                     restingHeartRate: [Sample]) -> BalanceLog {
+                     distance: [Sample], pulseMinutes: [Date: Double] = [:], workouts: [Sample], nights: [Night],
+                     hrv: [Sample], restingHeartRate: [Sample]) -> BalanceLog {
         let today = calendar.startOfDay(for: now)
         guard let first = calendar.date(byAdding: .day, value: -(lookback - 1), to: today),
               let end = calendar.date(byAdding: .day, value: 1, to: today) else { return BalanceLog(days: []) }
@@ -357,6 +358,7 @@ struct BalanceLog: Equatable {
             day.steps = stepsByDay[date]
             day.energy = energyByDay[date]
             day.distance = distanceByDay[date]
+            day.pulseMinutes = pulseMinutes[date]
             day.training = trainingByDay[date] ?? (day.steps != nil || day.energy != nil ? 0 : nil)
             day.sleep = nightsByDay[date]?.hours
             day.restorative = nightsByDay[date]?.restorative

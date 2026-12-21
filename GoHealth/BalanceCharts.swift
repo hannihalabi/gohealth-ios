@@ -15,14 +15,6 @@ enum BalancePalette {
     static let recovery = Color(red: 0.0, green: 0.62, blue: 0.58)
     static let restingHeartRate = Color(red: 0.91, green: 0.22, blue: 0.43)
 
-    static func part(_ part: ActivityScore.Part) -> Color {
-        switch part {
-        case .steps: steps
-        case .energy: energy
-        case .training: training
-        }
-    }
-
     static func signal(_ part: RecoveryScore.Part) -> Color {
         switch part {
         case .hrv: recovery

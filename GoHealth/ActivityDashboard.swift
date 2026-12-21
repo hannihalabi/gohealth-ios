@@ -51,7 +51,7 @@ struct ActivityDashboard<History: View>: View {
     private static var dayDetailID: String { "dayDetail" }
 
     var body: some View {
-        let log = health.keep("log", makeLog)
+        let log = health.keep("log \(age ?? 0)", makeLog)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -605,37 +605,25 @@ struct ActivityDashboard<History: View>: View {
         calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
     }
 
-    /// A day in the calendar, below it when tapped: its index as a gauge that fills up, and a bar for each of the three
-    /// parts it is made of.
+    /// A day in the calendar, below it when tapped: its index as a gauge that fills up, and a bar for each of the five
+    /// goals it is made of.
     private func dayDetail(_ day: BalanceDay) -> some View {
         let title = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Self.swedish))
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title.prefix(1).uppercased() + title.dropFirst())
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                if let distance = day.distance {
-                    HStack(spacing: 5) {
-                        Image(systemName: DailyGoal.distance.symbol)
-                            .foregroundStyle(BalancePalette.distance)
-                        Text("\(DailyGoal.distance.format(distance)) km")
-                            .monospacedDigit()
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-            }
+            Text(title.prefix(1).uppercased() + title.dropFirst())
+                .font(.subheadline.weight(.semibold))
             if let index = ActivityIndex([day]) {
                 let band = IndexBand(index.total)
                 HStack(alignment: .center, spacing: 16) {
-                    RisingGauge(arcs: ActivityScore.Part.allCases.map {
-                        .init(color: BalancePalette.part($0), value: index.points[$0] ?? 0)
+                    RisingGauge(arcs: DailyGoal.physical.map { goal in
+                        .init(color: goal.color, value: goal.part.flatMap { index.points[$0] } ?? 0)
                     }) { value in
                         gaugeCenter(value, title: band.activityTitle, color: BalancePalette.band(band))
                     }
                     .frame(width: 142, height: 142)
-                    VStack(alignment: .leading, spacing: 11) {
-                        ForEach(ActivityScore.Part.allCases) { part in
-                            partRow(part, value: index.averages[part])
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(DailyGoal.physical) { goal in
+                            goalRow(goal, value: goal.part.flatMap { index.averages[$0] })
                         }
                     }
                 }
@@ -651,27 +639,27 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func partRow(_ part: ActivityScore.Part, value: Double?) -> some View {
-        let color = BalancePalette.part(part)
-        let share = (value ?? 0) / part.goal
+    /// A goal on that day: what was done, how much of the goal it was and a bar that fills up to it.
+    private func goalRow(_ goal: DailyGoal, value: Double?) -> some View {
+        let share = (value ?? 0) / goal.target
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(part.title)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(goal.title)
                     .font(.caption.weight(.medium))
-                    .lineLimit(1)
+                    .accessibilityLabel(goal.spoken)
                 Spacer(minLength: 4)
-                Text(value.map { "\(Self.number($0)) \(part.unit)" } ?? "—")
+                Text(value.map { "\(goal.format($0)) \(goal.unit)" } ?? "—")
                     .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                if value != nil {
+                    Text("\(Int((share * 100).rounded())) %")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
-            RisingBar(share: min(share, 1), color: color)
-            Text(value == nil ? "ingen mätning" : "\(Int((share * 100).rounded())) % av dagsmålet")
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            RisingBar(share: min(share, 1), color: goal.color)
         }
     }
 
@@ -1069,10 +1057,6 @@ struct ActivityDashboard<History: View>: View {
         date.formatted(.dateTime.day().month(.abbreviated).locale(swedish))
     }
 
-    private static func number(_ value: Double) -> String {
-        Int(value.rounded()).formatted(.number.locale(swedish))
-    }
-
     // MARK: Data
 
     /// The goal for today; HRV's is the person's own normal.
@@ -1104,6 +1088,7 @@ struct ActivityDashboard<History: View>: View {
             now: .now, lookback: 366, calendar: calendar,
             steps: health.stepHistory.map { BalanceLog.Sample(date: $0.date, value: $0.count) },
             energy: samples("active-energy"), distance: samples("distance"),
+            pulseMinutes: health.pulseMinutesByDay(age: age),
             workouts: health.workouts.compactMap { workout in
                 guard let start = workout.start, let minutes = workout.minutes else { return nil }
                 return BalanceLog.Sample(date: start, value: minutes)
@@ -1166,7 +1151,7 @@ struct BalanceAboutView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(String, String)] = [
-        ("Aktivitetsindex", "Hur nära du kommer dina dagliga mål, från 0 till 100. Steg mot 10 000 och aktiv energi mot 500 kcal ger upp till 35 poäng var och träning mot 30 minuter upp till 30. Ett mått som saknas räknas bort och de andra väger mer. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
+        ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (PPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
         ("Återhämtningsindex", "Hur återhämtad kroppen är på morgonen, från 0 till 100. HRV ger 40 poäng och vilopuls 25, jämfört med ditt eget normala, och nattens sömn 35. På din normala nivå ger HRV och vilopuls 75 poäng var."),
         ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
@@ -1251,18 +1236,17 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
 
     /// Everyday goals, until the patient can set their own.
     var target: Double {
-        switch self {
-        case .steps: 10_000
-        case .energy: 500
-        case .distance: 8
-        case .pulse: PulseZones.goal
-        case .training: 30
+        if let part { return part.goal }
+        return switch self {
         case .sleep: 8
-        case .grounding: 1
         case .calm: CalmPulse.goal
         case .hrv: 50
+        default: 1
         }
     }
+
+    /// Its part of the activity index, for the five goals for physical activity.
+    var part: ActivityScore.Part? { ActivityScore.Part(rawValue: rawValue) }
 
     /// One clear colour per goal, at the top of its column.
     var color: Color {

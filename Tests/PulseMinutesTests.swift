@@ -40,6 +40,13 @@ enum PulseMinutesTests {
         let late = [pulse(at(8, 23, 58), 150), pulse(at(9, 0, 4), 80), pulse(at(9, 7), 110), pulse(at(9, 7, 3), 60)]
         let days = PulseMinutesLog.days(late.reversed(), zones: zones, calendar: calendar)
         check(near(days[at(8, 0)], 6) && near(days[at(9, 0)], 0), "\(days)")
+        // A whole history newest first, in one pass: each day the same as when it is counted alone.
+        let weekLong = (0..<900).map { index in pulse(at(9, 23).addingTimeInterval(Double(-index) * 487), 90 + Double(index * 37 % 80)) }
+        let whole = PulseMinutesLog.days(newestFirst: weekLong, zones: zones, calendar: calendar) { $0 }
+        check(whole.count >= 5 && whole.allSatisfy { day, minutes in
+            near(PulseMinutesLog.day(day, weekLong, zones: zones, calendar: calendar).pulseMinutes, minutes)
+        }, "every day of a history: \(whole)")
+        check(PulseMinutesLog.days([], zones: zones, calendar: calendar).isEmpty, "no readings, no days")
 
         let today = PulseMinutesLog.day(at(9, 15), late + run, zones: zones, calendar: calendar)
         check(today.samples.count == 6 && today.samples.first?.date == at(9, 0, 4), "the day's own readings, in order")

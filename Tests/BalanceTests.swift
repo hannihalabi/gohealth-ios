@@ -1,6 +1,6 @@
 import Foundation
 
-// Run with swiftc -parse-as-library GoHealth/Balance.swift Tests/BalanceTests.swift -o /tmp/balance-tests
+// Run with swiftc -parse-as-library GoHealth/Balance.swift GoHealth/PulseMinutes.swift Tests/BalanceTests.swift -o /tmp/balance-tests
 
 @main
 enum BalanceTests {
@@ -22,15 +22,18 @@ enum BalanceTests {
             calendar.date(from: DateComponents(year: 2026, month: 12, day: number, hour: hour))!
         }
 
-        // Activity: every goal reached is 100; half the steps and energy and no training is 35.
-        let full = ActivityScore(BalanceDay(date: day(1), steps: 12_000, energy: 650, training: 45))!
+        // Activity: the five goals of Dagens mål, a fifth each. Every goal reached is 100, also past it.
+        let full = ActivityScore(BalanceDay(date: day(1), steps: 12_000, energy: 650, distance: 9, pulseMinutes: 74, training: 45))!
         check(near(full.total, 100), "all goals reached: \(full.total)")
-        let half = ActivityScore(BalanceDay(date: day(1), steps: 5_000, energy: 250, training: 0))!
-        check(near(half.total, 35), "half of steps and energy: \(half.total)")
-        check(near(half.points[.steps], 17.5) && near(half.points[.training], 0), "the parts add up")
-        // Without energy the steps and training count for more: 35 + 30 = 65 points to share.
-        let noEnergy = ActivityScore(BalanceDay(date: day(1), steps: 10_000, training: 15))!
-        check(near(noEnergy.total, 100 * (35 + 15) / 65.0), "a part not measured is left out: \(noEnergy.total)")
+        let half = ActivityScore(BalanceDay(date: day(1), steps: 5_000, energy: 250, distance: 4, pulseMinutes: 5, training: 0))!
+        check(near(half.total, 40), "half of four goals: \(half.total)")
+        check(near(half.points[.steps], 10) && near(half.points[.training], 0), "the parts add up")
+        // The same as Dagens mål: 84 % of the steps, 78 % of the distance and the other three reached is 92.
+        let sunday = ActivityScore(BalanceDay(date: day(1), steps: 8_400, energy: 535, distance: 6.24, pulseMinutes: 74, training: 82))!
+        check(near(sunday.total, (84 + 100 + 78 + 100 + 100) / 5.0), "the mean of the five goals: \(sunday.total)")
+        // A goal without a measurement gives nothing, as its empty column in Dagens mål.
+        let noWatch = ActivityScore(BalanceDay(date: day(1), steps: 10_000, training: 15))!
+        check(near(noWatch.total, 30), "a goal not measured gives nothing: \(noWatch.total)")
         check(ActivityScore(BalanceDay(date: day(1))) == nil, "no data, no score")
 
         // Recovery at the normal: 75 from each signal; eight hours with 40 % deep and REM is full sleep.
@@ -71,12 +74,13 @@ enum BalanceTests {
             if number < 10 { resting.append(.init(date: day(number, 8), value: 60)) }
             nights.append(.init(wakeDay: day(number), hours: 8, restorative: 0.4))
         }
-        let log = BalanceLog.make(now: now, lookback: 14, calendar: calendar, steps: steps, energy: [], distance: [],
+        let log = BalanceLog.make(now: now, lookback: 14, calendar: calendar, steps: steps, energy: [], distance: [], pulseMinutes: [day(9): 12, day(2): 4],
                                   workouts: [.init(date: day(9, 18), value: 30), .init(date: day(9, 7), value: 20)],
                                   nights: nights, hrv: hrv, restingHeartRate: resting)
         check(log.days.count == 14 && log.today?.date == day(10), "fourteen days ending today")
         check(log.days.first?.steps == nil && log.days.first?.training == nil, "nothing before the first measurement")
         check(log.days[12].training == 50, "two workouts on 9 December: \(String(describing: log.days[12].training))")
+        check(log.days[12].pulseMinutes == 12 && log.days[11].pulseMinutes == nil, "pulse minutes on their own day")
         check(log.days[11].training == 0, "a day with steps and no workout trained 0 minutes")
         check(near(log.today?.hrv, 70), "HRV is the day's mean")
 
@@ -89,7 +93,8 @@ enum BalanceTests {
         let activity = log.activityIndex(week)!
         check(activity.days == 6, "six whole days")
         check(near(activity.averages[.steps], 10_000), "steps per day")
-        check(near(activity.points[.steps], 100 * 35 / 65.0), "steps get 35 of 65 points without energy")
+        check(near(activity.points[.steps], 20), "steps give a fifth")
+        check(near(activity.points[.pulse], 20 / 6.0) && near(activity.averages[.pulse], 12), "one day of six with pulse minutes")
 
         // This morning: HRV 70 against a normal of 60, resting pulse taken from yesterday, a full night.
         let today = log.recovery(log.today!)!
