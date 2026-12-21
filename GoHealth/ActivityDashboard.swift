@@ -4,7 +4,7 @@ import SwiftUI
 /**
  Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart and the lungs with the day's pulse,
  HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy,
- distance, pulse minutes and training, a calendar of active days, and the activity index over a week or a month.
+ distance, pulse minutes and training, and a calendar of active days, where a tap on a day shows its activity index.
  Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
  today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
  day, the balance map and the body's signals against their usual range. A tap on a goal's column opens a page of its
@@ -38,7 +38,6 @@ struct ActivityDashboard<History: View>: View {
     @State private var calendarMonth: Date?
     @State private var calendarForward = false
     @State private var timelineSelection: Date?
-    @State private var showsAbout = false
     /// "Om indexen" from the page behind the recovery gauge, which sits over the tab.
     @State private var showsRecoveryAbout = false
     /// 0 to 1 as today's columns rise when the page opens.
@@ -49,44 +48,53 @@ struct ActivityDashboard<History: View>: View {
 
     private let calendar = Calendar.current
     private static var swedish: Locale { Locale(identifier: "sv_SE") }
+    private static var dayDetailID: String { "dayDetail" }
 
     var body: some View {
         let log = health.keep("log", makeLog)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                segmentPicker
-                switch segment {
-                case .physical:
-                    circulationHero
-                    goalsPanel(DailyGoal.physical)
-                    if settled == segment {
-                        calendarPanel(log)
-                        periodPicker(log)
-                        activityIndexPanel(log)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    segmentPicker
+                    switch segment {
+                    case .physical:
+                        circulationHero
+                        goalsPanel(DailyGoal.physical)
+                        if settled == segment {
+                            calendarPanel(log)
+                        }
+                    case .recovery:
+                        brainHero(log)
+                        goalsPanel(DailyGoal.recovery)
+                        if settled == segment {
+                            periodPicker(log)
+                            balancePanel(log)
+                            mapPanel(log)
+                            signalsPanel(log)
+                        }
                     }
-                case .recovery:
-                    brainHero(log)
-                    goalsPanel(DailyGoal.recovery)
-                    if settled == segment {
-                        periodPicker(log)
-                        balancePanel(log)
-                        mapPanel(log)
-                        signalsPanel(log)
+                    if isBeta {
+                        Text("Testdata")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 4)
                     }
                 }
-                if isBeta {
-                    Text("Testdata")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            // A tapped day is shown whole: the page moves only as far as it must, and not at all when it already fits.
+            .onChange(of: calendarSelection) { _, date in
+                guard date != nil else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { proxy.scrollTo(Self.dayDetailID) }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
         }
         .background(GoalStyle.page.ignoresSafeArea())
         .refreshable { await refresh() }
@@ -102,7 +110,6 @@ struct ActivityDashboard<History: View>: View {
         }
         .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { grown = 0 } }
         .onChange(of: period) { timelineSelection = nil }
-        .sheet(isPresented: $showsAbout) { BalanceAboutView() }
     }
 
     /// Today's columns rise when the page opens.
@@ -497,79 +504,6 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Fysisk aktivitet
 
-    private func activityIndexPanel(_ log: BalanceLog) -> some View {
-        let index = log.activityIndex(log.window(period))
-        let previous = log.activityIndex(log.window(period, back: 1))
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                sectionLabel("Aktivitetsindex")
-                Spacer()
-                aboutButton { showsAbout = true }
-            }
-            if let index {
-                let band = IndexBand(index.total)
-                HStack(alignment: .center, spacing: 16) {
-                    RisingGauge(arcs: ActivityScore.Part.allCases.map {
-                        .init(color: BalancePalette.part($0), value: index.points[$0] ?? 0)
-                    }) { value in
-                        gaugeCenter(value, title: band.activityTitle, color: BalancePalette.band(band))
-                    }
-                    .frame(width: 142, height: 142)
-                    .id(period)
-                    VStack(alignment: .leading, spacing: 11) {
-                        ForEach(ActivityScore.Part.allCases) { part in
-                            partRow(part, average: index.averages[part], share: index.shares[part])
-                        }
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Aktivitetsindex \(Int(index.total.rounded())) av 100, \(band.activityTitle)")
-                if let previous {
-                    change(index.total - previous.total, against: period.previous)
-                }
-                Text("Snitt per hel dag. Steg och aktiv energi ger upp till 35 poäng var, träning 30.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Indexet visas när det finns steg, aktiv energi eller träning från Apple Hälsa.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .goalPanel()
-    }
-
-    private func partRow(_ part: ActivityScore.Part, average: Double?, share: Double?) -> some View {
-        let color = BalancePalette.part(part)
-        let share = share ?? 0
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                Text(part.title)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(average.map { "\(Self.number($0)) \(part.unit)/dag" } ?? "—")
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(color.opacity(0.12))
-                    Capsule()
-                        .fill(LinearGradient(colors: [color.opacity(0.7), color], startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geometry.size.width * share)
-                }
-            }
-            .frame(height: 6)
-            Text("i snitt \(Int((share * 100).rounded())) % av dagsmålet")
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-        }
-    }
-
     /// A whole calendar month as a heatmap of the days' activity index, this month first; the arrows or a swipe go
     /// back to earlier months with data.
     private func calendarPanel(_ log: BalanceLog) -> some View {
@@ -636,11 +570,8 @@ struct ActivityDashboard<History: View>: View {
                 )
             if let selected = calendarSelection, let day = byDate[selected], monthStart(selected) == month {
                 dayDetail(day)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            } else {
-                Text("Varje ruta är en dag, färgad efter aktivitetsindex: grönt är högt och orange lågt. Tryck på en dag för att se vad den bestod av, och svep eller använd pilarna för att byta månad.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .id(Self.dayDetailID)
+                    .transition(.opacity)
             }
         }
         .clipped()
@@ -674,49 +605,74 @@ struct ActivityDashboard<History: View>: View {
         calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
     }
 
+    /// A day in the calendar, below it when tapped: its index as a gauge that fills up, and a bar for each of the three
+    /// parts it is made of.
     private func dayDetail(_ day: BalanceDay) -> some View {
-        let score = ActivityScore(day)
-        let items: [(String, String, Color)] = [
-            ("figure.walk", day.steps.map { "\(Self.number($0)) steg" } ?? "—", BalancePalette.steps),
-            ("flame", day.energy.map { "\(Self.number($0)) kcal" } ?? "—", BalancePalette.energy),
-            ("stopwatch", day.training.map { "\(Self.number($0)) min" } ?? "—", BalancePalette.training),
-            ("point.topleft.down.to.point.bottomright.curvepath",
-             day.distance.map { "\($0.formatted(.number.precision(.fractionLength(1)).locale(Self.swedish))) km" } ?? "—",
-             BalancePalette.distance)
-        ]
-        return VStack(alignment: .leading, spacing: 8) {
+        let title = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Self.swedish))
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                let title = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Self.swedish))
                 Text(title.prefix(1).uppercased() + title.dropFirst())
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                if let score {
-                    Text("Index \(Int(score.total.rounded()))")
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(BalancePalette.band(IndexBand(score.total)))
+                if let distance = day.distance {
+                    HStack(spacing: 5) {
+                        Image(systemName: DailyGoal.distance.symbol)
+                            .foregroundStyle(BalancePalette.distance)
+                        Text("\(DailyGoal.distance.format(distance)) km")
+                            .monospacedDigit()
+                    }
+                    .font(.caption.weight(.semibold))
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(items, id: \.0) { symbol, text, color in
-                    HStack(spacing: 6) {
-                        Image(systemName: symbol)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(color)
-                            .frame(width: 16)
-                        Text(text)
-                            .font(.caption.weight(.medium))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
+            if let index = ActivityIndex([day]) {
+                let band = IndexBand(index.total)
+                HStack(alignment: .center, spacing: 16) {
+                    RisingGauge(arcs: ActivityScore.Part.allCases.map {
+                        .init(color: BalancePalette.part($0), value: index.points[$0] ?? 0)
+                    }) { value in
+                        gaugeCenter(value, title: band.activityTitle, color: BalancePalette.band(band))
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 7)
-                    .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(width: 142, height: 142)
+                    VStack(alignment: .leading, spacing: 11) {
+                        ForEach(ActivityScore.Part.allCases) { part in
+                            partRow(part, value: index.averages[part])
+                        }
+                    }
                 }
+                // Another day fills up from nothing again.
+                .id(day.date)
+            } else {
+                Text("Ingen mätning")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
+        .padding(.top, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private func partRow(_ part: ActivityScore.Part, value: Double?) -> some View {
+        let color = BalancePalette.part(part)
+        let share = (value ?? 0) / part.goal
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(part.title)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(value.map { "\(Self.number($0)) \(part.unit)" } ?? "—")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            RisingBar(share: min(share, 1), color: color)
+            Text(value == nil ? "ingen mätning" : "\(Int((share * 100).rounded())) % av dagsmålet")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
     }
 
     // MARK: Återhämtning
@@ -1021,20 +977,6 @@ struct ActivityDashboard<History: View>: View {
             Text("av 100")
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
-        }
-    }
-
-    private func change(_ difference: Double, against previous: String) -> some View {
-        let points = Int(difference.rounded())
-        let color = points > 0 ? KostPalette.good : points < 0 ? KostPalette.low : Color.secondary
-        return HStack(spacing: 6) {
-            Image(systemName: points > 0 ? "arrow.up.right" : points < 0 ? "arrow.down.right" : "arrow.right")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(color, in: Circle())
-            Text(points == 0 ? "Samma som \(previous)" : "\(points > 0 ? "+" : "−")\(abs(points)) mot \(previous)")
-                .font(.footnote.weight(.medium))
         }
     }
 

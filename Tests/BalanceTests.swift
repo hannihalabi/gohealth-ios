@@ -82,7 +82,9 @@ enum BalanceTests {
 
         let week = log.window(.week)
         check(week.count == 7 && week.last?.date == day(10) && week.first?.date == day(4), "the week ends today")
-        check(log.window(.week, back: 1).first?.date == calendar.date(byAdding: .day, value: -4, to: day(1)), "the week before")
+        // One day alone, as in the calendar: its own values and score.
+        let single = ActivityIndex([log.days[12]])!
+        check(single.averages[.training] == 50 && single.total == ActivityScore(log.days[12])?.total, "a day's own index")
         // Whole days only: today's 2 000 steps do not pull the week down.
         let activity = log.activityIndex(week)!
         check(activity.days == 6, "six whole days")

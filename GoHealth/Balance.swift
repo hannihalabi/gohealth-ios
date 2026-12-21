@@ -15,7 +15,6 @@ enum BalancePeriod: String, CaseIterable, Identifiable {
     var days: Int { self == .week ? 7 : 30 }
     var title: String { self == .week ? "Vecka" : "Månad" }
     var span: String { self == .week ? "Senaste 7 dagarna" : "Senaste 30 dagarna" }
-    var previous: String { self == .week ? "veckan innan" : "månaden innan" }
 }
 
 /// One calendar day: what was done that day, the night that ended that morning and the body's signals.
@@ -246,12 +245,8 @@ struct BalanceLog: Equatable {
 
     var today: BalanceDay? { days.last }
 
-    /// The latest stretch of a period, ending today; `back` 1 is the stretch before it.
-    func window(_ period: BalancePeriod, back: Int = 0) -> [BalanceDay] {
-        let end = days.count - back * period.days
-        guard end > 0 else { return [] }
-        return Array(days[max(0, end - period.days)..<end])
-    }
+    /// The latest stretch of a period, ending today.
+    func window(_ period: BalancePeriod) -> [BalanceDay] { days.suffix(period.days) }
 
     /// The activity over a stretch from whole days: today is still under way and counts only when it is alone.
     func activityIndex(_ window: [BalanceDay]) -> ActivityIndex? {

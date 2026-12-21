@@ -201,6 +201,31 @@ func smooth(_ points: [CGPoint]) -> Path {
     }
 }
 
+/// A share of a goal as a bar that fills up when it appears, together with the gauge.
+struct RisingBar: View {
+    /// 0 to 1.
+    let share: Double
+    let color: Color
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(color.opacity(0.12))
+                Capsule()
+                    .fill(LinearGradient(colors: [color.opacity(0.7), color], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: geometry.size.width * share * progress)
+            }
+        }
+        .frame(height: 6)
+        .onAppear {
+            if reduceMotion { progress = 1 } else { withAnimation(.easeOut(duration: 1.1)) { progress = 1 } }
+        }
+    }
+}
+
 // MARK: - The activity calendar
 
 /// A month as squares in their weeks, from Monday, each coloured by the day's activity index; today outlined and the

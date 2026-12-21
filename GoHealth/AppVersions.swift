@@ -14,6 +14,10 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 38, date: "2026-12-21", title: "Dagen i kalendern", changes: [
+            "Tryck på en dag i Aktivitetskalendern så laddas dagens aktivitetsindex upp, med steg, aktiv energi och träning.",
+            "Senaste 7 dagarna och den förklarande texten under kalendern är borttagna från Fysisk aktivitet.",
+        ]),
         AppRelease(build: 37, date: "2026-12-20", title: "Klarare färger och PPₘ", changes: [
             "Dagens mål på Återhämtning har klarare färger, och staplarna på båda flikarna har fått en mjuk toning.",
             "Pulsminuter heter nu PPₘ. Det är fortfarande minuter med puls över 130.",
