@@ -64,6 +64,9 @@ enum IndexBand: Int, CaseIterable {
 /// A day's activity, 0 to 100: a fifth for each of the five goals in Dagens mål, by how much of it was reached. Counted
 /// as there, so the calendar, the gauge and the goals show the same number: a goal without a measurement gives nothing.
 struct ActivityScore: Equatable {
+    /// From here a day, a month or a year is green.
+    static let green = 70.0
+
     enum Part: String, CaseIterable, Identifiable {
         case steps, energy, distance, pulse, training
 
@@ -130,6 +133,26 @@ struct ActivityIndex: Equatable {
         self.averages = averages
         self.days = scored.count
     }
+}
+
+/// A calendar year month by month, for the wheel. Counted as the calendar counts a month: every day with a measurement,
+/// today included, so a month has the same number in both.
+struct ActivityYear: Equatable {
+    struct Month: Identifiable, Equatable {
+        /// 1 for January to 12.
+        let number: Int
+        let start: Date
+        /// nil without a measurement, as for the months to come.
+        let index: ActivityIndex?
+        /// The days in green.
+        let green: Int
+        var id: Int { number }
+    }
+
+    let year: Int
+    let months: [Month]
+    let index: ActivityIndex?
+    let green: Int
 }
 
 // MARK: - Recovery
@@ -253,6 +276,21 @@ struct BalanceLog: Equatable {
     func activityIndex(_ window: [BalanceDay]) -> ActivityIndex? {
         let whole = window.count > 1 ? window.filter { $0.date != today?.date } : window
         return ActivityIndex(whole)
+    }
+
+    /// The calendar year, as far as the log reaches back.
+    func year(_ year: Int, calendar: Calendar) -> ActivityYear {
+        func green(_ days: [BalanceDay]) -> Int {
+            days.filter { (ActivityScore($0)?.total ?? 0) >= ActivityScore.green }.count
+        }
+        let days = days.filter { calendar.component(.year, from: $0.date) == year }
+        let byMonth = Dictionary(grouping: days) { calendar.component(.month, from: $0.date) }
+        let months = (1...12).compactMap { number -> ActivityYear.Month? in
+            guard let start = calendar.date(from: DateComponents(year: year, month: number, day: 1)) else { return nil }
+            let own = byMonth[number] ?? []
+            return ActivityYear.Month(number: number, start: start, index: ActivityIndex(own), green: green(own))
+        }
+        return ActivityYear(year: year, months: months, index: ActivityIndex(days), green: months.reduce(0) { $0 + $1.green })
     }
 
     /// The mean recovery over a stretch, this morning included.

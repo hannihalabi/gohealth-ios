@@ -4,7 +4,8 @@ import SwiftUI
 /**
  Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart and the lungs with the day's pulse,
  HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy,
- distance, pulse minutes and training, and a calendar of active days, where a tap on a day shows its activity index.
+ distance, pulse minutes and training; a calendar of active days, where a tap on a day shows its activity index; and the
+ year as a wheel of months.
  Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
  today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
  day, the balance map and the body's signals against their usual range. A tap on a goal's column opens a page of its
@@ -37,6 +38,10 @@ struct ActivityDashboard<History: View>: View {
     /// The month the activity calendar shows; nil for this month.
     @State private var calendarMonth: Date?
     @State private var calendarForward = false
+    /// The month chosen in the year's wheel, 1 to 12, which the calendar then shows.
+    @State private var yearMonth: Int?
+    /// The year in the wheel; nil for this one.
+    @State private var shownYear: Int?
     @State private var timelineSelection: Date?
     /// "Om indexen" from the page behind the recovery gauge, which sits over the tab.
     @State private var showsRecoveryAbout = false
@@ -62,6 +67,7 @@ struct ActivityDashboard<History: View>: View {
                         goalsPanel(DailyGoal.physical)
                         if settled == segment {
                             calendarPanel(log)
+                            yearPanel(log)
                         }
                     case .recovery:
                         brainHero(log)
@@ -517,7 +523,7 @@ struct ActivityDashboard<History: View>: View {
         }
         let scored = days.compactMap(\.index)
         let average = scored.isEmpty ? nil : scored.reduce(0, +) / Double(scored.count)
-        let green = scored.filter { $0 >= 70 }.count
+        let green = scored.filter { $0 >= ActivityScore.green }.count
         let title = month.formatted(.dateTime.month(.wide).year().locale(Self.swedish))
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -598,6 +604,99 @@ struct ActivityDashboard<History: View>: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) {
             calendarMonth = next
             calendarSelection = nil
+            // A month chosen in the year follows.
+            if yearMonth != nil {
+                yearMonth = calendar.component(.month, from: next)
+                shownYear = calendar.component(.year, from: next)
+            }
+        }
+    }
+
+    /// The whole year below the month: a tap on a month in the wheel also turns the calendar to it. Under the wheel how
+    /// far each goal was reached on average, for the year or the chosen month.
+    private func yearPanel(_ log: BalanceLog) -> some View {
+        let current = calendar.component(.year, from: log.today?.date ?? .now)
+        // Last year too, once the log holds a couple of months of it: in January this year has only begun.
+        let years = health.keep("years \(age ?? 0)") {
+            [log.year(current - 1, calendar: calendar), log.year(current, calendar: calendar)]
+                .filter { $0.year == current || ($0.index?.days ?? 0) >= 60 }
+        }
+        let year = years.first { $0.year == shownYear } ?? years[years.count - 1]
+        let index = yearMonth.flatMap { number in year.months.first { $0.number == number }?.index } ?? year.index
+        let choice = Binding<Int?>(get: { yearMonth }, set: { chooseMonth($0, in: year) })
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Aktivitetsår")
+                Spacer()
+                HStack(spacing: 4) {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 0.5))
+                        path.addLine(to: CGPoint(x: 14, y: 0.5))
+                    }
+                    .stroke(GoalStyle.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
+                    .frame(width: 14, height: 1)
+                    Text("\(Int(ActivityScore.green))")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            }
+            ZStack(alignment: .top) {
+                ActivityYearWheel(year: year, parts: DailyGoal.physical.compactMap { goal in goal.part.map { ($0, goal.color) } },
+                                  selection: choice)
+                    .id(year.year)
+                if years.count > 1 {
+                    HStack {
+                        monthButton("chevron.left", label: "Föregående år", enabled: year.year > years[0].year) { showYear(year.year - 1) }
+                        Spacer()
+                        monthButton("chevron.right", label: "Nästa år", enabled: year.year < current) { showYear(year.year + 1) }
+                    }
+                }
+            }
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity)
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(DailyGoal.physical) { goal in
+                    let share = goal.part.flatMap { index?.points[$0] }.map { $0 * Double(DailyGoal.physical.count) }
+                    VStack(spacing: 2) {
+                        Image(systemName: goal.symbol)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(goal.color)
+                            .frame(height: 14)
+                        Text(share.map { "\(Int($0.rounded())) %" } ?? "—")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text(goal.title)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(goal.spoken)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .goalPanel()
+    }
+
+    private func chooseMonth(_ number: Int?, in year: ActivityYear) {
+        yearMonth = number
+        guard let start = year.months.first(where: { $0.number == number })?.start else { return }
+        let shown = monthStart(calendarMonth ?? .now)
+        guard start != shown else { return }
+        calendarForward = start > shown
+        calendarMonth = start
+        calendarSelection = nil
+    }
+
+    private func showYear(_ year: Int) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            shownYear = year
+            yearMonth = nil
         }
     }
 

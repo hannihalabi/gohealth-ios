@@ -322,6 +322,192 @@ struct ActivityCalendar: View {
     }
 }
 
+// MARK: - The activity year
+
+/**
+ The year as a wheel, in the shape of the nutrients on Intag: a wedge for each month from January at the top, filled to
+ the month's activity index in the calendar's colours, with a dashed ring where green begins. A chosen month splits into
+ the five goals it is made of and the others step back; a tap in the middle lets go. The wedges fill one after another
+ when the wheel comes into view.
+ */
+struct ActivityYearWheel: View {
+    let year: ActivityYear
+    /// The five goals' colours, from the middle and out.
+    let parts: [(part: ActivityScore.Part, color: Color)]
+    @Binding var selection: Int?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isFrontTab) private var isFrontTab
+    @State private var inSight = false
+    @State private var filled = false
+
+    private static var swedish: Locale { Locale(identifier: "sv_SE") }
+    private var chosen: ActivityYear.Month? { year.months.first { $0.number == selection } }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let wheel = Wheel(size: geometry.size)
+            ZStack {
+                ForEach(year.months) { month in wedge(month) }
+                Circle()
+                    .stroke(GoalStyle.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
+                    .frame(width: wheel.radius(ActivityScore.green / 100) * 2, height: wheel.radius(ActivityScore.green / 100) * 2)
+                    .position(wheel.middle)
+                ForEach(year.months) { month in
+                    Text(month.start.formatted(.dateTime.month(.abbreviated).locale(Self.swedish)).prefix(3))
+                        .font(.system(size: 10, weight: selection == month.number ? .bold : .medium))
+                        .foregroundStyle(selection == month.number ? AnyShapeStyle(GoalStyle.ink)
+                                         : month.index == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                        .position(wheel.label(month.number))
+                }
+                center
+                    .frame(width: wheel.inner * 1.72)
+                    .onScreen($inSight)
+                    .position(wheel.middle)
+            }
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                let number = wheel.month(at: tap.location)
+                let measured = year.months.contains { $0.number == number && $0.index != nil }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                    selection = measured && number != selection ? number : nil
+                }
+            })
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .onChange(of: inSight, initial: true) { _, seen in if seen { filled = true } }
+        // Empty again behind another tab, to fill when it comes back.
+        .onChange(of: isFrontTab) { _, isFront in if !isFront && !reduceMotion { filled = false } }
+        .accessibilityRepresentation {
+            VStack {
+                Text(summary(String(year.year), year.index, year.green))
+                ForEach(year.months.filter { $0.index != nil }) { month in
+                    Button(summary(name(month), month.index, month.green)) {
+                        selection = selection == month.number ? nil : month.number
+                    }
+                    .accessibilityAddTraits(selection == month.number ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func wedge(_ month: ActivityYear.Month) -> some View {
+        let isChosen = selection == month.number
+        Wedge(month: month.number, from: 0, to: 1)
+            .fill(KostPalette.track)
+        if let index = month.index {
+            ZStack {
+                Wedge(month: month.number, from: 0, to: filled ? index.total / 100 : 0)
+                    .fill(BalancePalette.heat(index.total))
+                    .animation(reduceMotion || !filled ? nil : .easeOut(duration: 0.6).delay(Double(month.number - 1) * 0.06),
+                               value: filled)
+                    .opacity(isChosen ? 0 : 1)
+                if isChosen {
+                    ForEach(Array(slices(index).enumerated()), id: \.offset) { _, slice in
+                        Wedge(month: month.number, from: slice.from, to: slice.to)
+                            .fill(slice.color)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .opacity(selection == nil || isChosen ? 1 : 0.28)
+        }
+    }
+
+    /// The month's points from each goal, stacked from the middle with a hairline between.
+    private func slices(_ index: ActivityIndex) -> [(from: Double, to: Double, color: Color)] {
+        var from = 0.0
+        return parts.map { part, color in
+            let to = from + (index.points[part] ?? 0) / 100
+            defer { from = to }
+            return (from: from == 0 ? 0 : from + 0.008, to: to, color: color)
+        }
+    }
+
+    private var center: some View {
+        let index = selection == nil ? year.index : chosen?.index
+        return VStack(spacing: 0) {
+            Text(chosen.map(name) ?? String(year.year))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(index.map { "\(Int($0.total.rounded()))" } ?? "–")
+                .font(.system(size: 38, weight: .semibold))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+            Text("\(chosen?.green ?? year.green) dagar i grönt")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func name(_ month: ActivityYear.Month) -> String {
+        let name = month.start.formatted(.dateTime.month(.wide).locale(Self.swedish))
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    private func summary(_ name: String, _ index: ActivityIndex?, _ green: Int) -> String {
+        index.map { "\(name): snitt \(Int($0.total.rounded())) av 100, \(green) dagar i grönt" } ?? "\(name): ingen mätning"
+    }
+
+    /// The wheel's measures in a square.
+    struct Wheel {
+        let middle: CGPoint
+        let outer: CGFloat
+        var inner: CGFloat { outer * 0.45 }
+
+        init(size: CGSize) {
+            middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            outer = max(min(size.width, size.height) / 2 - 20, 1)
+        }
+
+        /// The distance from the middle for a share of the way, 0 to 1.
+        func radius(_ share: Double) -> CGFloat { inner + (outer - inner) * CGFloat(min(max(share, 0), 1)) }
+
+        func label(_ month: Int) -> CGPoint {
+            let angle = (Double(month) - 0.5) / 12 * 2 * .pi
+            return CGPoint(x: middle.x + (outer + 12) * sin(angle), y: middle.y - (outer + 12) * cos(angle))
+        }
+
+        /// The month under a point, clockwise from the top; nil in the middle and outside the labels.
+        func month(at point: CGPoint) -> Int? {
+            let dx = point.x - middle.x, dy = point.y - middle.y, distance = hypot(dx, dy)
+            guard distance >= inner, distance <= outer + 24 else { return nil }
+            let turn = atan2(dx, -dy) / (2 * .pi)
+            return min(Int((turn < 0 ? turn + 1 : turn) * 12), 11) + 1
+        }
+    }
+
+    /// A month's piece of the ring, from one share of the way out to another, with an even gap to the next month.
+    private struct Wedge: Shape {
+        let month: Int
+        var from: Double
+        var to: Double
+
+        var animatableData: AnimatablePair<Double, Double> {
+            get { AnimatablePair(from, to) }
+            set { from = newValue.first; to = newValue.second }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let wheel = Wheel(size: rect.size)
+            let near = wheel.radius(from), far = wheel.radius(to)
+            guard far > near + 0.3 else { return Path() }
+            let start = Double(month - 1) / 12 * 2 * .pi - .pi / 2, end = Double(month) / 12 * 2 * .pi - .pi / 2
+            let half = 1.75
+            var path = Path()
+            path.addArc(center: wheel.middle, radius: far, startAngle: .radians(start + half / far), endAngle: .radians(end - half / far), clockwise: false)
+            path.addArc(center: wheel.middle, radius: near, startAngle: .radians(end - half / near), endAngle: .radians(start + half / near), clockwise: true)
+            path.closeSubpath()
+            return path
+        }
+    }
+}
+
 // MARK: - Activity against recovery
 
 /// Each day's activity as a bar and its recovery as a curve over it, on the same 0 to 100 scale. Drag to read a day.

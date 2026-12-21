@@ -96,6 +96,20 @@ enum BalanceTests {
         check(near(activity.points[.steps], 20), "steps give a fifth")
         check(near(activity.points[.pulse], 20 / 6.0) && near(activity.averages[.pulse], 12), "one day of six with pulse minutes")
 
+        // The year for the wheel: a month has the calendar's number, every day with a measurement and today with them.
+        let year = log.year(2026, calendar: calendar)
+        check(year.months.count == 12 && year.months.map(\.number) == Array(1...12), "twelve months")
+        check(year.months[0].start == calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)), "January first")
+        check(year.months[..<11].allSatisfy { $0.index == nil && $0.green == 0 }, "nothing before December")
+        let scores = log.days.compactMap { ActivityScore($0)?.total }
+        check(year.months[11].index?.days == 10 && near(year.months[11].index?.total, BalanceLog.mean(scores)), "December as in the calendar")
+        check(near(year.index?.total, year.months[11].index!.total) && year.index?.days == 10, "the year from its days")
+        check(near(year.months[11].index!.points.values.reduce(0, +), year.months[11].index!.total), "the goals add up to the month")
+        check(log.year(2025, calendar: calendar).index == nil, "nothing in a year before the log")
+        let active = BalanceLog(days: [BalanceDay(date: day(1), steps: 10_000, energy: 500, distance: 8, pulseMinutes: 5),
+                                       BalanceDay(date: day(2), steps: 10_000, energy: 500, distance: 8, pulseMinutes: 4)])
+        check(active.year(2026, calendar: calendar).green == 1, "green from 70")
+
         // This morning: HRV 70 against a normal of 60, resting pulse taken from yesterday, a full night.
         let today = log.recovery(log.today!)!
         check(near(today.scores[.hrv], RecoveryScore.hrvScore(70, normal: 60)), "HRV over the normal")
