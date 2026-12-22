@@ -96,7 +96,7 @@ struct DailyGoalDetailView: View {
                     allDaysLink("Alla dagar") { MetricHistoryView(health: health, reading: reading) }
                 }
             }
-            Text(page == .calm ? CalmPulse.footnote(page.calmRange(health)) : page.footnote)
+            Text(page.footnote)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
@@ -185,7 +185,7 @@ enum DailyGoalPage {
         case .distance: [4, 6, 8]
         case .pulse: [4, 7, 10]
         case .grounding: [0.3, 0.6, 1]
-        case .calm: [4, 6, 8]
+        case .calm: [6, 9, CalmPulse.goal]
         case .hrv: [(goal * 0.8).rounded(), (goal * 0.9).rounded(), goal.rounded()]
         }
     }
@@ -292,7 +292,7 @@ enum DailyGoalPage {
         case .distance: "Distansen är gång och löpning enligt klockan och telefonen; cykling räknas inte här."
         case .pulse: "Minuter med puls över 130 räknas. Målet är minst tio minuter om dagen till att börja med."
         case .grounding: "Dagens ljud räknas när du har lyssnat från början till slut samma dag, med ljud och i den öppna appen."
-        case .calm: CalmPulse.footnote(CalmPulse.range)
+        case .calm: "Timmar med uppmätt puls mellan 40 och 70 slag/min, inklusive sömn. Målet är sammanlagt 12 timmar per dag."
         case .hrv: "Målet är ditt eget normala: snittet de senaste 30 dagarna minus en halv standardavvikelse. Sömn, vila och lugn andning höjer HRV."
         }
     }
@@ -425,10 +425,7 @@ enum DailyGoalPage {
         case .pulse:
             return health.pulseMinutesByDay(age: age).map { ($0.key, $0.value) }
         case .calm:
-            return health.keep("calm days") {
-                let samples = health.heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) }
-                return CalmPulse.days(samples, resting: Self.restingNormal(health), calendar: .current).map { ($0.key, $0.value) }
-            }
+            return health.calmHoursByDay().map { ($0.key, $0.value) }
         case .hrv:
             return Self.hrvDays(health).map { ($0.key, $0.value) }
         case .grounding:
@@ -441,23 +438,6 @@ enum DailyGoalPage {
     static func hrvDays(_ health: HealthStore) -> [Date: Double] {
         let samples = (health.metricHistory["hrv"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
         return HRVGoal.days(samples, calendar: .current)
-    }
-
-    /// The person's normal resting pulse, day by day.
-    @MainActor
-    static func restingNormal(_ health: HealthStore) -> RestingNormal {
-        health.keep("resting normal") {
-            let samples: [(date: Date, value: Double)] = health.restingHeartRateHistory.isEmpty
-                ? (health.metricHistory["resting-heart-rate"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
-                : health.restingHeartRateHistory.map { ($0.date, $0.beatsPerMinute) }
-            return RestingNormal(samples, calendar: .current)
-        }
-    }
-
-    /// The calm pulse today.
-    @MainActor
-    func calmRange(_ health: HealthStore) -> ClosedRange<Double> {
-        CalmPulse.range(normal: Self.restingNormal(health).mean(before: Calendar.current.startOfDay(for: .now)))
     }
 
     /// The day's list as before.
@@ -522,12 +502,6 @@ enum DailyGoalPage {
         default:
             (amount(year.total / Double(max(year.days, 1))), "om dagen i snitt")
         }
-    }
-}
-
-private extension CalmPulse {
-    static func footnote(_ range: ClosedRange<Double>) -> String {
-        "Timmar med puls mellan \(Int(range.lowerBound)) och \(Int(range.upperBound))\(range == Self.range ? "" : ", anpassat efter din vilopuls"). Sju timmars sömn, då pulsen sjunker, och en lugn timme vaken fyller målet."
     }
 }
 

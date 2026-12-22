@@ -153,51 +153,34 @@ struct SleepScore: Equatable {
         }
     }
 
-    /// `earlier` are the nights before this one, newest first; up to seven of them set what is usual.
-    static func make(_ night: SleepNight, earlier: [SleepNight], calendar: Calendar) -> SleepScore? {
+    static let asleepGoal: TimeInterval = 7 * 3600
+    static let remGoal: TimeInterval = 2 * 3600
+    static let awakeLimit: TimeInterval = 30 * 60
+
+    /// All three criteria must be met for 100. Without stages, REM is unknown and no score is assigned.
+    static func make(_ night: SleepNight) -> SleepScore? {
         let asleep = night.asleep
-        guard asleep > 0 else { return nil }
-        let hours = asleep / 3600
-        var factors: [Factor] = []
-
-        let timeShare: Double = switch hours {
-        case ..<7: max(0, (hours - 4) / 3)
-        case 7...9: 1
-        default: max(0.5, 1 - (hours - 9) / 4)
-        }
-        factors.append(Factor(title: "Sömntid", value: SleepNights.duration(asleep), share: timeShare, weight: 40))
-
-        if night.hasStages {
-            let deep = night.duration(.deep), rem = night.duration(.rem)
-            // The time only: the stage panel already gives each stage's share of the night.
-            factors.append(Factor(title: "Djupsömn", value: SleepNights.duration(deep),
-                                  share: min(1, deep / asleep / 0.13), weight: 15))
-            factors.append(Factor(title: "REM", value: SleepNights.duration(rem),
-                                  share: min(1, rem / asleep / 0.20), weight: 15))
-        }
-
-        let awakeMinutes = night.awake / 60
-        let times = night.awakenings == 1 ? "1 gång" : "\(night.awakenings) gånger"
-        factors.append(Factor(title: "Vaken tid", value: "\(SleepNights.duration(night.awake)) · \(times)",
-                              share: min(1, max(0, (120 - awakeMinutes) / 90)), weight: 15))
-
-        let usual = earlier.prefix(7).map { minutesFromEvening($0.start, calendar: calendar) }.sorted()
-        if !usual.isEmpty {
-            let median = usual[usual.count / 2]
-            let off = abs(minutesFromEvening(night.start, calendar: calendar) - median)
-            factors.append(Factor(title: "Regelbundenhet", value: "±\(Int(off.rounded())) min mot vanligt",
-                                  share: min(1, max(0, (120 - off) / 90)), weight: 15))
-        }
-
-        let weights = factors.reduce(0) { $0 + $1.weight }
-        let earned = factors.reduce(0) { $0 + $1.share * $1.weight }
-        return SleepScore(total: Int((earned / weights * 100).rounded()), factors: factors)
+        guard asleep > 0, night.hasStages else { return nil }
+        let rem = night.duration(.rem)
+        let awake = night.awake
+        let awakeShare = awake < awakeLimit ? 1 : min(0.99, awakeLimit / awake)
+        let factors = [
+            Factor(title: "Sömntid", value: "\(SleepNights.duration(asleep)) · mål 7 tim",
+                   share: min(1, asleep / asleepGoal), weight: 1),
+            Factor(title: "REM", value: "\(SleepNights.duration(rem)) · mål 2 tim",
+                   share: min(1, rem / remGoal), weight: 1),
+            Factor(title: "Vaken tid", value: "\(SleepNights.duration(awake)) · under 30 min",
+                   share: awakeShare, weight: 1)
+        ]
+        let earned = factors.reduce(0) { $0 + $1.share } / Double(factors.count)
+        let goalMet = asleep >= asleepGoal && rem >= remGoal && awake < awakeLimit
+        return SleepScore(total: goalMet ? 100 : min(99, Int((earned * 100).rounded())), factors: factors)
     }
 
-    /// Minutes after 18:00, so bedtimes either side of midnight compare as the same evening.
-    private static func minutesFromEvening(_ date: Date, calendar: Calendar) -> Double {
-        let parts = calendar.dateComponents([.hour, .minute], from: date)
-        let minutes = Double((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
-        return (minutes - 18 * 60 + 24 * 60).truncatingRemainder(dividingBy: 24 * 60)
+    /// Average REM over nights with stages. A night without stages cannot contribute a REM value.
+    static func remAverage(_ nights: [SleepNight]) -> (seconds: TimeInterval, count: Int)? {
+        let measured = nights.filter { $0.hasStages && $0.asleep > 0 }
+        guard !measured.isEmpty else { return nil }
+        return (measured.reduce(0) { $0 + $1.duration(.rem) } / Double(measured.count), measured.count)
     }
 }

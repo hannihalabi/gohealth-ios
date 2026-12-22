@@ -20,6 +20,17 @@ struct PulseDayPanel: View {
     @State private var lens: Lens?
     /// 0 for the day, 1 for the workout; runs between them as the band widens.
     @State private var zoom: CGFloat = 0
+    @State private var kilometerPulse: [KilometerPulse] = []
+    @State private var kilometerLoading = false
+    @State private var kilometerError = false
+
+    private struct KilometerRequest: Equatable {
+        let start: Date
+        let end: Date
+        let pulseRevision: Int
+        let newestPulse: Date?
+        let distanceToday: Double?
+    }
 
     /// A workout and where its band lies across the chart.
     private struct Lens {
@@ -51,6 +62,10 @@ struct PulseDayPanel: View {
 
         let open = zoom > 0 ? lens : nil
         let session = lens.map { session($0) }
+        let request = KilometerRequest(start: open?.begin ?? start, end: open?.finish ?? end,
+                                       pulseRevision: health.heartRateHistory.count,
+                                       newestPulse: health.heartRateHistory.first?.date,
+                                       distanceToday: health.metricHistory["distance"]?.first { calendar.isDate($0.date, inSameDayAs: start) }?.numericValue)
 
         VStack(alignment: .leading, spacing: 16) {
             PanelLabel(open == nil ? "Pulsen under dagen" : "Pulsen under passet")
@@ -91,6 +106,7 @@ struct PulseDayPanel: View {
                 // Move as one while the chart grows, their numbers rolling in place.
                 .contentTransition(.numericText())
                 .geometryGroup()
+                kilometerPanel
                 zonesView(detail)
                     .contentTransition(.numericText())
                     .geometryGroup()
@@ -105,6 +121,65 @@ struct PulseDayPanel: View {
         }
         .goalPanel()
         .modifier(Reveal(shown: $shown, duration: 1.2))
+        .task(id: request) {
+            kilometerPulse = []
+            kilometerLoading = true
+            kilometerError = false
+            do {
+                let intervals = try await health.pulseDistanceIntervals(from: request.start, to: request.end)
+                try Task.checkCancellation()
+                let pulse = health.pulse(from: request.start.addingTimeInterval(-PulseZones.reach),
+                                         to: request.end.addingTimeInterval(PulseZones.reach))
+                kilometerPulse = PulseDistanceLog.kilometers(intervals, pulse: pulse)
+                kilometerLoading = false
+            } catch is CancellationError {
+                // A new day or workout started its own request.
+            } catch {
+                guard !Task.isCancelled else { return }
+                kilometerError = true
+                kilometerLoading = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var kilometerPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                PanelLabel("PPₘ/km")
+                Spacer()
+                Text(PulseDistanceLog.average(kilometerPulse).map { "\(Int($0.rounded())) slag/min" } ?? "—")
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+            }
+            if kilometerLoading {
+                ProgressView().controlSize(.small)
+            } else if kilometerError {
+                Text("Distansen kunde inte hämtas.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if kilometerPulse.isEmpty {
+                Text("Ingen hel kilometer gång eller löpning finns för perioden.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                DisclosureGroup("\(kilometerPulse.count) hela km · puls per kilometer") {
+                    ForEach(kilometerPulse) { split in
+                        HStack {
+                            Text("Km \(split.id)")
+                            Spacer()
+                            Text(split.mean.map { "\(Int($0.rounded())) slag/min" } ?? "—")
+                                .monospacedDigit()
+                            if split.coverage < 0.995 {
+                                Text("\(Int((split.coverage * 100).rounded())) % data")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.caption)
+                    }
+                }
+                .font(.footnote)
+            }
+            Text("Uppskattad medelpuls under hela kilometrar gång/löpning, från tidsmatchad puls och distans. Påverkar inte PPₘ-målet.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: A workout up close

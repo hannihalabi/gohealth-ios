@@ -1,6 +1,6 @@
 import Foundation
 
-// Run with swiftc -parse-as-library GoHealth/Balance.swift GoHealth/PulseMinutes.swift Tests/BalanceTests.swift -o /tmp/balance-tests
+// Run with swiftc -parse-as-library GoHealth/Balance.swift GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift Tests/BalanceTests.swift -o /tmp/balance-tests
 
 @main
 enum BalanceTests {
@@ -36,25 +36,20 @@ enum BalanceTests {
         check(near(noWatch.total, 30), "a goal not measured gives nothing: \(noWatch.total)")
         check(ActivityScore(BalanceDay(date: day(1))) == nil, "no data, no score")
 
-        // Recovery at the normal: 75 from each signal; eight hours with 40 % deep and REM is full sleep.
+        // Recovery uses the same sleep score and calm hours as the daily goals.
         check(near(RecoveryScore.hrvScore(60, normal: 60), 75), "HRV at the normal")
         check(near(RecoveryScore.hrvScore(72, normal: 60), 100), "HRV 20 % over")
         check(near(RecoveryScore.hrvScore(48, normal: 60), 50), "HRV 20 % under")
-        check(near(RecoveryScore.restingScore(63, normal: 60), 50), "resting pulse 5 % over")
-        check(near(RecoveryScore.restingScore(57, normal: 60), 100), "resting pulse 5 % under")
-        check(near(RecoveryScore.sleepScore(hours: 8, restorative: 0.4), 100), "a full night")
-        check(near(RecoveryScore.sleepScore(hours: 6, restorative: 0.4), 65), "six hours: half the length points")
-        check(near(RecoveryScore.sleepScore(hours: 6, restorative: nil), 50), "no stages: length only")
-        let morning = RecoveryScore(hrv: 60, hrvNormal: 60, restingHeartRate: 60, restingNormal: 60,
-                                    sleep: 8, restorative: 0.4)!
-        check(near(morning.total, (75 * 40 + 75 * 25 + 100 * 35) / 100.0), "weighted: \(morning.total)")
+        check(near(RecoveryScore.calmScore(hours: 12), 100), "twelve calm hours")
+        check(near(RecoveryScore.calmScore(hours: 6), 50), "six hours")
+        check(RecoveryScore.calmScore(hours: 11.999) < 100, "never full before twelve hours")
+        let morning = RecoveryScore(hrv: 60, hrvNormal: 60, calmHours: 12, sleepPoints: 100)!
+        check(near(morning.total, (75 * 40 + 100 * 25 + 100 * 35) / 100.0), "weighted recovery")
         check(morning.weakest == nil, "nothing under 60")
-        let tired = RecoveryScore(hrv: 45, hrvNormal: 60, restingHeartRate: 60, restingNormal: 60,
-                                  sleep: 5, restorative: nil)!
-        check(tired.weakest == .sleep, "five hours pulls the most: \(tired.scores)")
-        let sleepOnly = RecoveryScore(hrv: 50, hrvNormal: nil, restingHeartRate: nil, restingNormal: nil,
-                                      sleep: 8, restorative: nil)!
-        check(near(sleepOnly.total, 100) && sleepOnly.scores.count == 1, "HRV without a normal is left out")
+        let tired = RecoveryScore(hrv: 45, hrvNormal: 60, calmHours: 12, sleepPoints: 30)!
+        check(tired.weakest == .sleep, "sleep pulls the most")
+        let sleepOnly = RecoveryScore(hrv: 50, hrvNormal: nil, calmHours: nil, sleepPoints: 100)!
+        check(near(sleepOnly.total, 100) && sleepOnly.scores.count == 1, "unmeasured signals excluded")
 
         check(IndexBand(39.9) == .low && IndexBand(40) == .moderate && IndexBand(79) == .good && IndexBand(80) == .high,
               "bands at 40, 60 and 80")
@@ -72,10 +67,10 @@ enum BalanceTests {
             hrv.append(.init(date: day(number, 7), value: 60))
             hrv.append(.init(date: day(number, 22), value: number == 10 ? 80 : 60))
             if number < 10 { resting.append(.init(date: day(number, 8), value: 60)) }
-            nights.append(.init(wakeDay: day(number), hours: 8, restorative: 0.4))
+            nights.append(.init(wakeDay: day(number), hours: 8, sleepPoints: 100))
         }
         let log = BalanceLog.make(now: now, lookback: 14, calendar: calendar, steps: steps, energy: [], distance: [], pulseMinutes: [day(9): 12, day(2): 4],
-                                  workouts: [.init(date: day(9, 18), value: 30), .init(date: day(9, 7), value: 20)],
+                                  calmHours: [day(9): 12, day(10): 6], workouts: [.init(date: day(9, 18), value: 30), .init(date: day(9, 7), value: 20)],
                                   nights: nights, hrv: hrv, restingHeartRate: resting)
         check(log.days.count == 14 && log.today?.date == day(10), "fourteen days ending today")
         check(log.days.first?.steps == nil && log.days.first?.training == nil, "nothing before the first measurement")
@@ -110,10 +105,10 @@ enum BalanceTests {
                                        BalanceDay(date: day(2), steps: 10_000, energy: 500, distance: 8, pulseMinutes: 4)])
         check(active.year(2026, calendar: calendar).green == 1, "green from 70")
 
-        // This morning: HRV 70 against a normal of 60, resting pulse taken from yesterday, a full night.
+        // This morning: HRV 70 against a normal of 60, today's calm hours, a full night.
         let today = log.recovery(log.today!)!
         check(near(today.scores[.hrv], RecoveryScore.hrvScore(70, normal: 60)), "HRV over the normal")
-        check(near(today.scores[.restingHeartRate], 75), "yesterday's resting pulse for this morning")
+        check(near(today.scores[.restingHeartRate], 50), "today’s calm hours, not yesterday’s")
         check(near(log.normal(\.hrv, before: 13), 60), "the normal from the days before")
         check(log.recoveryIndex(week) != nil, "a recovery index for the week")
         // Before the watch has measured this morning, yesterday's signal is used and said to be yesterday's.

@@ -107,11 +107,20 @@ struct SleepDetailView: View {
     private var nightPages: some View {
         let index = shownNight.flatMap { day in nights.firstIndex { $0.wakeDay == day } } ?? 0
         let night = nights[index]
-        let earlier = Array(nights.dropFirst(index + 1))
-        let score = SleepScore.make(night, earlier: earlier, calendar: calendar)
+        let score = SleepScore.make(night)
 
         navigator(night, index: index)
         if let score { scorePanel(score, night: night) }
+        else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sömntid: \(SleepNights.duration(night.asleep))").font(.headline)
+                Text("Sömnbetyget kräver registrerade sömnstadier för att bedöma REM.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .sleepPanel()
+        }
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: night.wakeDay) ?? night.wakeDay
+        remAveragePanel(nights.filter { $0.wakeDay >= weekStart && $0.wakeDay <= night.wakeDay }, period: "7 nätter fram till vald natt")
         timelinePanel(night)
         if night.hasStages { stagesPanel(night) }
         if let score { factorsPanel(score) }
@@ -374,11 +383,9 @@ struct SleepDetailView: View {
     private var spanPage: some View {
         let start = calendar.date(byAdding: .day, value: -(span.nights - 1), to: calendar.startOfDay(for: .now)) ?? .now
         let shown = nights.filter { $0.wakeDay >= start }
-        let scores = shown.enumerated().compactMap { position, night in
-            SleepScore.make(night, earlier: Array(nights.drop { $0.wakeDay >= night.wakeDay }), calendar: calendar)?.total
-        }
+        let scores = shown.compactMap { SleepScore.make($0)?.total }
         let asleep = shown.map(\.asleep)
-        let enough = asleep.filter { $0 >= 7 * 3600 }.count
+        let enough = scores.filter { $0 == 100 }.count
         let withStages = shown.filter(\.hasStages)
         let deepShare = withStages.isEmpty ? nil : mean(withStages.map { $0.duration(.deep) / max($0.asleep, 1) })
         let remShare = withStages.isEmpty ? nil : mean(withStages.map { $0.duration(.rem) / max($0.asleep, 1) })
@@ -393,10 +400,10 @@ struct SleepDetailView: View {
                         Text("snitt per natt")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        if !asleep.isEmpty {
-                            Text("\(enough) av \(asleep.count) nätter minst 7 timmar")
+                        if !scores.isEmpty {
+                            Text("\(enough) av \(scores.count) nätter når sömnmålet")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(enough == asleep.count ? KostPalette.good : .secondary)
+                                .foregroundStyle(enough == scores.count ? KostPalette.good : .secondary)
                                 .monospacedDigit()
                                 .padding(.top, 2)
                         }
@@ -420,6 +427,8 @@ struct SleepDetailView: View {
             }
             .sleepPanel()
 
+            remAveragePanel(shown, period: span.title)
+
             if deepShare != nil || remShare != nil {
                 HStack(spacing: 10) {
                     if let deepShare { shareTile("Djupsömn", deepShare, .deep) }
@@ -431,6 +440,30 @@ struct SleepDetailView: View {
                 nightList(shown)
             }
         }
+    }
+
+    private func remAveragePanel(_ nights: [SleepNight], period: String) -> some View {
+        let average = SleepScore.remAverage(nights)
+        return VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("REMavg")
+            HStack(alignment: .firstTextBaseline) {
+                Text(average.map { SleepNights.duration($0.seconds) } ?? "—")
+                    .font(.title2.weight(.semibold)).monospacedDigit()
+                Spacer()
+                Text("Mål: 2 tim/natt")
+                    .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            }
+            if let average {
+                ProgressView(value: min(1, average.seconds / SleepScore.remGoal))
+                    .tint(SleepStyle.color(.rem))
+                Text("\(period) · \(average.count) av \(nights.count) registrerade nätter med sömnstadier")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Inga REM-mätningar för perioden ännu.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .sleepPanel()
     }
 
     /// Hours per stage, one bar a night; a year as the average night of each month.
@@ -548,8 +581,7 @@ struct SleepDetailView: View {
                         Text(SleepNights.duration(night.asleep))
                             .font(.subheadline)
                             .monospacedDigit()
-                        if let score = SleepScore.make(night, earlier: Array(nights.drop { $0.wakeDay >= night.wakeDay }),
-                                                       calendar: calendar) {
+                        if let score = SleepScore.make(night) {
                             Text("\(score.total)")
                                 .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()

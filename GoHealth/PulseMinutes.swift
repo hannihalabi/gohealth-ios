@@ -168,3 +168,72 @@ enum PulseMinutesLog {
         }
     }
 }
+
+/// Walking/running distance from one time bucket. HealthKit supplies cumulative distance in metres.
+struct PulseDistanceInterval: Equatable {
+    let start: Date
+    let end: Date
+    let meters: Double
+}
+
+/// PPₘ/km: distance-weighted average heart rate for each complete kilometre.
+/// Distance within a minute is assumed uniform; pulse gaps contribute no measured distance.
+struct KilometerPulse: Identifiable, Equatable {
+    let id: Int
+    let coveredMeters: Double
+    let weightedPulse: Double
+
+    var mean: Double? { coveredMeters > 0 ? weightedPulse / coveredMeters : nil }
+    var coverage: Double { min(1, coveredMeters / 1000) }
+}
+
+enum PulseDistanceLog {
+    static func kilometers(_ distances: [PulseDistanceInterval], pulse: [PulseSample]) -> [KilometerPulse] {
+        let sorted = pulse.filter { $0.bpm.isFinite && $0.bpm > 0 }.sorted { $0.date < $1.date }
+        var result: [KilometerPulse] = []
+        var index = 0
+        var remaining = 1000.0, covered = 0.0, weighted = 0.0
+
+        for interval in distances.sorted(by: { $0.start < $1.start }) {
+            let seconds = interval.end.timeIntervalSince(interval.start)
+            guard seconds > 0, interval.meters.isFinite, interval.meters > 0 else { continue }
+            while index + 1 < sorted.count, sorted[index + 1].date <= interval.start { index += 1 }
+            var measuredSeconds = 0.0, pulseSeconds = 0.0
+            var cursor = index
+            while cursor < sorted.count, sorted[cursor].date < interval.end {
+                let sample = sorted[cursor]
+                let next = cursor + 1 < sorted.count ? sorted[cursor + 1].date : sample.date.addingTimeInterval(60)
+                let stop = min(next, sample.date.addingTimeInterval(PulseZones.reach), interval.end)
+                let overlap = max(0, stop.timeIntervalSince(max(sample.date, interval.start)))
+                measuredSeconds += overlap
+                pulseSeconds += overlap * sample.bpm
+                if next >= interval.end { break }
+                cursor += 1
+            }
+            let coverage = min(1, measuredSeconds / seconds)
+            let mean = measuredSeconds > 0 ? pulseSeconds / measuredSeconds : 0
+            var distance = interval.meters
+            while distance > 0.000001 {
+                let part = min(distance, remaining)
+                let measured = part * coverage
+                covered += measured
+                weighted += measured * mean
+                remaining -= part
+                distance -= part
+                if remaining <= 0.000001 {
+                    result.append(KilometerPulse(id: result.count + 1, coveredMeters: covered, weightedPulse: weighted))
+                    remaining = 1000
+                    covered = 0
+                    weighted = 0
+                }
+            }
+        }
+        return result
+    }
+
+    static func average(_ kilometers: [KilometerPulse]) -> Double? {
+        let covered = kilometers.reduce(0) { $0 + $1.coveredMeters }
+        guard covered > 0 else { return nil }
+        return kilometers.reduce(0) { $0 + $1.weightedPulse } / covered
+    }
+}

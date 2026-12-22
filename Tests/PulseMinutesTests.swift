@@ -82,6 +82,22 @@ enum PulseMinutesTests {
         }
         check(PulseHistory.slice([PulseSample](), from: at(9, 0), to: at(10, 0), date: \.date).isEmpty, "no history, no readings")
 
+        // Each complete kilometre uses only pulse measured alongside distance.
+        let distance = [
+            PulseDistanceInterval(start: at(9, 10), end: at(9, 10, 1), meters: 500),
+            PulseDistanceInterval(start: at(9, 10, 1), end: at(9, 10, 2), meters: 500),
+            PulseDistanceInterval(start: at(9, 10, 2), end: at(9, 10, 3), meters: 1000),
+            PulseDistanceInterval(start: at(9, 10, 3), end: at(9, 10, 4), meters: 300)
+        ]
+        let p = [pulse(at(9, 10), 100), pulse(at(9, 10, 1), 140), pulse(at(9, 10, 2), 160), pulse(at(9, 10, 3), 180)]
+        let splits = PulseDistanceLog.kilometers(distance, pulse: p)
+        check(splits.count == 2 && near(splits[0].mean, 120) && near(splits[1].mean, 160), "complete km, distance weighted")
+        check(near(PulseDistanceLog.average(splits), 140), "mean over two complete km")
+        let missing = PulseDistanceLog.kilometers(distance, pulse: [])
+        check(missing.count == 2 && missing.allSatisfy { $0.mean == nil }, "no pulse means no fabricated average")
+        check(PulseDistanceLog.average(missing) == nil, "no data, no average")
+        check(PulseDistanceLog.kilometers(Array(distance.prefix(1)), pulse: p).isEmpty, "no complete kilometre")
+
         print("Pulse minute tests passed.")
     }
 }

@@ -14,6 +14,11 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 43, date: "2026-12-22", title: "Nya mål för sömn och puls", changes: [
+            "Sömn ger 100 poäng vid minst sju timmars sömn, minst två timmar REM och under 30 minuter vaken tid. REMavg visar snittet för registrerade nätter med sömnstadier.",
+            "Lugn puls når sitt mål efter tolv timmar per dag med puls mellan 40 och 70 slag/min. Samma mål används i återhämtningsindex.",
+            "PPₘ/km visar uppskattad medelpuls per hel kilometer gång eller löpning. Målet för pulsminuter är oförändrat.",
+        ]),
         AppRelease(build: 42, date: "2026-12-21", title: "Rättvisare mål på Återhämtning", changes: [
             "Ett mål som klockan inte har mätt räknas inte längre som noll. Det visas blekt och lämnas utanför dagens procent.",
             "Målet Vilopuls heter nu Lugn puls, eftersom det räknar timmar. Ligger din egen vilopuls högt eller lågt anpassas gränserna efter den.",

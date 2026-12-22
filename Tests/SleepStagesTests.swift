@@ -47,24 +47,28 @@ enum SleepStagesTests {
               "the gap is drawn as awake")
         check(night.hasStages, "has stages")
 
-        // Without stages only time, awake and regularity count.
+        // A source without sleep stages has no measured REM and cannot receive a score.
         let plain = SleepNights.nights(iphone, now: now, calendar: calendar)[0]
-        check(!plain.hasStages, "the iPhone night has no stages")
-        let plainScore = SleepScore.make(plain, earlier: [], calendar: calendar)!
-        check(plainScore.factors.map(\.title) == ["Sömntid", "Vaken tid"], "no stage factors, no regularity without history")
-        check(plainScore.total == 100, "8.5 hours unbroken scores full")
-
-        // A night from earlier sets what is usual: same bedtime, full regularity.
-        let earlier = SleepNights.nights([sample(at(3, 23, 45), at(4, 7, 0), .light)], now: now, calendar: calendar)
-        let score = SleepScore.make(night, earlier: earlier, calendar: calendar)!
-        check(score.factors.map(\.title) == ["Sömntid", "Djupsömn", "REM", "Vaken tid", "Regelbundenhet"], "all five factors")
-        check(score.factors.last!.share == 1, "five minutes from usual is regular")
-        check((0...100).contains(score.total), "score in range")
+        check(!plain.hasStages && SleepScore.make(plain) == nil, "no stages: no score")
+        check(SleepScore.make(night)!.total < 100, "insufficient REM and excessive awake time")
+        func scoredNight(rem: Int, asleep: Int, awake: Int) -> SleepNight {
+            let start = at(4, 22)
+            let remEnd = start.addingTimeInterval(Double(rem * 60))
+            let awakeEnd = remEnd.addingTimeInterval(Double(awake * 60))
+            let end = awakeEnd.addingTimeInterval(Double((asleep - rem) * 60))
+            return SleepNights.nights([sample(start, remEnd, .rem), sample(remEnd, awakeEnd, .awake),
+                                      sample(awakeEnd, end, .light)], now: now, calendar: calendar)[0]
+        }
+        let full = scoredNight(rem: 120, asleep: 420, awake: 29)
+        check(SleepScore.make(full)?.total == 100, "all three exact requirements met")
+        check(SleepScore.make(scoredNight(rem: 119, asleep: 420, awake: 29))!.total < 100, "REM below two hours cannot round to 100")
+        check(SleepScore.make(scoredNight(rem: 120, asleep: 419, awake: 29))!.total < 100, "sleep below seven hours cannot round to 100")
+        check(SleepScore.make(scoredNight(rem: 120, asleep: 420, awake: 30))!.total < 100, "30 minutes awake is not less than 30")
+        let zeroREM = SleepNights.nights([sample(at(4, 23), at(5, 6), .light)], now: now, calendar: calendar)[0]
+        let average = SleepScore.remAverage([night, full, zeroREM, plain])!
+        check(average.count == 3 && average.seconds == 170 * 60 / 3, "REM average excludes missing stages but includes measured zero")
+        check(SleepScore.remAverage([plain]) == nil, "no staged nights, no REM average")
         check(SleepScore.rating(0.95) == "Utmärkt" && SleepScore.rating(0.3) == "Svagt", "ratings")
-
-        // Short nights score low, never below zero.
-        let short = SleepNights.nights([sample(at(5, 3, 0), at(5, 6, 0), .light)], now: now, calendar: calendar)[0]
-        check(SleepScore.make(short, earlier: [], calendar: calendar)!.factors[0].share == 0, "three hours gives no time points")
 
         print(failures == 0 ? "Sleep stage tests passed." : "\(failures) sleep stage test(s) failed.")
         exit(failures == 0 ? 0 : 1)

@@ -425,7 +425,7 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(score.map { "Återhämtning idag, \(Int($0.total.rounded())) av 100" }
                             ?? "Återhämtning idag, ingen mätning")
-        .accessibilityHint("Visar HRV, vilopuls och sömn")
+        .accessibilityHint("Visar HRV, lugn puls och sömn")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -464,7 +464,7 @@ struct ActivityDashboard<History: View>: View {
             }
 
             HStack(alignment: .lastTextBaseline, spacing: 10) {
-                Text(sum.share.map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                Text(sum.share.map { "\(sum.reached < sum.measured ? min(99, Int(($0 * 100).rounded())) : Int(($0 * 100).rounded())) %" } ?? "—")
                     .font(.system(size: 40, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -790,9 +790,9 @@ struct ActivityDashboard<History: View>: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                verdict(score, sleep: today.sleep, log: log)
+                verdict(score, log: log)
             } else {
-                Text("Återhämtningen visas när klockan har mätt HRV, vilopuls eller sömn.")
+                Text("Återhämtningen visas när klockan har mätt HRV, lugn puls eller sömn med stadier.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -816,18 +816,12 @@ struct ActivityDashboard<History: View>: View {
                 return "\(hrv.isYesterday ? "igår · " : "")\(change >= 0 ? "+" : "−")\(abs(change)) % mot normalt"
             } ?? "ingen mätning"
         case .restingHeartRate:
-            let resting = log.latest(\.restingHeartRate)
-            let normal = log.normal(\.restingHeartRate, before: last)
-            value = resting.map { "\(Int($0.value.rounded())) slag/min" } ?? "—"
-            detail = zip2(resting, normal).map { resting, normal in
-                let change = Int((resting.value - normal).rounded())
-                return (resting.isYesterday ? "igår · " : "")
-                    + (change == 0 ? "som normalt" : "\(change > 0 ? "+" : "−")\(abs(change)) mot normalt")
-            } ?? "ingen mätning"
+            value = today.calmHours.map { SleepNights.duration($0 * 3600) } ?? "—"
+            detail = today.calmHours == nil ? "ingen mätning" : "40–70 slag/min · mål 12 tim"
         case .sleep:
             value = today.sleep.map { SleepNights.duration($0 * 3600) } ?? "—"
-            detail = today.restorative.map { "djup + REM \(Int(($0 * 100).rounded())) %" }
-                ?? (today.sleep == nil ? "ingen natt" : "av 8 timmar")
+            detail = today.sleepPoints.map { "\($0) av 100 poäng" }
+                ?? (today.sleep == nil ? "ingen natt" : "sömnstadier saknas")
         }
         return HStack(spacing: 8) {
             Image(systemName: part == .hrv ? "waveform.path.ecg" : part == .restingHeartRate ? "heart.fill" : "moon.fill")
@@ -853,27 +847,18 @@ struct ActivityDashboard<History: View>: View {
         }
     }
 
-    private func verdict(_ score: RecoveryScore, sleep: Double?, log: BalanceLog) -> some View {
+    private func verdict(_ score: RecoveryScore, log: BalanceLog) -> some View {
         let text: String, symbol: String
         switch score.weakest {
         case .hrv? where log.latest(\.hrv)?.isYesterday == true:
             (text, symbol) = ("Gårdagens HRV var lägre än ditt normala och drar ner återhämtningen. Dagens är inte mätt än.",
                               "waveform.path.ecg")
-        case .restingHeartRate? where log.latest(\.restingHeartRate)?.isYesterday == true:
-            (text, symbol) = ("Gårdagens vilopuls var högre än normalt och drar ner återhämtningen. Dagens är inte mätt än.",
-                              "heart")
         case .hrv?:
             (text, symbol) = ("HRV är lägre än ditt normala och drar ner återhämtningen idag.", "waveform.path.ecg")
         case .restingHeartRate?:
-            (text, symbol) = ("Vilopulsen är högre än normalt och drar ner återhämtningen idag.", "heart")
+            (text, symbol) = ("Dagens tid med puls 40–70 slag/min är ännu under målet på 12 timmar.", "heart")
         case .sleep?:
-            (text, symbol) = ("Sömnen drar ner återhämtningen idag. Sikta på runt åtta timmar i natt.", "moon.zzz")
-        case nil where (sleep ?? RecoveryScore.sleepNeed) < 7:
-            // Only what was measured is said to be good.
-            let good = score.scores[.hrv] == nil ? score.scores[.restingHeartRate] == nil ? nil : "Vilopulsen"
-                : score.scores[.restingHeartRate] == nil ? "HRV" : "HRV och vilopuls"
-            (text, symbol) = (good.map { "\($0) ser bra ut, men natten var kortare än sju timmar." }
-                              ?? "Natten var kortare än sju timmar.", "moon.zzz")
+            (text, symbol) = ("Sömnen drar ner indexet idag. Se sömnens tre målfaktorer.", "moon.zzz")
         case nil:
             (text, symbol) = score.total >= 80
                 ? (score.scores.count == RecoveryScore.Part.allCases.count
@@ -1186,13 +1171,11 @@ struct ActivityDashboard<History: View>: View {
         }
         let nights: [BalanceLog.Night] = health.sleepNights.isEmpty
             ? (health.metricHistory["sleep"] ?? []).compactMap { entry in
-                entry.numericValue.map { BalanceLog.Night(wakeDay: entry.date, hours: $0, restorative: nil) }
+                entry.numericValue.map { BalanceLog.Night(wakeDay: entry.date, hours: $0, sleepPoints: nil) }
             }
             : health.sleepNights.map { night in
-                let asleep = night.asleep
-                let restorative = night.hasStages && asleep > 0
-                    ? (night.duration(.deep) + night.duration(.rem)) / asleep : nil
-                return BalanceLog.Night(wakeDay: night.wakeDay, hours: asleep / 3600, restorative: restorative)
+                BalanceLog.Night(wakeDay: night.wakeDay, hours: night.asleep / 3600,
+                                 sleepPoints: SleepScore.make(night)?.total)
             }
         let resting = health.restingHeartRateHistory.isEmpty
             ? samples("resting-heart-rate")
@@ -1202,6 +1185,7 @@ struct ActivityDashboard<History: View>: View {
             steps: health.stepHistory.map { BalanceLog.Sample(date: $0.date, value: $0.count) },
             energy: samples("active-energy"), distance: samples("distance"),
             pulseMinutes: health.pulseMinutesByDay(age: age),
+            calmHours: health.calmHoursByDay(),
             workouts: health.workouts.compactMap { workout in
                 guard let start = workout.start, let minutes = workout.minutes else { return nil }
                 return BalanceLog.Sample(date: start, value: minutes)
@@ -1223,11 +1207,11 @@ struct ActivityDashboard<History: View>: View {
         switch goal {
         case .grounding:
             return GroundingStore.shared.log.value(on: day, calendar: calendar)
+        case .sleep:
+            return health.sleepNights.first { calendar.isDate($0.wakeDay, inSameDayAs: day) }
+                .flatMap(SleepScore.make).map { Double($0.total) }
         case .calm:
-            let start = calendar.startOfDay(for: day)
-            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-            let samples = health.pulse(from: start, to: end.addingTimeInterval(PulseZones.reach))
-            return CalmPulse.hours(on: start, samples, resting: DailyGoalPage.restingNormal(health), calendar: calendar)
+            return health.calmHoursByDay()[calendar.startOfDay(for: day)]
         case .hrv:
             return DailyGoalPage.hrvDays(health)[calendar.startOfDay(for: day)]
         case .pulse:
@@ -1265,12 +1249,12 @@ struct BalanceAboutView: View {
 
     private let items: [(String, String)] = [
         ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (PPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
-        ("Återhämtningsindex", "Hur återhämtad kroppen är på morgonen, från 0 till 100. HRV ger 40 poäng och vilopuls 25, jämfört med ditt eget normala, och nattens sömn 35. Är dagens HRV eller vilopuls inte mätt än används gårdagens. På din normala nivå ger HRV och vilopuls 75 poäng var."),
+        ("Återhämtningsindex", "Index från 0 till 100. HRV ger 40 poäng mot ditt eget normala, lugn puls 25 utifrån dagens uppmätta timmar och nattens sömn 35. Om dagens HRV inte är mätt används gårdagens."),
         ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
-        ("Vilopuls", "Pulsen i vila. Några slag över det normala är ofta ett tidigt tecken på belastning. 5 % över det normala ger 50 poäng och 5 % under ger full poäng."),
-        ("Sömn", "Längden från 4 till 8 timmar ger upp till 70 poäng och djup sömn och REM upp till 40 % av natten upp till 30. Utan sömnstadier räknas bara längden."),
-        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: åtta timmar. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. Lugn puls: åtta timmar med puls mellan 40 och 70, sju timmars sömn och en lugn timme. Ligger din vilopuls nära eller utanför gränserna får du tio slags marginal runt den. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett mål utan mätning räknas inte med."),
+        ("Lugn puls", "Sammanlagd tid per dag med puls mellan 40 och 70 slag/min. 12 timmar ger full poäng."),
+        ("Sömn", "Full poäng kräver minst 7 timmars sömn, minst 2 timmar REM och mindre än 30 minuter vaken tid. Tre lika viktade faktorer. Utan sömnstadier saknas sömnpoäng."),
+        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: minst 7 timmar, minst 2 timmar REM och under 30 minuter vaken. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. Lugn puls: 12 timmar med puls mellan 40 och 70. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett mål utan mätning räknas inte med."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1328,7 +1312,8 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "min"
         case .training: "min"
         case .grounding: "ljud"
-        case .sleep, .calm: "tim"
+        case .sleep: "poäng"
+        case .calm: "tim"
         case .hrv: "ms"
         }
     }
@@ -1351,7 +1336,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
     var target: Double {
         if let part { return part.goal }
         return switch self {
-        case .sleep: 8
+        case .sleep: 100
         case .calm: CalmPulse.goal
         case .hrv: 50
         default: 1
@@ -1416,7 +1401,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
 
     func format(_ value: Double) -> String {
         switch self {
-        case .distance, .sleep, .calm: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
+        case .distance, .calm: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
         case .grounding: value.formatted(.number.precision(.fractionLength(0...1)).locale(.swedish))
         default: Int(value.rounded()).formatted(.number.locale(.swedish))
         }
@@ -1485,7 +1470,7 @@ private struct GoalColumn: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(goal.color)
                     .frame(height: 14)
-                Text(value == nil ? "—" : "\(Int((progress * 100).rounded())) %")
+                Text(value == nil ? "—" : "\(progress < 1 ? min(99, Int((progress * 100).rounded())) : Int((progress * 100).rounded())) %")
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)

@@ -115,6 +115,13 @@ final class HealthStore: ObservableObject {
         }
     }
 
+    func calmHoursByDay() -> [Date: Double] {
+        keep("calm days") {
+            CalmPulse.days(heartRateHistory.map { PulseSample(date: $0.date, bpm: $0.beatsPerMinute) },
+                           calendar: .current)
+        }
+    }
+
     /// The pulse Apple Hälsa has for a stretch of time right now, also what came after the history was read; oldest first.
     func freshPulse(from start: Date, to end: Date) async -> [PulseSample] {
         guard !isBeta, HKHealthStore.isHealthDataAvailable() else { return pulse(from: start, to: end).reversed() }
@@ -127,6 +134,45 @@ final class HealthStore: ObservableObject {
                 continuation.resume(returning: (samples ?? []).compactMap { $0 as? HKQuantitySample }
                     .map { PulseSample(date: $0.endDate, bpm: $0.quantity.doubleValue(for: unit)) })
             })
+        }
+    }
+
+    /// One-minute walking/running distance buckets over the chosen day or workout, using HealthKit's cumulative statistics.
+    func pulseDistanceIntervals(from start: Date, to end: Date) async throws -> [PulseDistanceInterval] {
+        let end = min(end, Date())
+        guard end > start else { return [] }
+        if isBeta {
+            return workouts.filter { ["figure.walk", "figure.run", "figure.hiking"].contains($0.symbol) }.flatMap { workout -> [PulseDistanceInterval] in
+                guard let begin = workout.start, let minutes = workout.minutes, minutes > 0,
+                      let kilometers = workout.kilometers, kilometers > 0 else { return [] }
+                let finish = begin.addingTimeInterval(minutes * 60)
+                let first = max(begin, start), last = min(finish, end)
+                guard first < last else { return [] }
+                return stride(from: 0.0, to: last.timeIntervalSince(first), by: 60).map { offset in
+                    let from = first.addingTimeInterval(offset), to = min(last, from.addingTimeInterval(60))
+                    return PulseDistanceInterval(start: from, end: to,
+                                                 meters: kilometers * 1000 * to.timeIntervalSince(from) / (minutes * 60))
+                }
+            }.sorted { $0.start < $1.start }
+        }
+        guard HKHealthStore.isHealthDataAvailable() else { return [] }
+        let type = HKQuantityType(.distanceWalkingRunning)
+        return try await withCheckedThrowingContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(quantityType: type,
+                quantitySamplePredicate: HKQuery.predicateForSamples(withStart: start, end: end),
+                options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(minute: 1))
+            query.initialResultsHandler = { _, collection, error in
+                if let error, !self.isNoData(error) { continuation.resume(throwing: error); return }
+                var intervals: [PulseDistanceInterval] = []
+                collection?.enumerateStatistics(from: start, to: end) { part, _ in
+                    let from = max(start, part.startDate), to = min(end, part.endDate)
+                    guard from < to, let quantity = part.sumQuantity() else { return }
+                    let meters = quantity.doubleValue(for: .meter())
+                    if meters > 0 { intervals.append(.init(start: from, end: to, meters: meters)) }
+                }
+                continuation.resume(returning: intervals)
+            }
+            store.execute(query)
         }
     }
 

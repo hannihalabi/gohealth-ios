@@ -32,8 +32,9 @@ struct BalanceDay: Identifiable, Equatable {
     var training: Double? = nil
     /// Hours asleep in the night that ended this morning.
     var sleep: Double? = nil
-    /// Deep and REM sleep as a share of the night, where stages were recorded.
-    var restorative: Double? = nil
+    /// Goal score from the same three criteria shown on Sömn.
+    var sleepPoints: Int? = nil
+    var calmHours: Double? = nil
     /// Heart rate variability (SDNN), the day's mean, ms.
     var hrv: Double? = nil
     var restingHeartRate: Double? = nil
@@ -157,19 +158,15 @@ struct ActivityYear: Equatable {
 
 // MARK: - Recovery
 
-/// A morning's recovery, 0 to 100: heart rate variability 40 points and resting heart rate 25 against the person's own
-/// normal, and the night's sleep 35. At the normal, each signal gives 75; a signal without data is left out.
+/// Daily recovery index: HRV 40 points, calm pulse 25 and the night’s sleep 35. Missing signals are left out.
 struct RecoveryScore: Equatable {
     enum Part: String, CaseIterable, Identifiable {
         case hrv, restingHeartRate, sleep
 
         var id: Self { self }
-        var title: String { ["hrv": "HRV", "restingHeartRate": "Vilopuls", "sleep": "Sömn"][rawValue]! }
+        var title: String { ["hrv": "HRV", "restingHeartRate": "Lugn puls", "sleep": "Sömn"][rawValue]! }
         var weight: Double { [Part.hrv: 40, .restingHeartRate: 25, .sleep: 35][self]! }
     }
-
-    /// The hours of sleep that give full points for length.
-    static let sleepNeed = 8.0
 
     /// 0 to 100 for each signal there was.
     let scores: [Part: Double]
@@ -180,26 +177,16 @@ struct RecoveryScore: Equatable {
         clamp(75 + 125 * (value / normal - 1))
     }
 
-    /// 5 % under the normal is full, 5 % over it 50: a raised resting pulse is an early sign of strain.
-    static func restingScore(_ value: Double, normal: Double) -> Double {
-        clamp(75 - 500 * (value / normal - 1))
+    static func calmScore(hours: Double) -> Double {
+        let share = clamp(hours / CalmPulse.goal * 100)
+        return hours >= CalmPulse.goal ? 100 : min(99, share)
     }
 
-    /// Length from four hours (none) to eight (full), 70 points; deep and REM sleep up to 40 % of the night, 30.
-    static func sleepScore(hours: Double, restorative: Double?) -> Double {
-        let length = min(max((hours - 4) / (sleepNeed - 4), 0), 1)
-        guard let restorative else { return 100 * length }
-        return 70 * length + 30 * min(max(restorative / 0.4, 0), 1)
-    }
-
-    init?(hrv: Double?, hrvNormal: Double?, restingHeartRate: Double?, restingNormal: Double?,
-          sleep: Double?, restorative: Double?) {
+    init?(hrv: Double?, hrvNormal: Double?, calmHours: Double?, sleepPoints: Int?) {
         var scores: [Part: Double] = [:]
         if let hrv, let hrvNormal, hrvNormal > 0 { scores[.hrv] = Self.hrvScore(hrv, normal: hrvNormal) }
-        if let restingHeartRate, let restingNormal, restingNormal > 0 {
-            scores[.restingHeartRate] = Self.restingScore(restingHeartRate, normal: restingNormal)
-        }
-        if let sleep { scores[.sleep] = Self.sleepScore(hours: sleep, restorative: restorative) }
+        if let calmHours { scores[.restingHeartRate] = Self.calmScore(hours: calmHours) }
+        if let sleepPoints { scores[.sleep] = Self.clamp(Double(sleepPoints)) }
         guard !scores.isEmpty else { return nil }
         let weights = scores.keys.reduce(0) { $0 + $1.weight }
         self.scores = scores
@@ -264,7 +251,7 @@ struct BalanceLog: Equatable {
     struct Night: Equatable {
         let wakeDay: Date
         let hours: Double
-        let restorative: Double?
+        let sleepPoints: Int?
     }
 
     var today: BalanceDay? { days.last }
@@ -299,16 +286,13 @@ struct BalanceLog: Equatable {
         return scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
     }
 
-    /// A morning's recovery against the person's normal. For this morning a signal not yet measured today is taken
-    /// from yesterday, as the watch measures HRV and resting pulse at different times of day.
+    /// Today’s HRV may use yesterday’s value until today’s is measured. Calm pulse accumulates on its own day.
     func recovery(_ day: BalanceDay) -> RecoveryScore? {
         guard let index = days.firstIndex(where: { $0.date == day.date }) else { return nil }
         let isToday = index == days.count - 1
         let hrv = isToday ? latest(\.hrv)?.value : day.hrv
-        let resting = isToday ? latest(\.restingHeartRate)?.value : day.restingHeartRate
         return RecoveryScore(hrv: hrv, hrvNormal: normal(\.hrv, before: index),
-                             restingHeartRate: resting, restingNormal: normal(\.restingHeartRate, before: index),
-                             sleep: day.sleep, restorative: day.restorative)
+                             calmHours: day.calmHours, sleepPoints: day.sleepPoints)
     }
 
     /// This morning's signal, or yesterday's while today's is not measured yet.
@@ -370,7 +354,7 @@ struct BalanceLog: Equatable {
     /// The days from `lookback` days ago to today, from the measurements as Apple Hälsa gives them: daily totals,
     /// pulse minutes by the start of the day, workouts by their start, nights by the morning they end, and HRV and resting pulse as the day's mean.
     static func make(now: Date, lookback: Int = 90, calendar: Calendar, steps: [Sample], energy: [Sample],
-                     distance: [Sample], pulseMinutes: [Date: Double] = [:], workouts: [Sample], nights: [Night],
+                     distance: [Sample], pulseMinutes: [Date: Double] = [:], calmHours: [Date: Double] = [:], workouts: [Sample], nights: [Night],
                      hrv: [Sample], restingHeartRate: [Sample]) -> BalanceLog {
         let today = calendar.startOfDay(for: now)
         guard let first = calendar.date(byAdding: .day, value: -(lookback - 1), to: today),
@@ -403,7 +387,8 @@ struct BalanceLog: Equatable {
             day.pulseMinutes = pulseMinutes[date]
             day.training = trainingByDay[date] ?? (day.steps != nil || day.energy != nil ? 0 : nil)
             day.sleep = nightsByDay[date]?.hours
-            day.restorative = nightsByDay[date]?.restorative
+            day.sleepPoints = nightsByDay[date]?.sleepPoints
+            day.calmHours = calmHours[date]
             day.hrv = hrvByDay[date]
             day.restingHeartRate = restingByDay[date]
             days.append(day)

@@ -24,24 +24,18 @@ enum RecoveryGoalsTests {
         check(near(RecoveryGoalSum([1, 1.4, 2, nil]).share, 1), "all that is measured reached is 100 %")
         check(RecoveryGoalSum([nil, nil]).share == nil, "nothing measured, no number")
 
-        // Lugn puls: 40–70 is calm, the edges included, and never less than that for anyone.
+        // Lugn puls: fixed inclusive range, twelve hours per calendar day.
         check([39, 40, 55, 70, 71].map(CalmPulse.range.contains) == [false, true, true, true, false], "the calm range")
-        check(CalmPulse.range(normal: nil) == 40...70 && CalmPulse.range(normal: 55) == 40...70, "the usual limits")
-        check(CalmPulse.range(normal: 68) == 40...78, "room over a higher resting pulse")
-        check(CalmPulse.range(normal: 42) == 32...70, "and under a low one")
-        check(CalmPulse.range(normal: 88) == 40...90 && CalmPulse.range(normal: 34) == 30...70, "but not without end")
-        // A good night at 73 for someone whose resting pulse is 68 counts, and by the resting pulse of that time.
-        let monthBefore = calendar.date(byAdding: .day, value: -30, to: at(9, 0))!
-        let resting = RestingNormal((0..<30).map { (calendar.date(byAdding: .day, value: $0, to: monthBefore)!.addingTimeInterval(8 * 3600), 68) },
-                                    calendar: calendar)
-        check(near(resting.mean(before: at(9, 0)), 68), "the normal of the 30 days before")
-        check(resting.mean(before: calendar.date(byAdding: .day, value: 4, to: monthBefore)!) != nil
-              && resting.mean(before: calendar.date(byAdding: .day, value: 3, to: monthBefore)!) == nil, "from four days")
-        check(resting.mean(before: calendar.date(byAdding: .day, value: 60, to: at(9, 0))!) == nil, "old readings no longer count")
-        let high = stride(from: 0.0, through: 420, by: 5).map { pulse(at(9, 0).addingTimeInterval($0 * 60), $0 < 420 ? 73 : 95) }
-        check(near(CalmPulse.hours(on: at(9, 0), high, calendar: calendar), 0), "seven hours at 73 by the usual limits")
-        check(near(CalmPulse.hours(on: at(9, 0), high, resting: resting, calendar: calendar), 7), "and by the person's own")
-        check(near(CalmPulse.days(high, resting: resting, calendar: calendar)[at(9, 0)], 7), "the same in the history")
+        check(CalmPulse.goal == 12, "twelve hours")
+        var twelve: [PulseSample] = []
+        for i in 0..<145 {
+            let time = at(9, 0).addingTimeInterval(Double(i * 300))
+            let bpm: Double = i == 144 ? 71 : (i % 2 == 0 ? 40 : 70)
+            twelve.append(pulse(time, bpm))
+        }
+        check(CalmPulse.days(twelve, calendar: calendar)[at(9, 0)] == 12, "twelve hours at the inclusive boundaries")
+        let high = [pulse(at(9, 0), 71), pulse(at(9, 0, 5), 39)]
+        check(near(CalmPulse.days(high, calendar: calendar)[at(9, 0)], 0), "out of range")
 
         // A night every five minutes at 52 from 23:00 to 07:00: eight calm hours, split at midnight.
         var night: [PulseSample] = []
@@ -53,13 +47,13 @@ enum RecoveryGoalsTests {
         night.append(pulse(at(9, 7), 84))
         let nights = CalmPulse.days(night.reversed(), calendar: calendar)
         check(near(nights[at(8, 0)], 1) && near(nights[at(9, 0)], 7), "\(nights)")
-        check(near(CalmPulse.hours(on: at(9, 12), night, calendar: calendar), 7), "the morning's seven hours")
+        check(near(CalmPulse.days(night, calendar: calendar)[at(9, 0)], 7), "the morning's seven hours")
 
         // A raised pulse counts nothing, and a reading holds for ten minutes at most.
         let day = [pulse(at(10, 9), 60), pulse(at(10, 10), 66), pulse(at(10, 10, 5), 95), pulse(at(10, 10, 10), 62)]
-        check(near(CalmPulse.hours(on: at(10, 0), day, calendar: calendar), (10 + 5 + 1) / 60.0),
-              "\(String(describing: CalmPulse.hours(on: at(10, 0), day, calendar: calendar)))")
-        check(CalmPulse.hours(on: at(11, 0), day, calendar: calendar) == nil, "no readings, no value")
+        check(near(CalmPulse.days(day, calendar: calendar)[at(10, 0)], (10 + 5 + 1) / 60.0),
+              "\(String(describing: CalmPulse.days(day, calendar: calendar)[at(10, 0)]))")
+        check(CalmPulse.days(day, calendar: calendar)[at(11, 0)] == nil, "no readings, no value")
 
         // HRV: the mean per day, and a goal from the days before.
         let samples: [(date: Date, value: Double)] = [(at(1, 7), 50), (at(1, 22), 60), (at(2, 7), 40), (at(3, 7), 60),
