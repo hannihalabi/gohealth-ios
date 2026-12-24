@@ -60,6 +60,11 @@
 		EBFFDA000000000000000001 /* HeartPoints.bin in Resources */ = {isa = PBXBuildFile; fileRef = EBFFDA000000000000000002 /* HeartPoints.bin */; };
 		EBFFD9000000000000000001 /* KeptTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD9000000000000000002 /* KeptTab.swift */; };
 		EBFFD4000000000000000001 /* Hologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD4000000000000000002 /* Hologram.swift */; };
+		EC0AA1000000000000000001 /* SleepYear.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA1000000000000000002 /* SleepYear.swift */; };
+		EC0AA2000000000000000001 /* SleepModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA2000000000000000002 /* SleepModel.swift */; };
+		EC0AA3000000000000000001 /* SleepHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA3000000000000000002 /* SleepHologram.swift */; };
+		EC0AA4000000000000000001 /* SleepNightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA4000000000000000002 /* SleepNightView.swift */; };
+		EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA5000000000000000002 /* SleepNightsView.swift */; };
 		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
 		EBFFD6000000000000000001 /* HeartHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* HeartHologram.swift */; };
 		EBFFD3000000000000000001 /* BrainHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD3000000000000000002 /* BrainHologram.swift */; };
@@ -141,6 +146,11 @@
 		EBFFDA000000000000000002 /* HeartPoints.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = HeartPoints.bin; sourceTree = "<group>"; };
 		EBFFD9000000000000000002 /* KeptTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeptTab.swift; sourceTree = "<group>"; };
 		EBFFD4000000000000000002 /* Hologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hologram.swift; sourceTree = "<group>"; };
+		EC0AA1000000000000000002 /* SleepYear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepYear.swift; sourceTree = "<group>"; };
+		EC0AA2000000000000000002 /* SleepModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepModel.swift; sourceTree = "<group>"; };
+		EC0AA3000000000000000002 /* SleepHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepHologram.swift; sourceTree = "<group>"; };
+		EC0AA4000000000000000002 /* SleepNightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightView.swift; sourceTree = "<group>"; };
+		EC0AA5000000000000000002 /* SleepNightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightsView.swift; sourceTree = "<group>"; };
 		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
 		EBFFD6000000000000000002 /* HeartHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartHologram.swift; sourceTree = "<group>"; };
 		EBFFD3000000000000000002 /* BrainHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainHologram.swift; sourceTree = "<group>"; };
@@ -248,6 +258,11 @@
 				EBFFDB000000000000000002 /* GroundingPulse.swift */,
 				EBFFD9000000000000000002 /* KeptTab.swift */,
 				EBFFD4000000000000000002 /* Hologram.swift */,
+				EC0AA1000000000000000002 /* SleepYear.swift */,
+				EC0AA2000000000000000002 /* SleepModel.swift */,
+				EC0AA3000000000000000002 /* SleepHologram.swift */,
+				EC0AA4000000000000000002 /* SleepNightView.swift */,
+				EC0AA5000000000000000002 /* SleepNightsView.swift */,
 				EBFFD5000000000000000002 /* HeartModel.swift */,
 				EBFFDA000000000000000002 /* HeartPoints.bin */,
 				EBFFD6000000000000000002 /* HeartHologram.swift */,
@@ -455,6 +470,11 @@
 				EBFFDB000000000000000001 /* GroundingPulse.swift in Sources */,
 				EBFFD9000000000000000001 /* KeptTab.swift in Sources */,
 				EBFFD4000000000000000001 /* Hologram.swift in Sources */,
+				EC0AA1000000000000000001 /* SleepYear.swift in Sources */,
+				EC0AA2000000000000000001 /* SleepModel.swift in Sources */,
+				EC0AA3000000000000000001 /* SleepHologram.swift in Sources */,
+				EC0AA4000000000000000001 /* SleepNightView.swift in Sources */,
+				EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */,
 				EBFFD5000000000000000001 /* HeartModel.swift in Sources */,
 				EBFFD6000000000000000001 /* HeartHologram.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
@@ -539,7 +559,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -616,7 +636,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

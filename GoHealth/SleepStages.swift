@@ -122,27 +122,66 @@ extension SleepNights {
     }
 }
 
+/// A night's three goals, equally important: time asleep, REM and little time awake.
+enum SleepGoal: Int, CaseIterable, Identifiable {
+    case asleep, rem, awake
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .asleep: "Sömntid"
+        case .rem: "REM"
+        case .awake: "Vaken tid"
+        }
+    }
+
+    /// The time to reach, or to stay under for the time awake.
+    var target: TimeInterval {
+        switch self {
+        case .asleep: SleepScore.asleepGoal
+        case .rem: SleepScore.remGoal
+        case .awake: SleepScore.awakeLimit
+        }
+    }
+
+    /// The night's time; nil for REM without sleep stages.
+    func seconds(_ night: SleepNight) -> TimeInterval? {
+        switch self {
+        case .asleep: night.asleep
+        case .rem: night.hasStages ? night.duration(.rem) : nil
+        case .awake: night.awake
+        }
+    }
+
+    /// How much of the goal a time is, 0 to 1. Only a goal that is met gives 1.
+    func share(_ seconds: TimeInterval) -> Double {
+        switch self {
+        case .asleep, .rem: min(1, max(0, seconds) / target)
+        case .awake: seconds < target ? 1 : min(0.99, target / seconds)
+        }
+    }
+}
+
 /**
  GoHealth's own sleep score, 0 to 100, from what Apple Health holds; not Garmin's score, which Garmin keeps to itself.
- Each factor gives a share of its weight: sleep time 40, deep sleep 15, REM 15, time awake 15 and regularity 15.
- Without stages, deep sleep and REM are left out and the rest counts in full. Not a medical assessment.
+ A third each for time asleep, REM and time awake, by how much of the goal was reached. Not a medical assessment.
  */
 struct SleepScore: Equatable {
     struct Factor: Equatable, Identifiable {
-        let title: String
-        let value: String
-        /// 0 to 1: how much of the factor's weight the night earned.
+        let goal: SleepGoal
+        let seconds: TimeInterval
+        /// 0 to 1: how much of the goal the night reached.
         let share: Double
-        let weight: Double
-        var id: String { title }
-
-        var rating: String { SleepScore.rating(share) }
+        var id: SleepGoal { goal }
     }
 
     let total: Int
     let factors: [Factor]
 
     var rating: String { SleepScore.rating(Double(total) / 100) }
+    /// How many of the three goals the night met.
+    var reached: Int { factors.filter { $0.share >= 1 }.count }
 
     static func rating(_ share: Double) -> String {
         switch share {
@@ -159,22 +198,13 @@ struct SleepScore: Equatable {
 
     /// All three criteria must be met for 100. Without stages, REM is unknown and no score is assigned.
     static func make(_ night: SleepNight) -> SleepScore? {
-        let asleep = night.asleep
-        guard asleep > 0, night.hasStages else { return nil }
-        let rem = night.duration(.rem)
-        let awake = night.awake
-        let awakeShare = awake < awakeLimit ? 1 : min(0.99, awakeLimit / awake)
-        let factors = [
-            Factor(title: "Sömntid", value: "\(SleepNights.duration(asleep)) · mål 7 tim",
-                   share: min(1, asleep / asleepGoal), weight: 1),
-            Factor(title: "REM", value: "\(SleepNights.duration(rem)) · mål 2 tim",
-                   share: min(1, rem / remGoal), weight: 1),
-            Factor(title: "Vaken tid", value: "\(SleepNights.duration(awake)) · under 30 min",
-                   share: awakeShare, weight: 1)
-        ]
+        guard night.asleep > 0, night.hasStages else { return nil }
+        let factors = SleepGoal.allCases.compactMap { goal in
+            goal.seconds(night).map { Factor(goal: goal, seconds: $0, share: goal.share($0)) }
+        }
         let earned = factors.reduce(0) { $0 + $1.share } / Double(factors.count)
-        let goalMet = asleep >= asleepGoal && rem >= remGoal && awake < awakeLimit
-        return SleepScore(total: goalMet ? 100 : min(99, Int((earned * 100).rounded())), factors: factors)
+        return SleepScore(total: factors.allSatisfy { $0.share >= 1 } ? 100 : min(99, Int((earned * 100).rounded())),
+                          factors: factors)
     }
 
     /// Average REM over nights with stages. A night without stages cannot contribute a REM value.

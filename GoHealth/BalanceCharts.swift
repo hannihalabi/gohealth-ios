@@ -218,20 +218,24 @@ struct RisingBar: View {
     }
 }
 
-// MARK: - The activity calendar
+// MARK: - The calendar
 
-/// A month as squares in their weeks, from Monday, each coloured by the day's activity index; today outlined and the
-/// days still to come only drawn. A tap picks a day.
-struct ActivityCalendar: View {
+/// A month as squares in their weeks, from Monday, each coloured by the day's index, or on Sömn by the night's score;
+/// today outlined and the days still to come only drawn. A tap picks a day.
+struct ScoreCalendar: View {
     struct Day: Identifiable {
         let date: Date
         let index: Double?
         var isFuture = false
+        /// What VoiceOver says for a day without an index.
+        var missing = "ingen mätning"
         var id: Date { date }
     }
 
     let days: [Day]
     let today: Date
+    /// What the number is, for VoiceOver.
+    let measure: String
     @Binding var selection: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -275,7 +279,7 @@ struct ActivityCalendar: View {
             : day.isFuture ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary)
         let name = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "sv_SE")))
         let status = day.isFuture ? "kommande dag"
-            : day.index.map { "aktivitetsindex \(Int($0.rounded()))" } ?? "ingen mätning"
+            : day.index.map { "\(measure) \(Int($0.rounded()))" } ?? day.missing
         return Button {
             withAnimation(.easeOut(duration: 0.18)) { selection = picked ? nil : day.date }
         } label: {
@@ -322,18 +326,36 @@ struct ActivityCalendar: View {
     }
 }
 
-// MARK: - The activity year
+// MARK: - The year
 
 /**
- The year as a wheel, in the shape of the nutrients on Intag: a wedge for each month from January at the top, filled to
- the month's activity index in the calendar's colours, with a dashed ring where green begins. A chosen month splits into
- the five goals it is made of and the others step back; a tap in the middle lets go. The wedges fill one after another
- when the wheel comes into view.
+ A year as a wheel, in the shape of the nutrients on Intag: a wedge for each month from January at the top, filled to
+ the month's index in the calendar's colours, with a dashed ring where green begins. A chosen month splits into the goals
+ it is made of and the others step back; a tap in the middle lets go. The wedges fill one after another when the wheel
+ comes into view. The activity on Fysisk aktivitet and the nights on Sömn.
  */
-struct ActivityYearWheel: View {
-    let year: ActivityYear
-    /// The five goals' colours, from the middle and out.
-    let parts: [(part: ActivityScore.Part, color: Color)]
+struct YearWheel: View {
+    struct Month: Identifiable {
+        /// 1 for January to 12.
+        let number: Int
+        let start: Date
+        /// 0 to 100; nil without a measurement, as for the months to come.
+        let total: Double?
+        /// The days or nights in green.
+        let green: Int
+        /// The points from each goal, from the middle and out; together the total.
+        let slices: [(points: Double, color: Color)]
+        var id: Int { number }
+    }
+
+    let year: Int
+    let months: [Month]
+    let total: Double?
+    let green: Int
+    /// "dagar" or "nätter".
+    let unit: String
+    /// Where green begins.
+    let limit: Double
     @Binding var selection: Int?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -342,22 +364,22 @@ struct ActivityYearWheel: View {
     @State private var filled = false
 
     private static var swedish: Locale { Locale(identifier: "sv_SE") }
-    private var chosen: ActivityYear.Month? { year.months.first { $0.number == selection } }
+    private var chosen: Month? { months.first { $0.number == selection } }
 
     var body: some View {
         GeometryReader { geometry in
             let wheel = Wheel(size: geometry.size)
             ZStack {
-                ForEach(year.months) { month in wedge(month) }
+                ForEach(months) { month in wedge(month) }
                 Circle()
                     .stroke(GoalStyle.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
-                    .frame(width: wheel.radius(ActivityScore.green / 100) * 2, height: wheel.radius(ActivityScore.green / 100) * 2)
+                    .frame(width: wheel.radius(limit / 100) * 2, height: wheel.radius(limit / 100) * 2)
                     .position(wheel.middle)
-                ForEach(year.months) { month in
+                ForEach(months) { month in
                     Text(month.start.formatted(.dateTime.month(.abbreviated).locale(Self.swedish)).prefix(3))
                         .font(.system(size: 10, weight: selection == month.number ? .bold : .medium))
                         .foregroundStyle(selection == month.number ? AnyShapeStyle(GoalStyle.ink)
-                                         : month.index == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                                         : month.total == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                         .position(wheel.label(month.number))
                 }
                 center
@@ -368,7 +390,7 @@ struct ActivityYearWheel: View {
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { tap in
                 let number = wheel.month(at: tap.location)
-                let measured = year.months.contains { $0.number == number && $0.index != nil }
+                let measured = months.contains { $0.number == number && $0.total != nil }
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                     selection = measured && number != selection ? number : nil
                 }
@@ -380,9 +402,9 @@ struct ActivityYearWheel: View {
         .onChange(of: isFrontTab) { _, isFront in if !isFront && !reduceMotion { filled = false } }
         .accessibilityRepresentation {
             VStack {
-                Text(summary(String(year.year), year.index, year.green))
-                ForEach(year.months.filter { $0.index != nil }) { month in
-                    Button(summary(name(month), month.index, month.green)) {
+                Text(summary(String(year), total, green))
+                ForEach(months.filter { $0.total != nil }) { month in
+                    Button(summary(name(month), month.total, month.green)) {
                         selection = selection == month.number ? nil : month.number
                     }
                     .accessibilityAddTraits(selection == month.number ? .isSelected : [])
@@ -392,19 +414,19 @@ struct ActivityYearWheel: View {
     }
 
     @ViewBuilder
-    private func wedge(_ month: ActivityYear.Month) -> some View {
+    private func wedge(_ month: Month) -> some View {
         let isChosen = selection == month.number
         Wedge(month: month.number, from: 0, to: 1)
             .fill(KostPalette.track)
-        if let index = month.index {
+        if let total = month.total {
             ZStack {
-                Wedge(month: month.number, from: 0, to: filled ? index.total / 100 : 0)
-                    .fill(BalancePalette.heat(index.total))
+                Wedge(month: month.number, from: 0, to: filled ? total / 100 : 0)
+                    .fill(BalancePalette.heat(total))
                     .animation(reduceMotion || !filled ? nil : .easeOut(duration: 0.6).delay(Double(month.number - 1) * 0.06),
                                value: filled)
                     .opacity(isChosen ? 0 : 1)
                 if isChosen {
-                    ForEach(Array(slices(index).enumerated()), id: \.offset) { _, slice in
+                    ForEach(Array(slices(month).enumerated()), id: \.offset) { _, slice in
                         Wedge(month: month.number, from: slice.from, to: slice.to)
                             .fill(slice.color)
                     }
@@ -416,26 +438,26 @@ struct ActivityYearWheel: View {
     }
 
     /// The month's points from each goal, stacked from the middle with a hairline between.
-    private func slices(_ index: ActivityIndex) -> [(from: Double, to: Double, color: Color)] {
+    private func slices(_ month: Month) -> [(from: Double, to: Double, color: Color)] {
         var from = 0.0
-        return parts.map { part, color in
-            let to = from + (index.points[part] ?? 0) / 100
+        return month.slices.map { points, color in
+            let to = from + points / 100
             defer { from = to }
             return (from: from == 0 ? 0 : from + 0.008, to: to, color: color)
         }
     }
 
     private var center: some View {
-        let index = selection == nil ? year.index : chosen?.index
+        let shown = selection == nil ? total : chosen?.total
         return VStack(spacing: 0) {
-            Text(chosen.map(name) ?? String(year.year))
+            Text(chosen.map(name) ?? String(year))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(index.map { "\(Int($0.total.rounded()))" } ?? "–")
+            Text(shown.map { "\(Int($0.rounded()))" } ?? "–")
                 .font(.system(size: 38, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-            Text("\(chosen?.green ?? year.green) dagar i grönt")
+            Text("\(chosen?.green ?? green) \(unit) i grönt")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -445,13 +467,13 @@ struct ActivityYearWheel: View {
         .minimumScaleFactor(0.7)
     }
 
-    private func name(_ month: ActivityYear.Month) -> String {
+    private func name(_ month: Month) -> String {
         let name = month.start.formatted(.dateTime.month(.wide).locale(Self.swedish))
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
-    private func summary(_ name: String, _ index: ActivityIndex?, _ green: Int) -> String {
-        index.map { "\(name): snitt \(Int($0.total.rounded())) av 100, \(green) dagar i grönt" } ?? "\(name): ingen mätning"
+    private func summary(_ name: String, _ total: Double?, _ green: Int) -> String {
+        total.map { "\(name): snitt \(Int($0.rounded())) av 100, \(green) \(unit) i grönt" } ?? "\(name): ingen mätning"
     }
 
     /// The wheel's measures in a square.

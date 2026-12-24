@@ -22,7 +22,7 @@ run garmin-steps GoHealth/GarminSteps.swift Tests/GarminStepsTests.swift
 run glucose GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/Glucose.swift GoHealth/GlucoseSamples.swift GoHealth/Supplement.swift Tests/GlucoseTests.swift
 run nutrition GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/NutritionTests.swift
 run sleep-nights GoHealth/SleepNights.swift Tests/SleepNightsTests.swift
-run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift Tests/SleepStagesTests.swift
+run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepYear.swift Tests/SleepStagesTests.swift
 run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
 run training GoHealth/Training.swift Tests/TrainingTests.swift
 run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
@@ -32,6 +32,7 @@ run grounding GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift GoHealth/
 run brain-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Tests/BrainModelTests.swift
 run heart-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift scripts/HeartShape.swift Tests/HeartModelTests.swift
 run listener-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift Tests/ListenerModelTests.swift
+run sleep-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepModel.swift Tests/SleepModelTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

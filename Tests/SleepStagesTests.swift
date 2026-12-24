@@ -1,6 +1,6 @@
 import Foundation
 
-// Run with swiftc GoHealth/SleepNights.swift GoHealth/SleepStages.swift Tests/SleepStagesTests.swift -o /tmp/sleep-stages-tests
+// Run with swiftc GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepYear.swift Tests/SleepStagesTests.swift -o /tmp/sleep-stages-tests
 
 @main
 enum SleepStagesTests {
@@ -69,6 +69,31 @@ enum SleepStagesTests {
         check(average.count == 3 && average.seconds == 170 * 60 / 3, "REM average excludes missing stages but includes measured zero")
         check(SleepScore.remAverage([plain]) == nil, "no staged nights, no REM average")
         check(SleepScore.rating(0.95) == "Utmärkt" && SleepScore.rating(0.3) == "Svagt", "ratings")
+
+        // The three goals behind the score, as the columns show them.
+        let score = SleepScore.make(full)!
+        check(score.factors.map(\.goal) == [.asleep, .rem, .awake] && score.reached == 3, "three goals, all met")
+        check(SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!.reached == 1, "only the time asleep")
+        check(SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!.total == 67, "a whole and two halves of three")
+        check(SleepGoal.awake.share(29 * 60) == 1 && SleepGoal.awake.share(30 * 60) == 0.99 && SleepGoal.awake.share(0) == 1,
+              "time awake: under the limit is all of it, at the limit it is not")
+        check(SleepGoal.rem.seconds(plain) == nil && SleepGoal.asleep.seconds(plain) != nil, "no stages: REM unknown, time asleep known")
+
+        // Months and the year: means of the nights, counted on the morning they end.
+        func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: year, month: month, day: day))!
+        }
+        let half = SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!
+        let scores = [day(2026, 1, 1): score, day(2026, 3, 1): score, day(2026, 3, 31): half, day(2025, 12, 31): half]
+        let year = SleepYear(2026, scores: scores, calendar: calendar)
+        check(year.months.map(\.number) == Array(1...12), "twelve months")
+        check(year.months[0].mean?.total == 100 && year.months[1].mean == nil, "January has a night, February none")
+        let march = year.months[2].mean!
+        check(march.nights == 2 && march.total == 83.5 && march.green == 1, "March: the mean of its two nights, one in green")
+        check(march.shares[.rem] == 0.75 && march.seconds[.rem] == 90 * 60, "March: REM at three quarters, an hour and a half")
+        check(year.mean?.nights == 3, "the night to New Year's Eve is last year's")
+        check(SleepYear(2025, scores: scores, calendar: calendar).mean?.nights == 1, "and counts there")
+        check(SleepMean([]) == nil, "no nights, no mean")
 
         print(failures == 0 ? "Sleep stage tests passed." : "\(failures) sleep stage test(s) failed.")
         exit(failures == 0 ? 0 : 1)

@@ -521,7 +521,7 @@ struct ActivityDashboard<History: View>: View {
         let month = min(max(calendarMonth.map(monthStart) ?? current, earliest), current)
         let byDate = Dictionary(log.days.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
         let days = BalanceLog.monthDays(of: month, calendar: calendar).map { date in
-            ActivityCalendar.Day(date: date, index: byDate[date].flatMap(ActivityScore.init)?.total, isFuture: date > today)
+            ScoreCalendar.Day(date: date, index: byDate[date].flatMap(ActivityScore.init)?.total, isFuture: date > today)
         }
         let scored = days.compactMap(\.index)
         let average = scored.isEmpty ? nil : scored.reduce(0, +) / Double(scored.count)
@@ -564,7 +564,7 @@ struct ActivityDashboard<History: View>: View {
                     showMonth(month, step: 1)
                 }
             }
-            ActivityCalendar(days: days, today: today, selection: $calendarSelection)
+            ScoreCalendar(days: days, today: today, measure: "aktivitetsindex", selection: $calendarSelection)
                 .id(month)
                 .transition(.asymmetric(insertion: .move(edge: calendarForward ? .trailing : .leading)
                                                      .combined(with: .opacity),
@@ -588,16 +588,7 @@ struct ActivityDashboard<History: View>: View {
 
     private func monthButton(_ symbol: String, label: String, enabled: Bool,
                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(enabled ? GoalStyle.ink : Color.secondary.opacity(0.4))
-                .frame(width: 34, height: 34)
-                .background(GoalStyle.page, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
+        StepButton(symbol: symbol, label: label, enabled: enabled, action: action)
     }
 
     private func showMonth(_ month: Date, step: Int) {
@@ -645,8 +636,12 @@ struct ActivityDashboard<History: View>: View {
                 .accessibilityHidden(true)
             }
             ZStack(alignment: .top) {
-                ActivityYearWheel(year: year, parts: DailyGoal.physical.compactMap { goal in goal.part.map { ($0, goal.color) } },
-                                  selection: choice)
+                YearWheel(year: year.year, months: year.months.map { month in
+                    YearWheel.Month(number: month.number, start: month.start, total: month.index?.total, green: month.green,
+                                    slices: DailyGoal.physical.compactMap { goal in
+                                        goal.part.map { (month.index?.points[$0] ?? 0, goal.color) }
+                                    })
+                }, total: year.index?.total, green: year.green, unit: "dagar", limit: ActivityScore.green, selection: choice)
                     .id(year.year)
                 if years.count > 1 {
                     HStack {
@@ -1425,27 +1420,50 @@ private extension Locale {
     static let swedish = Locale(identifier: "sv_SE")
 }
 
-/// A goal as a column: the top is the goal and the fill is the day so far, capped by a tick that marks where you are.
-/// The tick starts at the bottom in the morning and rises with the fill. Past the goal the column is full, the tick
-/// sits on top and a small mark shows the goal is reached.
+/// A goal's column on Aktivitet, with the day's value against its target.
 private struct GoalColumn: View {
     let goal: DailyGoal
     let value: Double?
     let target: Double
     let grown: CGFloat
 
+    var body: some View {
+        let progress = value.map { $0 / target } ?? 0
+        GoalPillar(symbol: goal.symbol, title: goal.title, progress: value == nil ? nil : progress, color: goal.color, light: goal.light, grown: grown)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(goal.spoken): \(value.map { "\(goal.format($0)) av \(goal.format(target)) \(goal.unit)" } ?? "ingen mätning")")
+    }
+}
+
+/// A goal as a column: the top is the goal and the fill is the day so far, capped by a tick that marks where you are.
+/// The tick starts at the bottom in the morning and rises with the fill. Past the goal the column is full, the tick
+/// sits on top and a small mark shows the goal is reached.
+struct GoalPillar: View {
+    let symbol: String
+    let title: String
+    /// 1 at the goal; nil without a measurement.
+    let progress: Double?
+    let color: Color
+    /// The shade it fades to at the bottom.
+    let light: Color
+    /// 0 to 1 as it rises.
+    let grown: CGFloat
+    /// The value and the goal in words, under the title.
+    var value: String? = nil
+    var target: String? = nil
+
     private let height: CGFloat = 112
     private let width: CGFloat = 22
 
     var body: some View {
-        let progress = value.map { $0 / target } ?? 0
+        let progress = progress ?? 0
         let fill = min(progress, 1) * grown
         VStack(spacing: 8) {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(goal.color.opacity(0.12))
+                    .fill(color.opacity(0.12))
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [goal.color, goal.light], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [color, light], startPoint: .top, endPoint: .bottom))
                     .frame(height: height * fill)
             }
             .frame(width: width, height: height)
@@ -1466,26 +1484,60 @@ private struct GoalColumn: View {
             }
 
             VStack(spacing: 2) {
-                Image(systemName: goal.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(goal.color)
+                    .foregroundStyle(color)
                     .frame(height: 14)
-                Text(value == nil ? "—" : "\(progress < 1 ? min(99, Int((progress * 100).rounded())) : Int((progress * 100).rounded())) %")
+                Text(self.progress == nil ? "—" : "\(progress < 1 ? min(99, Int((progress * 100).rounded())) : Int((progress * 100).rounded())) %")
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text(goal.title)
+                Text(title)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                if let value {
+                    Text(value)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.top, 4)
+                }
+                if let target {
+                    Text(target)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(goal.spoken): \(value.map { "\(goal.format($0)) av \(goal.format(target)) \(goal.unit)" } ?? "ingen mätning")")
+    }
+}
+
+/// A round button that steps back or forward, between months, years and nights.
+struct StepButton: View {
+    let symbol: String
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(enabled ? GoalStyle.ink : Color.secondary.opacity(0.4))
+                .frame(width: 34, height: 34)
+                .background(GoalStyle.page, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 }
 

@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 44, date: "2026-12-24", title: "Sömn i nytt ljus", changes: [
+            "Sömn öppnar med en sovande hjärna som visar nattens stadier. Tryck på Spela natten eller dra fingret längs diagrammet och se vilken del av hjärnan som arbetar.",
+            "Nattens mål visas som staplar: sömntid, REM och vaken tid. REMavg för de senaste sju nätterna står under.",
+            "Nytt är Sömnkalender med poängen för varje natt och Sömnår med hela året som ett hjul. Tryck på en natt eller månad för att se mer.",
+            "Översikterna för 7 nätter, 4 veckor och 1 år finns kvar under Alla nätter, längst ner på sidan.",
+        ]),
         AppRelease(build: 43, date: "2026-12-22", title: "Nya mål för sömn och puls", changes: [
             "Sömn ger 100 poäng vid minst sju timmars sömn, minst två timmar REM och under 30 minuter vaken tid. REMavg visar snittet för registrerade nätter med sömnstadier.",
             "Lugn puls når sitt mål efter tolv timmar per dag med puls mellan 40 och 70 slag/min. Samma mål används i återhämtningsindex.",

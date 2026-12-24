@@ -266,13 +266,22 @@ final class HealthStore: ObservableObject {
             return MetricHistoryEntry(id: "beta-flights-\(offset)", date: date, value: integer(floors),
                                       detail: "Testdata · Dagssumma", numericValue: floors)
         }
-        // Thirty test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups.
-        sleepNights = (0..<30).map { offset -> SleepNight in
+        // A year of test nights in sleep cycles: deep sleep early, REM late, a few short wake-ups. Now and then a short
+        // night that ends before the last cycles, with most of its REM, more often in spring and in autumn.
+        sleepNights = (0..<365).map { offset -> SleepNight in
             let wake = day(offset)
             let evening = calendar.date(byAdding: .day, value: -1, to: wake) ?? wake
+            let recent = offset < 30
+            let yearDay = calendar.ordinality(of: .day, in: .year, for: wake) ?? 1
+            let noise = sin(Double(offset) * 7.31), swing = recent ? variation(offset) : wave[offset % wave.count]
             var time = calendar.date(bySettingHour: 23, minute: 20, second: 0, of: evening)?
-                .addingTimeInterval(variation(offset) * 25 * 60) ?? evening
-            let scale = (offset < 8 ? 0.9 : 1.04) + variation(offset) * 0.05
+                .addingTimeInterval((swing + (recent ? 0 : noise * 0.5)) * 25 * 60) ?? evening
+            let scale = recent ? (offset < 8 ? 0.9 : 1.04) + swing * 0.05 : 1.0 + swing * 0.05 + noise * 0.04
+            // How many of the five cycles are slept.
+            let restless = 0.5 - 0.5 * cos(Double(yearDay) / 365 * 4 * .pi)
+            let cycles = recent
+                ? (offset % 9 == 6 ? 3 : offset % 7 == 4 ? 4 : 5)
+                : (noise > 0.96 - restless * 1.1 ? 3 : noise > 0.70 - restless * 1.2 ? 4 : 5)
             var segments: [SleepSegment] = []
             func add(_ minutes: Double, _ stage: SleepStage) {
                 guard minutes > 0 else { return }
@@ -281,11 +290,12 @@ final class HealthStore: ObservableObject {
                 time = end
             }
             add(16, .light)
-            for (cycle, parts) in [(52.0, 10.0), (38, 18), (20, 24), (8, 30), (0, 34)].enumerated() {
+            for (cycle, parts) in [(52.0, 10.0), (38, 18), (20, 24), (8, 30), (0, 34)].prefix(cycles).enumerated() {
                 add(parts.0, .deep)
                 add(34, .light)
                 add(parts.1, .rem)
                 if cycle == 1 || (cycle == 3 && offset % 3 == 0) { add(offset % 4 == 0 ? 9 : 4, .awake) }
+                if cycle == 0 && cycles < 5 { add(cycles == 4 ? 22 : 34, .awake); add(6, .light) }
             }
             return SleepNight(wakeDay: wake, segments: segments, source: "Testdata")
         }
