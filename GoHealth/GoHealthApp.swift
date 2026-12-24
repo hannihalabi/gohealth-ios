@@ -93,6 +93,8 @@ private final class GoHealthAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         guard !GoHealthApp.runsRecoveryDemo else { return true }
+        // Before anything else: the system may have started the app because one has moved.
+        RouteStore.shared.resume()
         if HKHealthStore.isHealthDataAvailable() {
             BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshID, using: .main) { [weak self] task in
                 Task { @MainActor in
@@ -141,6 +143,7 @@ private final class GoHealthAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     private func accountChanged() {
+        if let id = account.activeAccountID { RouteStore.shared.use(account: id) }
         guard HKHealthStore.isHealthDataAvailable() else { return }
         guard let store = account.linkedClinicalStore else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
@@ -617,6 +620,7 @@ private final class GoHealthAccount: ObservableObject {
         }
         // What was listened to and the pulse meanwhile belong to the phone, not to an account ID.
         GroundingStore.shared.forget()
+        RouteStore.shared.forget(id)
         let manager = FileManager.default
         guard let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
               let files = manager.enumerator(at: support, includingPropertiesForKeys: nil) else { return }
@@ -641,9 +645,10 @@ private final class GoHealthAccount: ObservableObject {
             return
         }
         #endif
-        _ = await run(failure: "Utloggningen kunde inte slutföras.") {
+        let signedOut = await run(failure: "Utloggningen kunde inte slutföras.") {
             try await client.auth.signOut(scope: .local)
         }
+        if signedOut { RouteStore.shared.leave() }
     }
 
     private func run(failure: String, operation: () async throws -> Void) async -> Bool {

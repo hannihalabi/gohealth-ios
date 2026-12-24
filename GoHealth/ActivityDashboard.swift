@@ -1315,6 +1315,14 @@ struct ActivityDashboard<History: View>: View {
                 label()
             }
             .buttonStyle(.plain)
+        } else if goal == .distance {
+            NavigationLink {
+                DistanceView(health: health, isBeta: isBeta)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                label()
+            }
+            .buttonStyle(.plain)
         } else if let page = goal.page {
             NavigationLink {
                 DailyGoalDetailView(health: health, page: page, isBeta: isBeta, age: age)

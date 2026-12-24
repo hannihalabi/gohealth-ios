@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 47, date: "2026-12-24", title: "Din karta", changes: [
+            "Distans öppnar med en karta där dagens väg ritar upp sig själv. En ring visar hur långt du behöver gå: dit och hem igen når du målet.",
+            "Appen känner igen när du går, cyklar eller åker buss, tåg och bil. Blev det fel trycker du på resan och väljer rätt.",
+            "Varje dag blir en egen form. Alla visar allt du har gått, och Nytt räknar vägar du inte har gått förut.",
+            "Du slår själv på kartan under Distans. Dina vägar sparas bara i den här iPhonen.",
+        ]),
         AppRelease(build: 46, date: "2026-12-24", title: "REM i centrum", changes: [
             "Natten spelas upp av sig själv, lugnare och om och om igen. Hela huvudet skiftar färg och rörelse med sömnen. Dra i diagrammet eller tryck på det för att hoppa i natten.",
             "REM-sömn har fått ett eget avsnitt: REMavg, sju nätter uppbyggda av sina REM-pass, andel av sömnen och längsta REM i sträck. Tryck på en natt för att se just den.",

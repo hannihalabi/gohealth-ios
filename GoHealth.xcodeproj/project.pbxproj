@@ -67,6 +67,11 @@
 		EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA5000000000000000002 /* SleepNightsView.swift */; };
 		EC0AB1000000000000000001 /* RemSleep.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB1000000000000000002 /* RemSleep.swift */; };
 		EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB2000000000000000002 /* SleepRemPanel.swift */; };
+		EC0AB3000000000000000001 /* Journeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB3000000000000000002 /* Journeys.swift */; };
+		EC0AB4000000000000000001 /* RouteDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB4000000000000000002 /* RouteDemo.swift */; };
+		EC0AB5000000000000000001 /* RouteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB5000000000000000002 /* RouteStore.swift */; };
+		EC0AB6000000000000000001 /* RouteMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB6000000000000000002 /* RouteMap.swift */; };
+		EC0AB7000000000000000001 /* DistanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB7000000000000000002 /* DistanceView.swift */; };
 		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
 		EBFFD6000000000000000001 /* HeartHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* HeartHologram.swift */; };
 		EBFFD3000000000000000001 /* BrainHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD3000000000000000002 /* BrainHologram.swift */; };
@@ -155,6 +160,11 @@
 		EC0AA5000000000000000002 /* SleepNightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightsView.swift; sourceTree = "<group>"; };
 		EC0AB1000000000000000002 /* RemSleep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemSleep.swift; sourceTree = "<group>"; };
 		EC0AB2000000000000000002 /* SleepRemPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepRemPanel.swift; sourceTree = "<group>"; };
+		EC0AB3000000000000000002 /* Journeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Journeys.swift; sourceTree = "<group>"; };
+		EC0AB4000000000000000002 /* RouteDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteDemo.swift; sourceTree = "<group>"; };
+		EC0AB5000000000000000002 /* RouteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteStore.swift; sourceTree = "<group>"; };
+		EC0AB6000000000000000002 /* RouteMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteMap.swift; sourceTree = "<group>"; };
+		EC0AB7000000000000000002 /* DistanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistanceView.swift; sourceTree = "<group>"; };
 		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
 		EBFFD6000000000000000002 /* HeartHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartHologram.swift; sourceTree = "<group>"; };
 		EBFFD3000000000000000002 /* BrainHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainHologram.swift; sourceTree = "<group>"; };
@@ -269,6 +279,11 @@
 				EC0AA5000000000000000002 /* SleepNightsView.swift */,
 				EC0AB1000000000000000002 /* RemSleep.swift */,
 				EC0AB2000000000000000002 /* SleepRemPanel.swift */,
+				EC0AB3000000000000000002 /* Journeys.swift */,
+				EC0AB4000000000000000002 /* RouteDemo.swift */,
+				EC0AB5000000000000000002 /* RouteStore.swift */,
+				EC0AB6000000000000000002 /* RouteMap.swift */,
+				EC0AB7000000000000000002 /* DistanceView.swift */,
 				EBFFD5000000000000000002 /* HeartModel.swift */,
 				EBFFDA000000000000000002 /* HeartPoints.bin */,
 				EBFFD6000000000000000002 /* HeartHologram.swift */,
@@ -483,6 +498,11 @@
 				EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */,
 				EC0AB1000000000000000001 /* RemSleep.swift in Sources */,
 				EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */,
+				EC0AB3000000000000000001 /* Journeys.swift in Sources */,
+				EC0AB4000000000000000001 /* RouteDemo.swift in Sources */,
+				EC0AB5000000000000000001 /* RouteStore.swift in Sources */,
+				EC0AB6000000000000000001 /* RouteMap.swift in Sources */,
+				EC0AB7000000000000000001 /* DistanceView.swift in Sources */,
 				EBFFD5000000000000000001 /* HeartModel.swift in Sources */,
 				EBFFD6000000000000000001 /* HeartHologram.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
@@ -567,7 +587,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 47;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -576,7 +596,10 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Blodsocker från din sensor visas i appen och stannar på din iPhone. Biologiskt kön används för kroppsfiguren.";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "GoHealth tar emot pulsen direkt från din klocka eller ditt pulsband medan du lyssnar på Grounding.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Då ritas din väg på kartan under Distans även när telefonen ligger i fickan. Vägen sparas bara i den här iPhonen.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "GoHealth ritar din väg på kartan under Distans. Vägen sparas bara i den här iPhonen.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GoHealth mäter hur tyst det är omkring dig innan Grounding startar. Inget ljud sparas eller skickas.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "GoHealth använder rörelsesensorn för att skilja gång och cykling från buss, bil och tåg.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -644,7 +667,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 46;
+				CURRENT_PROJECT_VERSION = 47;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
@@ -653,7 +676,10 @@
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "GoHealth läser mätningar från Apple Hälsa för att visa dem i appen och synkronisera dem med ditt anslutna vårdteam. Blodsocker från din sensor visas i appen och stannar på din iPhone. Biologiskt kön används för kroppsfiguren.";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "GoHealth tar emot pulsen direkt från din klocka eller ditt pulsband medan du lyssnar på Grounding.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "GoHealth ansluter till den lokala bildtjänsten för syntetisk bilddiagnostik i simulatorn.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Då ritas din väg på kartan under Distans även när telefonen ligger i fickan. Vägen sparas bara i den här iPhonen.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "GoHealth ritar din väg på kartan under Distans. Vägen sparas bara i den här iPhonen.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "GoHealth mäter hur tyst det är omkring dig innan Grounding startar. Inget ljud sparas eller skickas.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "GoHealth använder rörelsesensorn för att skilja gång och cykling från buss, bil och tåg.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
