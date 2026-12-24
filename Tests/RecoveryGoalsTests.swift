@@ -24,6 +24,16 @@ enum RecoveryGoalsTests {
         check(near(RecoveryGoalSum([1, 1.4, 2, nil]).share, 1), "all that is measured reached is 100 %")
         check(RecoveryGoalSum([nil, nil]).share == nil, "nothing measured, no number")
 
+        // The month and the year: a day has the same number as Dagens mål had, and the points add up to the average.
+        let full = RecoveryResult(date: at(1, 0), shares: [0.8, 0, 1.2, nil])!, poor = RecoveryResult(date: at(2, 0), shares: [nil, 0.5, nil, nil])!
+        check(near(full.score, 60) && near(poor.score, 50), "the day's number")
+        check(RecoveryResult(date: at(3, 0), shares: [nil, nil, nil, nil]) == nil, "nothing measured, no day")
+        let mean = RecoveryResult.mean([full, poor])!
+        check(near(mean.total, 55) && near(mean.points.reduce(0, +), 55), "the points add up to the average")
+        check(near(mean.points[1], 25) && near(mean.points[2], 100.0 / 6) && mean.points[3] == 0, "each goal's part of it")
+        check(near(RecoveryResult.average(1, [full, poor]), 0.25) && near(RecoveryResult.average(2, [full, poor]), 1), "over the days it was measured, at most 1")
+        check(RecoveryResult.average(3, [full, poor]) == nil && RecoveryResult.mean([]) == nil, "never measured, no number")
+
         // Lugn puls: fixed inclusive range, twelve hours per calendar day.
         check([39, 40, 55, 70, 71].map(CalmPulse.range.contains) == [false, true, true, true, false], "the calm range")
         check(CalmPulse.goal == 12, "twelve hours")

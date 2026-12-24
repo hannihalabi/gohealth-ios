@@ -7,9 +7,9 @@ import SwiftUI
  distance, pulse minutes and training; a calendar of active days, where a tap on a day shows its activity index; and the
  year as a wheel of months.
  Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
- today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), activity against recovery day by
- day, the balance map and the body's signals against their usual range. A tap on a goal's column opens a page of its
- own with the streak and personal bests; Sömn opens the nights.
+ today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), a calendar of the month's results
+ and the year as a wheel of months. A tap on a goal's column opens a page of its own with the streak and personal bests;
+ Sömn opens the nights.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
@@ -50,6 +50,11 @@ struct ActivityDashboard<History: View>: View {
     /// The part chosen in each hologram.
     @State private var circulationPart: CirculationMeasure?
     @State private var brainPart: BrainRegion?
+    /// Återhämtning's month and year: the month and day in the calendar, and the year and month in the wheel.
+    @State private var recoveryMonth: Date?
+    @State private var recoveryDay: Date?
+    @State private var recoveryYear: Int?
+    @State private var recoveryYearMonth: Int?
 
     private let calendar = Calendar.current
     private static var swedish: Locale { Locale(identifier: "sv_SE") }
@@ -73,10 +78,9 @@ struct ActivityDashboard<History: View>: View {
                         brainHero(log)
                         goalsPanel(DailyGoal.recovery)
                         if settled == segment {
-                            periodPicker(log)
-                            balancePanel(log)
-                            mapPanel(log)
-                            signalsPanel(log)
+                            let results = recoveryResults(log)
+                            recoveryMonthPanel(results)
+                            recoveryYearPanel(results)
                         }
                     }
                     if isBeta {
@@ -760,6 +764,192 @@ struct ActivityDashboard<History: View>: View {
     }
 
     // MARK: Återhämtning
+
+    /// Every day's goals for recovery, oldest first: the same four as Dagens mål, without inventing missing readings.
+    private func recoveryResults(_ log: BalanceLog) -> [RecoveryResult] {
+        // What the watch measured is worked out once; only Grounding changes in the app.
+        let measured = health.keep("recovery shares \(age ?? 0)") {
+            let hrvDays = DailyGoalPage.hrvDays(health)
+            return log.days.map { day -> (date: Date, sleep: Double?, calm: Double?, hrv: Double?) in
+                let target = day.hrv == nil ? nil : HRVGoal.target(before: day.date, hrvDays, calendar: calendar)
+                return (day.date, day.sleepPoints.map { Double($0) / 100 }, day.calmHours.map { $0 / CalmPulse.goal },
+                        zip2(day.hrv, target).map { $0 / $1 })
+            }
+        }
+        return measured.compactMap { day in
+            let sound = grounding.log.value(on: day.date, calendar: calendar)
+            // A day without the watch and without a sound says nothing.
+            guard sound > 0 || day.sleep != nil || day.calm != nil || day.hrv != nil else { return nil }
+            return RecoveryResult(date: day.date, shares: [day.sleep, sound, day.calm, day.hrv])
+        }
+    }
+
+    /// The month's days by how much of the goals they reached; a tap on a day shows its four goals.
+    private func recoveryMonthPanel(_ results: [RecoveryResult]) -> some View {
+        let today = calendar.startOfDay(for: .now)
+        let current = monthStart(today)
+        let earliest = results.first.map { monthStart($0.date) } ?? current
+        let month = min(max(recoveryMonth ?? current, earliest), current)
+        let shown = results.filter { calendar.isDate($0.date, equalTo: month, toGranularity: .month) }
+        let byDate = Dictionary(shown.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
+        let days = BalanceLog.monthDays(of: month, calendar: calendar).map { date in
+            ScoreCalendar.Day(date: date, index: byDate[date]?.score, isFuture: date > today)
+        }
+        let name = month.formatted(.dateTime.month(.wide).year().locale(Self.swedish))
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionLabel("Månadens resultat")
+            HStack {
+                monthButton("chevron.left", label: "Föregående månad", enabled: month > earliest) { showRecoveryMonth(month, step: -1) }
+                Spacer()
+                Text(name.prefix(1).uppercased() + name.dropFirst())
+                    .font(.headline)
+                Spacer()
+                monthButton("chevron.right", label: "Nästa månad", enabled: month < current) { showRecoveryMonth(month, step: 1) }
+            }
+            recoverySummary(shown)
+            ScoreCalendar(days: days, today: today, measure: "måluppfyllelse", selection: $recoveryDay)
+            HStack {
+                Text("Lägre måluppfyllelse")
+                Spacer()
+                Text("Högre måluppfyllelse")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            if let date = recoveryDay, let day = byDate[date] {
+                Text(date.formatted(.dateTime.day().month(.wide).locale(Self.swedish)))
+                    .font(.subheadline.weight(.semibold))
+                recoveryGoalRows(day)
+            }
+        }
+        .goalPanel()
+    }
+
+    private func showRecoveryMonth(_ month: Date, step: Int) {
+        let next = calendar.date(byAdding: .month, value: step, to: month) ?? month
+        recoveryMonth = next
+        recoveryDay = nil
+        // A month chosen in the year follows.
+        if recoveryYearMonth != nil {
+            recoveryYearMonth = calendar.component(.month, from: next)
+            recoveryYear = calendar.component(.year, from: next)
+        }
+    }
+
+    private func recoverySummary(_ days: [RecoveryResult]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(RecoveryResult.mean(days).map { "\(Int($0.total.rounded())) %" } ?? "—")
+                .font(.system(size: 40, weight: .semibold))
+                .monospacedDigit()
+            Text(days.isEmpty ? "Inga registrerade resultat" : "Genomsnittlig måluppfyllelse · \(days.count) registrerade dagar")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func recoveryGoalRows(_ day: RecoveryResult) -> some View {
+        VStack(spacing: 10) {
+            ForEach(Array(DailyGoal.recovery.enumerated()), id: \.element) { position, goal in
+                HStack {
+                    Label(goal.title, systemImage: goal.symbol)
+                        .foregroundStyle(goal.color)
+                    Spacer()
+                    Text(RecoveryResult.average(position, [day]).map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                        .monospacedDigit()
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// The year as a wheel of months, as on Fysisk aktivitet: a tap on a month turns the calendar to it. Under the wheel
+    /// each goal's average, for the year or the chosen month.
+    private func recoveryYearPanel(_ results: [RecoveryResult]) -> some View {
+        let current = calendar.component(.year, from: .now)
+        let earliest = results.first.map { calendar.component(.year, from: $0.date) } ?? current
+        let year = min(max(recoveryYear ?? current, earliest), current)
+        let shown = results.filter { calendar.component(.year, from: $0.date) == year }
+        let byMonth = Dictionary(grouping: shown) { calendar.component(.month, from: $0.date) }
+        func green(_ days: [RecoveryResult]) -> Int { days.filter { $0.score >= ActivityScore.green }.count }
+        let months = (1...12).map { number -> YearWheel.Month in
+            let days = byMonth[number] ?? []
+            let mean = RecoveryResult.mean(days)
+            return YearWheel.Month(number: number, start: calendar.date(from: DateComponents(year: year, month: number)) ?? .now,
+                                   total: mean?.total, green: green(days),
+                                   slices: Array(zip(mean?.points ?? [], DailyGoal.recovery.map(\.color))))
+        }
+        let displayed = recoveryYearMonth.map { byMonth[$0] ?? [] } ?? shown
+        let choice = Binding<Int?>(get: { recoveryYearMonth }, set: { number in
+            recoveryYearMonth = number
+            if let month = months.first(where: { $0.number == number }) {
+                recoveryMonth = month.start
+                recoveryDay = nil
+            }
+        })
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("Årets resultat")
+                Spacer()
+                HStack(spacing: 4) {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 0.5))
+                        path.addLine(to: CGPoint(x: 14, y: 0.5))
+                    }
+                    .stroke(GoalStyle.ink.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2.5, 2.5]))
+                    .frame(width: 14, height: 1)
+                    Text("\(Int(ActivityScore.green))")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Gräns för grönt: \(Int(ActivityScore.green)) av 100")
+            }
+            ZStack(alignment: .top) {
+                YearWheel(year: year, months: months, total: RecoveryResult.mean(shown)?.total, green: green(shown),
+                          unit: "dagar", limit: ActivityScore.green, selection: choice)
+                    .id(year)
+                if earliest < current {
+                    HStack {
+                        monthButton("chevron.left", label: "Föregående år", enabled: year > earliest) {
+                            recoveryYear = year - 1
+                            recoveryYearMonth = nil
+                        }
+                        Spacer()
+                        monthButton("chevron.right", label: "Nästa år", enabled: year < current) {
+                            recoveryYear = year + 1
+                            recoveryYearMonth = nil
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : 4),
+                      spacing: 12) {
+                ForEach(Array(DailyGoal.recovery.enumerated()), id: \.element) { position, goal in
+                    VStack(spacing: 2) {
+                        Image(systemName: goal.symbol)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(goal.color)
+                            .frame(height: 14)
+                        Text(RecoveryResult.average(position, displayed).map { "\(Int(($0 * 100).rounded())) %" } ?? "—")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text(goal.title)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .goalPanel()
+    }
 
     private func recoveryTodayPanel(_ log: BalanceLog) -> some View {
         let today = log.today

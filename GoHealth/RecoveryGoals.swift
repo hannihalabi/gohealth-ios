@@ -26,6 +26,44 @@ struct RecoveryGoalSum: Equatable {
     }
 }
 
+/// A day's goals for recovery in the month and the year: the same four, in the same order, and the same sum as in Dagens
+/// mål.
+struct RecoveryResult {
+    let date: Date
+    /// Each goal's value against its target, nil without a measurement.
+    let shares: [Double?]
+    /// 0 to 100.
+    let score: Double
+
+    /// nil when nothing was measured.
+    init?(date: Date, shares: [Double?]) {
+        guard let share = RecoveryGoalSum(shares).share else { return nil }
+        self.date = date
+        self.shares = shares
+        score = share * 100
+    }
+
+    /// The days' average score and the points each goal gave of it; nil without days.
+    static func mean(_ days: [RecoveryResult]) -> (total: Double, points: [Double])? {
+        guard let first = days.first else { return nil }
+        var points = [Double](repeating: 0, count: first.shares.count)
+        for day in days {
+            let measured = Double(day.shares.compactMap { $0 }.count)
+            for (position, share) in day.shares.enumerated() {
+                points[position] += share.map { min($0, 1) * 100 / measured } ?? 0
+            }
+        }
+        let count = Double(days.count)
+        return (days.reduce(0) { $0 + $1.score } / count, points.map { $0 / count })
+    }
+
+    /// A goal's average share over the days it was measured, each at most 1; nil when it never was.
+    static func average(_ position: Int, _ days: [RecoveryResult]) -> Double? {
+        let values = days.compactMap { $0.shares[position] }.map { min($0, 1) }
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+    }
+}
+
 // MARK: - Lugn puls
 
 /// Accumulated time with pulse 40–70 bpm (inclusive), split at midnight.
