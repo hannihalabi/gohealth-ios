@@ -41,6 +41,7 @@ enum SleepModelTests {
         check(model.points.filter { $0.kind == .core }.allSatisfy { inside($0.position) }, "the deep parts inside the head")
         check(model.paths.count == 30 && model.paths.allSatisfy { $0.points.allSatisfy(inside) }, "the paths stay in the head")
         check(Set(model.points.filter { $0.kind == .cortex }.map(\.band)) == Set(0..<SleepModel.bands), "every band of the cortex has dots")
+        check(inside(SleepModel.eye + (SleepModel.lay([0, 0, 0]) - SleepModel.eye) * 0.05), "the eye in the face")
         check(model.points.filter { $0.kind == .profile }.count > 100, "a clear profile")
 
         // At rest the face fits; a chosen part comes to the middle and closer.
@@ -67,8 +68,8 @@ enum SleepModelTests {
         check(SleepPlay.stage(night, at: 0.6) == .awake && SleepPlay.stage(night, at: 1) == .rem && SleepPlay.stage(night, at: 7) == .rem, "to the last moment")
         check(SleepPlay.stage([], at: 0.5) == nil, "no night, no stage")
         check(SleepPlay.weights(night, at: 0.4) == [1, 0, 0, 0], "one part at work: the cortex in deep sleep")
-        let change = SleepPlay.weights(night, at: 0.25)
-        check(change[SleepPart.thalamus.rawValue] > 0 && change[SleepPart.cortex.rawValue] > 0 && abs(change.reduce(0, +) - 1) < 1e-5, "a soft change")
+        let soft = SleepPlay.weights(night, at: 0.25)
+        check(soft[SleepPart.thalamus.rawValue] > 0 && soft[SleepPart.cortex.rawValue] > 0 && abs(soft.reduce(0, +) - 1) < 1e-5, "a soft change")
         check(SleepPlay.weights([segment(0, 7, .unspecified)], at: 0.5) == [0, 0, 0, 0], "no stages, nothing lights up")
         for part in SleepPart.allCases {
             for step in 0..<400 {
@@ -76,6 +77,26 @@ enum SleepModelTests {
                 check((0...1.001).contains(shine), "\(part) shines between 0 and 1: \(shine)")
             }
         }
+        // The night over and over: slowly, always forwards, resting at the changes, and back from a moment to its time.
+        let pace = SleepPace(night)
+        check((40...56).contains(pace.duration), "a night in under a minute: \(pace.duration)")
+        check(pace.moment(after: -1) == 0 && pace.moment(after: pace.duration) == 1 && pace.moment(after: 999) == 1, "from falling asleep to waking")
+        var before = -1.0
+        for step in 0...600 {
+            let time = pace.duration * Double(step) / 600, moment = pace.moment(after: time)
+            check(moment > before, "forwards at \(time)")
+            check(abs(pace.seconds(at: moment) - time) < 0.001, "and back: \(time)")
+            before = moment
+        }
+        let change = pace.seconds(at: 0.25), middle = pace.seconds(at: 0.375)
+        check(pace.moment(after: change + 0.2) - 0.25 < (pace.moment(after: middle + 0.2) - 0.375) * 0.7, "slower at a change")
+        check(pace.frame(0).focus == 0 && pace.frame(SleepPace.lead).focus == 1 && pace.frame(SleepPace.lead + 5).focus == 1, "it begins softly")
+        check(pace.frame(pace.cycle - 0.1) == (1, 0) && pace.frame(pace.cycle + 3).moment == pace.frame(3).moment, "the whole night shows, then again")
+        check(pace.frame(-2).focus == 0, "a clock set back does no harm")
+        let short = [segment(0, 4, .light), segment(4, 4.05, .awake), segment(4.05, 8, .rem)], shorts = SleepPace(short)
+        check(shorts.seconds(at: 4.05 / 8) - shorts.seconds(at: 0.5) > 0.8, "a short awakening is seen")
+        check(SleepPace([]).duration == 40, "nothing to play")
+
         // Deep sleep's wave reaches the back of the head after the forehead.
         func crest(_ band: Int) -> Double { stride(from: 0, to: 2.38, by: 0.01).max { SleepPlay.wave(.cortex, band: band, time: $0) < SleepPlay.wave(.cortex, band: band, time: $1) }! }
         check(crest(5) > crest(0), "the slow wave travels backwards")

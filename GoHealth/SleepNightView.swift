@@ -2,9 +2,9 @@ import SwiftUI
 
 /**
  First on Sömn: one night. The sleeping head with the night's stages on it and the score in its corner, the night's chart
- below it, and the body's values during the night. The night plays itself once when the page opens: the chart fills from
- falling asleep to waking while the brain goes from stage to stage. The button plays it again, and a finger along the
- chart shows any moment.
+ below it, and the body's values during the night. The night plays by itself, over and over: the chart fills from falling
+ asleep to waking while the brain goes from stage to stage. A finger along the chart shows any moment, and the night goes
+ on from where it is lifted; a chosen label holds it still.
  */
 struct SleepNightView<Gauge: View>: View {
     let night: SleepNight
@@ -16,19 +16,24 @@ struct SleepNightView<Gauge: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selected: SleepPart?
-    /// When the night began to play; nil when it is not playing.
+    /// When the night began to play; nil while it is held.
     @State private var started: Date?
+    /// How far it had come when it was held, in seconds.
+    @State private var held: Double?
     /// The moment under the finger, 0 to 1.
     @State private var scrub: Double?
-    @State private var hasPlayed = false
 
-    private var scene: SleepScene {
+    private var pace: SleepPace { SleepPace(night.timeline) }
+
+    private func scene(_ pace: SleepPace) -> SleepScene {
         if let scrub { return .moment(scrub) }
-        return started.map { .playing(since: $0) } ?? .overview
+        guard selected == nil, !reduceMotion, night.hasStages, let started else { return .overview }
+        return .playing(since: started, pace: pace)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let scene = scene(pace)
+        return VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 SleepHologram(night: night, values: values, scene: scene, selected: $selected)
                 gauge
@@ -54,34 +59,41 @@ struct SleepNightView<Gauge: View>: View {
             }
             NightChart(night: night, pulse: pulse, scene: scene, highlighted: selected?.stage,
                        scrub: { moment in
-                           if moment != nil { started = nil; selected = nil }
+                           selected = nil
                            scrub = moment
                        },
-                       play: { toggle() })
+                       release: { moment in
+                           scrub = nil
+                           play(from: moment)
+                       })
             if !vitals.isEmpty { vitalsRow }
         }
         .animation(.easeInOut(duration: 0.25), value: selected)
-        .task {
-            // Once, when the page has come in.
-            guard !hasPlayed, !reduceMotion, night.hasStages else { return }
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled, scrub == nil, selected == nil, started == nil else { return }
-            hasPlayed = true
-            started = .now
+        // The whole night shows for a moment before it begins.
+        .onAppear { if started == nil && held == nil { begin(after: 2.2) } }
+        .onChange(of: night.wakeDay) { begin(after: 1.2) }
+        .onChange(of: selected) { before, now in
+            if before == nil, let started {
+                held = Date.now.timeIntervalSince(started)
+                self.started = nil
+            } else if now == nil, let held {
+                started = Date.now.addingTimeInterval(-held)
+                self.held = nil
+            }
         }
-        .task(id: started) {
-            guard started != nil else { return }
-            try? await Task.sleep(for: .seconds(SleepPlay.duration + 0.5))
-            if !Task.isCancelled { started = nil }
-        }
-        .onChange(of: selected) { _, part in if part != nil { started = nil } }
-        .onChange(of: night.wakeDay) { started = nil; scrub = nil }
     }
 
-    private func toggle() {
-        hasPlayed = true
+    private func begin(after pause: Double) {
         selected = nil
-        started = started == nil ? .now : nil
+        scrub = nil
+        held = nil
+        started = .now.addingTimeInterval(pause - pace.cycle)
+    }
+
+    private func play(from moment: Double) {
+        selected = nil
+        held = nil
+        started = .now.addingTimeInterval(-(SleepPace.lead + pace.seconds(at: moment)))
     }
 
     /// Each stage's time and its share of the night, from falling asleep to waking.
@@ -140,8 +152,8 @@ struct SleepVital: Identifiable {
 
 /**
  The night from falling asleep to waking, a lane for each stage, joined where one goes over in the next. What is still to
- come is faint while the night plays or a finger is on it, and the line under it says the time, the stage and the pulse.
- A drag along the chart moves in time; one up or down scrolls the page.
+ come is faint while the night plays or a finger is on it, the stage it is in swells, and the line under it says the time,
+ the stage and the pulse. A drag along the chart, or a tap in it, moves in time; a drag up or down scrolls the page.
  */
 private struct NightChart: View {
     let night: SleepNight
@@ -149,49 +161,63 @@ private struct NightChart: View {
     let scene: SleepScene
     /// The stage whose label is chosen in the hologram; the others step back.
     let highlighted: SleepStage?
-    let scrub: (Double?) -> Void
-    let play: () -> Void
+    /// The moment under the finger, and the one it was lifted at.
+    let scrub: (Double) -> Void
+    let release: (Double) -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var onScreen = false
     @State private var width: CGFloat = 1
     /// Whether the finger moves along the chart (true) or scrolls (false); nil before it has moved.
     @State private var follows: Bool?
+    /// Whether a finger is down, also when the page takes the drag over.
+    @GestureState private var touching = false
 
     private static var gutter: CGFloat { 38 }
     private static var lane: CGFloat { 21 }
 
     private var lanes: [SleepStage] { night.hasStages ? [.awake, .rem, .light, .deep] : [.awake, .unspecified] }
-    private var isPlaying: Bool { if case .playing = scene { true } else { false } }
+    private func moment(_ x: CGFloat) -> Double { min(max((x - Self.gutter) / max(width - Self.gutter, 1), 0), 1) }
 
     var body: some View {
         let timeline = night.timeline, lanes = lanes
         VStack(spacing: 4) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying)) { tick in
-                let moment = scene.moment(at: tick.date)
-                Canvas { context, size in draw(context, size, timeline, lanes, moment) }
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !(scene.isPlaying && onScreen))) { tick in
+                let frame = scene.frame(at: tick.date)
+                Canvas { context, size in draw(context, size, timeline, lanes, frame.moment, frame.focus) }
             }
             .frame(height: Self.lane * CGFloat(lanes.count) + 4)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onScreen($onScreen)
             .contentShape(Rectangle())
+            .onTapGesture { point in if night.hasStages { release(moment(point.x)) } }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { drag in
                         if follows == nil { follows = abs(drag.translation.width) > abs(drag.translation.height) }
                         guard follows == true else { return }
-                        scrub(min(max((drag.location.x - Self.gutter) / max(width - Self.gutter, 1), 0), 1))
+                        scrub(moment(drag.location.x))
                     }
-                    .onEnded { _ in
-                        follows = nil
-                        scrub(nil)
-                    }
+                    .updating($touching) { _, touching, _ in touching = true }
             )
+            .onChange(of: touching) { _, down in
+                guard !down else { return }
+                if follows == true, case .moment(let moment) = scene { release(moment) }
+                follows = nil
+            }
+            // A tick for each stage the finger comes to.
+            .sensoryFeedback(.selection, trigger: scrubbed(timeline)) { _, now in now != nil }
             .accessibilityElement()
             .accessibilityLabel(spoken)
             footer(timeline)
         }
     }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, _ timeline: [SleepSegment], _ lanes: [SleepStage], _ moment: Double?) {
+    /// The stage under the finger.
+    private func scrubbed(_ timeline: [SleepSegment]) -> SleepStage? {
+        if case .moment(let moment) = scene { SleepPlay.stage(timeline, at: moment) } else { nil }
+    }
+
+    private func draw(_ context: GraphicsContext, _ size: CGSize, _ timeline: [SleepSegment], _ lanes: [SleepStage], _ moment: Double, _ focus: Double) {
         let area = CGRect(x: Self.gutter, y: 2, width: size.width - Self.gutter, height: size.height - 4)
         let whole = max(night.end.timeIntervalSince(night.start), 1)
         func x(_ date: Date) -> CGFloat { area.minX + area.width * CGFloat(min(max(date.timeIntervalSince(night.start) / whole, 0), 1)) }
@@ -208,6 +234,7 @@ private struct NightChart: View {
                          at: CGPoint(x: 0, y: middle(index)), anchor: .leading)
         }
 
+        let now = night.start.addingTimeInterval(whole * min(moment, 0.9999))
         func drawNight(_ context: GraphicsContext) {
             // Where one stage goes over in the next.
             for (from, to) in zip(timeline, timeline.dropFirst()) {
@@ -221,7 +248,7 @@ private struct NightChart: View {
                                lineWidth: 1.5)
             }
             for segment in timeline {
-                let row = lane(segment.stage), height: CGFloat = 13
+                let row = lane(segment.stage), height = 13 + (segment.start <= now && now < segment.end ? 5 * CGFloat(focus) : 0)
                 let left = x(segment.start), wide = max(x(segment.end) - left, 3)
                 let bar = CGRect(x: min(left, area.maxX - wide), y: middle(row) - height / 2, width: wide, height: height)
                 let color = SleepPalette.color(lanes[row])
@@ -231,27 +258,29 @@ private struct NightChart: View {
             }
         }
 
-        guard let moment else { return drawNight(context) }
+        guard focus > 0 else { return drawNight(context) }
         let head = area.minX + area.width * CGFloat(moment)
         var ahead = context
-        ahead.opacity = 0.2
+        ahead.opacity = 1 - 0.82 * focus
         ahead.clip(to: Path(CGRect(x: head, y: 0, width: size.width - head, height: size.height)))
         drawNight(ahead)
         var past = context
         past.clip(to: Path(CGRect(x: 0, y: 0, width: head, height: size.height)))
         drawNight(past)
         guard let stage = SleepPlay.stage(timeline, at: moment) else { return }
+        var context = context
+        context.opacity = focus
         let point = CGPoint(x: head, y: middle(lane(stage))), color = SleepPalette.color(lanes[lane(stage)])
         var line = Path()
         line.move(to: CGPoint(x: head, y: 0))
         line.addLine(to: CGPoint(x: head, y: size.height))
         context.stroke(line, with: .color(GoalStyle.ink.opacity(0.35)), lineWidth: 1)
-        HologramLabel.glow(at: point, radius: 15, color: color, strength: 0.5, context: context)
-        context.fill(Path(ellipseIn: CGRect(x: point.x - 5.5, y: point.y - 5.5, width: 11, height: 11)), with: .color(.white))
-        context.fill(Path(ellipseIn: CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)), with: .color(color))
+        HologramLabel.glow(at: point, radius: 20, color: color, strength: 0.6, context: context)
+        context.fill(Path(ellipseIn: CGRect(x: point.x - 6.5, y: point.y - 6.5, width: 13, height: 13)), with: .color(.white))
+        context.fill(Path(ellipseIn: CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9)), with: .color(color))
     }
 
-    /// Falling asleep to the left, waking to the right, and between them the button or the moment.
+    /// Falling asleep to the left, waking to the right, and between them the moment.
     private func footer(_ timeline: [SleepSegment]) -> some View {
         ZStack {
             HStack {
@@ -259,37 +288,20 @@ private struct NightChart: View {
                 Spacer()
                 Text(Self.clock(night.end))
             }
-            .padding(.leading, Self.gutter)
-            Button(action: play) {
-                Group {
-                    if scene == .overview {
-                        Label("Spela natten", systemImage: "play.fill")
-                            .foregroundStyle(GoalStyle.ink)
-                    } else {
-                        TimelineView(.animation(minimumInterval: 1.0 / 10, paused: !isPlaying)) { tick in
-                            let moment = scene.moment(at: tick.date) ?? 0
-                            HStack(spacing: 5) {
-                                if isPlaying { Image(systemName: "stop.fill").font(.system(size: 8)) }
-                                Text(caption(timeline, moment))
-                            }
-                            .foregroundStyle(SleepPlay.stage(timeline, at: moment).map { SleepPalette.color($0) } ?? GoalStyle.ink)
-                        }
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 12)
-                .frame(minHeight: 28)
-                .background(GoalStyle.page, in: Capsule())
-                .contentShape(Capsule())
+            TimelineView(.animation(minimumInterval: 1.0 / 10, paused: !(scene.isPlaying && onScreen))) { tick in
+                let frame = scene.frame(at: tick.date)
+                Text(caption(timeline, frame.moment))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(SleepPlay.stage(timeline, at: frame.moment).map { SleepPalette.color($0) } ?? GoalStyle.ink)
+                    .opacity(frame.focus)
             }
-            .buttonStyle(.plain)
-            .padding(.leading, Self.gutter)
-            .opacity(night.hasStages && !(reduceMotion && scene == .overview) ? 1 : 0)
-            .accessibilityLabel(isPlaying ? "Stoppa" : "Spela natten")
         }
+        .padding(.leading, Self.gutter)
+        .padding(.top, 2)
         .font(.caption)
         .foregroundStyle(.secondary)
         .monospacedDigit()
+        .accessibilityHidden(true)
     }
 
     /// "02:14 · REM · 54 slag/min"

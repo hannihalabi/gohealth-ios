@@ -180,8 +180,6 @@ struct SleepScore: Equatable {
     let factors: [Factor]
 
     var rating: String { SleepScore.rating(Double(total) / 100) }
-    /// How many of the three goals the night met.
-    var reached: Int { factors.filter { $0.share >= 1 }.count }
 
     static func rating(_ share: Double) -> String {
         switch share {

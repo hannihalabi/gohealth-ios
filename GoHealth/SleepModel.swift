@@ -117,6 +117,9 @@ struct SleepModel {
     /// How far the pillow raises the head.
     private static let raise: Float = 0.20
 
+    /// The eye nearest the viewer, behind its closed lid.
+    static let eye = lay([-ListenerModel.eye.x, ListenerModel.eye.y, ListenerModel.face(ListenerModel.eye.x, ListenerModel.eye.y)])
+
     /// From the upright head to the one lying on its back, its crown to the left.
     static func lay(_ p: SIMD3<Float>) -> SIMD3<Float> {
         let x = -p.y, y = p.z
@@ -268,9 +271,6 @@ struct SleepModel {
 
 /// How a night is played: which part of the brain is at work at each moment.
 enum SleepPlay {
-    /// A whole night in this many seconds.
-    static let duration = 14.0
-
     /// The stage at a moment, 0 at falling asleep and 1 at waking.
     static func stage(_ timeline: [SleepSegment], at moment: Double) -> SleepStage? {
         guard let start = timeline.first?.start, let end = timeline.map(\.end).max(), end > start else { return nil }
@@ -307,5 +307,67 @@ enum SleepPlay {
         case .hypothalamus:
             return Float(0.62 + 0.16 * sin(time * 9.7 + along * 31))
         }
+    }
+}
+
+/// How the night is played, over and over: slowly, resting a little at every change, so that a short awakening is seen as
+/// well as an hour of deep sleep. After waking the whole night shows for a while before it begins again.
+struct SleepPace: Equatable {
+    /// The seconds before the night begins and after it has ended, when nothing plays.
+    static let lead = 1.2, rest = 4.0
+
+    /// Where the stages change, 0 to 1, and when each is reached, in seconds.
+    private let moments: [Double]
+    private let times: [Double]
+
+    var duration: Double { times[times.count - 1] }
+    /// From one beginning to the next.
+    var cycle: Double { Self.lead + duration + Self.rest }
+
+    init(_ timeline: [SleepSegment]) {
+        var moments = [0.0], raw = [0.0]
+        if let start = timeline.first?.start, let end = timeline.map(\.end).max(), end > start {
+            let whole = end.timeIntervalSince(start)
+            let changes = zip(timeline, timeline.dropFirst()).filter { $0.stage != $1.stage }.map { $1.start }
+            for change in changes + [end] {
+                let moment = min(change.timeIntervalSince(start) / whole, 1)
+                guard let last = moments.last, moment > last else { continue }
+                // Every stage gets a second or so, and more the longer it was.
+                raw.append(raw[raw.count - 1] + 0.9 + (moment - last) * whole / 60 * 0.06)
+                moments.append(moment)
+            }
+        }
+        if moments.count < 2 { (moments, raw) = ([0, 1], [0, 40]) }
+        let total = raw[raw.count - 1], scale = min(max(total, 40), 56) / total
+        self.moments = moments
+        times = raw.map { $0 * scale }
+    }
+
+    /// Where in the night it is after so many seconds, 0 to 1.
+    func moment(after seconds: Double) -> Double {
+        let seconds = min(max(seconds, 0), duration)
+        let next = min(max(times.firstIndex { $0 >= seconds } ?? 1, 1), times.count - 1)
+        let share = (seconds - times[next - 1]) / (times[next] - times[next - 1])
+        let eased = 0.45 * share + 0.55 * share * share * (3 - 2 * share)
+        return moments[next - 1] + (moments[next] - moments[next - 1]) * eased
+    }
+
+    /// When a moment is reached: the other way around.
+    func seconds(at moment: Double) -> Double {
+        var low = 0.0, high = duration
+        for _ in 0..<32 {
+            let middle = (low + high) / 2
+            if self.moment(after: middle) < moment { low = middle } else { high = middle }
+        }
+        return (low + high) / 2
+    }
+
+    /// The moment, and how much the night is playing: 0 while the whole night shows, 1 while it plays.
+    func frame(_ elapsed: Double) -> (moment: Double, focus: Double) {
+        func soft(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
+        let turn = elapsed.truncatingRemainder(dividingBy: cycle), time = turn < 0 ? turn + cycle : turn
+        if time < Self.lead { return (0, soft(time / Self.lead)) }
+        let played = time - Self.lead
+        return played < duration ? (moment(after: played), 1) : (1, 1 - soft((played - duration) / 1.4))
     }
 }

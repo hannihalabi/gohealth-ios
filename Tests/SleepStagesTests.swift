@@ -72,8 +72,8 @@ enum SleepStagesTests {
 
         // The three goals behind the score, as the columns show them.
         let score = SleepScore.make(full)!
-        check(score.factors.map(\.goal) == [.asleep, .rem, .awake] && score.reached == 3, "three goals, all met")
-        check(SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!.reached == 1, "only the time asleep")
+        check(score.factors.map(\.goal) == [.asleep, .rem, .awake] && score.factors.allSatisfy { $0.share >= 1 }, "three goals, all met")
+        check(SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!.factors.filter { $0.share >= 1 }.map(\.goal) == [.asleep], "only the time asleep")
         check(SleepScore.make(scoredNight(rem: 60, asleep: 420, awake: 60))!.total == 67, "a whole and two halves of three")
         check(SleepGoal.awake.share(29 * 60) == 1 && SleepGoal.awake.share(30 * 60) == 0.99 && SleepGoal.awake.share(0) == 1,
               "time awake: under the limit is all of it, at the limit it is not")

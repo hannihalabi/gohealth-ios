@@ -1,9 +1,9 @@
 import SwiftUI
 
 /**
- Sömn, laid out as Fysisk aktivitet: the sleeping brain with one night's stages on it, which plays the night; the night's
- three goals (time asleep, REM and little time awake) as columns; a calendar of nights, where a tap shows a night's score;
- and the year as a wheel of months. Alla nätter has the last week, four weeks and year as bars, with every night in a
+ Sömn, laid out as Fysisk aktivitet: the sleeping brain with one night's stages on it, playing the night over and over; the
+ night's three goals (time asleep, REM and little time awake) as columns; REM in a panel of its own, as the page is there to
+ make it better; a calendar of nights, where a tap shows a night's score; and the year as a wheel of months. Alla nätter has the last week, four weeks and year as bars, with every night in a
  list. Everything comes from Apple Health on this iPhone; Garmin's own score, stress and Body Battery are not shared
  there.
  */
@@ -57,7 +57,8 @@ struct SleepDetailView: View {
                             .id(Self.topID)
                         goalsPanel(night)
                         if settled {
-                            calendarPanel(proxy)
+                            SleepRemPanel(days: remWeek(night))
+                            calendarPanel
                             yearPanel
                             allNights(proxy)
                         }
@@ -199,16 +200,20 @@ struct SleepDetailView: View {
 
     // MARK: The goals
 
-    /// The night's three goals as columns, as Dagens mål, and under them the REM of the last seven nights.
+    /// The night's three goals as columns, as Dagens mål.
     private func goalsPanel(_ night: SleepNight) -> some View {
         let score = scores[night.wakeDay]
+        // An older night goes by its days.
+        let latest = night.wakeDay == calendar.startOfDay(for: .now)
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline) {
-                sectionLabel("Nattens mål")
+                sectionLabel(latest ? "Gårdagens sömn" : SleepNights.name(wakeDay: night.wakeDay, calendar: calendar))
                 Spacer()
-                Text(score == nil ? "Sömnstadier saknas" : "GoHealth-sömnpoäng")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if score == nil {
+                    Text("Sömnstadier saknas")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             HStack(alignment: .lastTextBaseline, spacing: 10) {
@@ -216,16 +221,6 @@ struct SleepDetailView: View {
                     .font(.system(size: 40, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                if let score {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(score.reached) av \(score.factors.count)")
-                            .font(.subheadline.weight(.semibold))
-                            .monospacedDigit()
-                        Text("mål nådda")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
                 Spacer(minLength: 0)
                 if let score {
                     Text(score.rating)
@@ -246,21 +241,15 @@ struct SleepDetailView: View {
                         .accessibilityLabel("\(goal.title): \(seconds.map(SleepNights.duration) ?? "ingen mätning"), \(goal.words)")
                 }
             }
-
-            remAverage(night)
         }
         .goalPanel()
     }
 
-    @ViewBuilder
-    private func remAverage(_ night: SleepNight) -> some View {
-        let start = calendar.date(byAdding: .day, value: -6, to: night.wakeDay) ?? night.wakeDay
-        let week = nights.filter { $0.wakeDay >= start && $0.wakeDay <= night.wakeDay }
-        if let average = SleepScore.remAverage(week) {
-            SleepAverageRow(average: average.seconds, caption: average.count == week.count ? "\(week.count) nätter" : "\(average.count) av \(week.count) nätter")
-                .id(night.wakeDay)
-                .padding(.top, 14)
-                .overlay(alignment: .top) { Rectangle().fill(GoalStyle.hairline).frame(height: 1) }
+    /// The seven days up to the night shown.
+    private func remWeek(_ night: SleepNight) -> [(date: Date, night: SleepNight?)] {
+        let byDay = Dictionary(nights.prefix(400).map { ($0.wakeDay, $0) }, uniquingKeysWith: { first, _ in first })
+        return (0..<7).reversed().compactMap { back in
+            calendar.date(byAdding: .day, value: -back, to: night.wakeDay).map { ($0, byDay[$0]) }
         }
     }
 
@@ -268,7 +257,7 @@ struct SleepDetailView: View {
 
     /// A whole calendar month of nights by their scores, this month first, each on the morning it ended; the arrows or a
     /// swipe go back to earlier months.
-    private func calendarPanel(_ proxy: ScrollViewProxy) -> some View {
+    private var calendarPanel: some View {
         let scores = scores
         let today = calendar.startOfDay(for: .now)
         let current = monthStart(today)
@@ -326,7 +315,7 @@ struct SleepDetailView: View {
                     }
                 )
             if let selected = calendarSelection, monthStart(selected) == month {
-                nightDetail(selected, proxy)
+                nightDetail(selected)
                     .id(Self.nightDetailID)
                     .transition(.opacity)
             }
@@ -335,9 +324,8 @@ struct SleepDetailView: View {
         .goalPanel()
     }
 
-    /// A night in the calendar, below it when tapped: its score as a gauge that fills up, a bar for each goal, and the way
-    /// to the whole night at the top of the page.
-    private func nightDetail(_ day: Date, _ proxy: ScrollViewProxy) -> some View {
+    /// A night in the calendar, below it when tapped: its score as a gauge that fills up and a bar for each goal.
+    private func nightDetail(_ day: Date) -> some View {
         let night = nights.first { $0.wakeDay == day }
         return VStack(alignment: .leading, spacing: 12) {
             Text(SleepNights.name(wakeDay: day, calendar: calendar).capitalizedFirst)
@@ -370,24 +358,6 @@ struct SleepDetailView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Button {
-                    open(night, proxy)
-                } label: {
-                    HStack {
-                        Label("Visa natten", systemImage: "moon.stars")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Image(systemName: "arrow.up")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(GoalStyle.ink)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             } else {
                 Text("Ingen mätning")
                     .font(.footnote)

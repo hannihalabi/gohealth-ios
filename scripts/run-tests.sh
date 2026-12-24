@@ -32,6 +32,7 @@ run grounding GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift GoHealth/
 run brain-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Tests/BrainModelTests.swift
 run heart-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/HeartModel.swift scripts/HeartShape.swift Tests/HeartModelTests.swift
 run listener-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift Tests/ListenerModelTests.swift
+run rem-sleep GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RemSleep.swift Tests/RemSleepTests.swift
 run sleep-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepModel.swift Tests/SleepModelTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift

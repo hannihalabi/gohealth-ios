@@ -65,6 +65,8 @@
 		EC0AA3000000000000000001 /* SleepHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA3000000000000000002 /* SleepHologram.swift */; };
 		EC0AA4000000000000000001 /* SleepNightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA4000000000000000002 /* SleepNightView.swift */; };
 		EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA5000000000000000002 /* SleepNightsView.swift */; };
+		EC0AB1000000000000000001 /* RemSleep.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB1000000000000000002 /* RemSleep.swift */; };
+		EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB2000000000000000002 /* SleepRemPanel.swift */; };
 		EBFFD5000000000000000001 /* HeartModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD5000000000000000002 /* HeartModel.swift */; };
 		EBFFD6000000000000000001 /* HeartHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD6000000000000000002 /* HeartHologram.swift */; };
 		EBFFD3000000000000000001 /* BrainHologram.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD3000000000000000002 /* BrainHologram.swift */; };
@@ -151,6 +153,8 @@
 		EC0AA3000000000000000002 /* SleepHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepHologram.swift; sourceTree = "<group>"; };
 		EC0AA4000000000000000002 /* SleepNightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightView.swift; sourceTree = "<group>"; };
 		EC0AA5000000000000000002 /* SleepNightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightsView.swift; sourceTree = "<group>"; };
+		EC0AB1000000000000000002 /* RemSleep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemSleep.swift; sourceTree = "<group>"; };
+		EC0AB2000000000000000002 /* SleepRemPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepRemPanel.swift; sourceTree = "<group>"; };
 		EBFFD5000000000000000002 /* HeartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartModel.swift; sourceTree = "<group>"; };
 		EBFFD6000000000000000002 /* HeartHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartHologram.swift; sourceTree = "<group>"; };
 		EBFFD3000000000000000002 /* BrainHologram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainHologram.swift; sourceTree = "<group>"; };
@@ -263,6 +267,8 @@
 				EC0AA3000000000000000002 /* SleepHologram.swift */,
 				EC0AA4000000000000000002 /* SleepNightView.swift */,
 				EC0AA5000000000000000002 /* SleepNightsView.swift */,
+				EC0AB1000000000000000002 /* RemSleep.swift */,
+				EC0AB2000000000000000002 /* SleepRemPanel.swift */,
 				EBFFD5000000000000000002 /* HeartModel.swift */,
 				EBFFDA000000000000000002 /* HeartPoints.bin */,
 				EBFFD6000000000000000002 /* HeartHologram.swift */,
@@ -475,6 +481,8 @@
 				EC0AA3000000000000000001 /* SleepHologram.swift in Sources */,
 				EC0AA4000000000000000001 /* SleepNightView.swift in Sources */,
 				EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */,
+				EC0AB1000000000000000001 /* RemSleep.swift in Sources */,
+				EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */,
 				EBFFD5000000000000000001 /* HeartModel.swift in Sources */,
 				EBFFD6000000000000000001 /* HeartHologram.swift in Sources */,
 				EBFFC9000000000000000001 /* DetailPanels.swift in Sources */,
@@ -559,7 +567,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 45;
+				CURRENT_PROJECT_VERSION = 46;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -636,7 +644,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 45;
+				CURRENT_PROJECT_VERSION = 46;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;
