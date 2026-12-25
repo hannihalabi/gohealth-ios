@@ -2,12 +2,12 @@ import SwiftUI
 
 /**
  The drawing of Leme, on a square of 400 units: a doll-like portrait with a large head, honey-blonde curls, a wide black
- headband, long lashes, a big smile and a lavender top, a paper cup in one hand and a V sign with the other.
+ headband, long lashes, a big smile and a lavender top.
  Everything but the face stands still within its own part; LemeAvatar moves the parts.
  */
 enum LemePortrait {
     /// From the back to the front.
-    enum Part: CaseIterable { case backdrop, hairBehind, body, head, nose, hairLeft, hairRight, band, cup, hand }
+    enum Part: CaseIterable { case backdrop, hairBehind, body, head, nose, hairLeft, hairRight, band }
 
     static func draw(_ part: Part, in size: CGSize, context: GraphicsContext) {
         var context = context
@@ -24,8 +24,6 @@ enum LemePortrait {
         case .band:
             headband(context)
             ears(context)
-        case .cup: cupHand(context)
-        case .hand: signHand(context)
         }
     }
 
@@ -121,7 +119,7 @@ enum LemePortrait {
     static func sparks(_ context: GraphicsContext, time: Double, strength: CGFloat) {
         guard strength > 0.01 else { return }
         for (index, place) in [(CGFloat(346), CGFloat(44), CGFloat(18)), (374, 84, 10), (322, 14, 8)].enumerated() {
-            let beat = CGFloat(0.55 + 0.45 * sin(time * 3.4 - Double(index) * 1.1))
+            let beat = CGFloat(0.55 + 0.45 * sin(time * 1.6 - Double(index) * 1.1))
             context.fill(star(place.0, place.1, place.2 * (0.6 + 0.4 * beat) * strength), with: .color(Tone(0.79, 0.16, 0.47).alpha(Double(beat * strength))))
         }
     }
@@ -228,17 +226,18 @@ enum LemePortrait {
                     phase: Double(index / 2) * 0.8 + Double(j), light: 0.25 + Double(jitter(index, 3, 7)) * 0.75)
     }
 
-    /// In front of the shoulder, from under the band and behind the ear.
-    private static let leftCurls: [Curl] = (0..<8).map { index in
-        let t = CGFloat(index) / 7, j = jitter(index, 3, 8)
-        return Curl(a: p(98 - t * 6, 146 + t * 6), b: p(74 - t * 14, 222), c: p(98 - t * 46, 296), d: p(110 - t * 60, 384 + j * 18),
-                    width: 17 + j * 7, waves: 3.8 + Double(j) * 0.9, phase: Double(index) * 0.8 + Double(j), light: 0.35 + Double(j) * 0.65)
+    /// In front of the shoulder, from under the band and behind the ear. They wave together, so that they fall like loose
+    /// curls and not like braids; the ones nearest the face lie on top.
+    private static let leftCurls: [Curl] = (0..<7).map { index in
+        let t = 1 - CGFloat(index) / 6, j = jitter(index, 3, 7)
+        return Curl(a: p(94 - t * 2, 168 + t * 4), b: p(76 - t * 16, 222), c: p(100 - t * 50, 296), d: p(114 - t * 74, 386 + j * 16),
+                    width: 21 + j * 5, waves: 3.7 + Double(j) * 0.25, phase: Double(t) * 1.5 + Double(j) * 0.5, light: 0.30 + Double(j) * 0.70)
     }
 
-    private static let rightCurls: [Curl] = (0..<10).map { index in
-        let t = CGFloat(index) / 9, j = jitter(index, 3, 10)
-        return Curl(a: p(302 + t * 6, 142 + t * 8), b: p(328 + t * 14, 222), c: p(296 + t * 54, 300), d: p(284 + t * 70, 392 + j * 18),
-                    width: 17 + j * 8, waves: 4.0 + Double(j) * 0.9, phase: Double(index) * 0.8 + Double(j) + 1.6, light: 0.35 + Double(j) * 0.65)
+    private static let rightCurls: [Curl] = (0..<8).map { index in
+        let t = 1 - CGFloat(index) / 7, j = jitter(index, 3, 8)
+        return Curl(a: p(306 + t * 2, 168 + t * 4), b: p(326 + t * 16, 222), c: p(298 + t * 54, 300), d: p(284 + t * 82, 392 + j * 16),
+                    width: 22 + j * 5, waves: 3.9 + Double(j) * 0.25, phase: 1.8 - Double(t) * 1.5 + Double(j) * 0.5, light: 0.30 + Double(j) * 0.70)
     }
 
     private static func hairBehind(_ context: GraphicsContext) {
@@ -524,11 +523,9 @@ enum LemePortrait {
         let scale: CGFloat = 1.10
         // Outwards is positive on both sides.
         func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { p(200 + side * (47 + x * scale), 182 + y * scale) }
-        func mid(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-        let blink = min(max(pose.blink, side > 0 ? pose.wink : 0, 0), 1)
         let inner = p(-25, 6), outer = p(27, -5)
         let low1 = p(-9, 14), low2 = p(17, 11)
-        let up1 = p(mid(-15, low1.x, blink), mid(-18, low1.y, blink)), up2 = p(mid(13, low2.x, blink), mid(-24, low2.y, blink))
+        let up1 = p(-15, -18), up2 = p(13, -24)
         func lid(_ t: CGFloat) -> CGPoint {
             let s = 1 - t
             let x = s * s * s * inner.x + 3 * s * s * t * up1.x + 3 * s * t * t * up2.x + t * t * t * outer.x
@@ -547,24 +544,22 @@ enum LemePortrait {
             path.addCurve(to: at(-26, 5), control1: at(up2.x, up2.y + 2), control2: at(up1.x, up1.y + 2))
         }
         context.fill(lidShape, with: .linearGradient(Gradient(colors: [deep.alpha(0.30), skin.mix(tan, 0.45).alpha(0.9), deep.alpha(0.55)]),
-                                                     startPoint: at(0, -32), endPoint: at(0, mid(-14, 8, blink))))
+                                                     startPoint: at(0, -32), endPoint: at(0, -14)))
         let crease = Path { path in
             path.move(to: at(-23, -3))
             path.addCurve(to: at(31, -13), control1: at(-14, -30), control2: at(15, -37))
         }
         context.stroke(crease, with: .color(deep.alpha(0.70)), style: round(1.7))
-        if blink < 0.96 {
-            context.fill(opening, with: linear([(Tone(0.84, 0.80, 0.80), 0), (Tone(1, 0.99, 0.98), 0.45), (Tone(0.97, 0.94, 0.93), 1)], at(0, -20), at(0, 12)))
-            var inside = context
-            inside.clip(to: opening)
-            iris(pose, at(pose.look.x * 6 * side + 1.2, -2 + pose.look.y * 6), 17.5 * scale, inside)
-            // The lid's shadow on the eye.
-            inside.stroke(Path { path in
-                path.move(to: at(inner.x, inner.y))
-                path.addCurve(to: at(outer.x, outer.y), control1: at(up1.x, up1.y), control2: at(up2.x, up2.y))
-            }, with: .color(ink.alpha(0.30)), style: round(9))
-            inside.fill(Path(ellipseIn: CGRect(x: at(-24, 4).x - 3, y: at(-24, 4).y - 2.5, width: 6, height: 6)), with: .color(Tone(0.90, 0.55, 0.52).alpha(0.8)))
-        }
+        context.fill(opening, with: linear([(Tone(0.84, 0.80, 0.80), 0), (Tone(1, 0.99, 0.98), 0.45), (Tone(0.97, 0.94, 0.93), 1)], at(0, -20), at(0, 12)))
+        var inside = context
+        inside.clip(to: opening)
+        iris(pose, at(pose.look.x * 6 * side + 1.2, -2 + pose.look.y * 6), 17.5 * scale, inside)
+        // The lid's shadow on the eye.
+        inside.stroke(Path { path in
+            path.move(to: at(inner.x, inner.y))
+            path.addCurve(to: at(outer.x, outer.y), control1: at(up1.x, up1.y), control2: at(up2.x, up2.y))
+        }, with: .color(ink.alpha(0.30)), style: round(9))
+        inside.fill(Path(ellipseIn: CGRect(x: at(-24, 4).x - 3, y: at(-24, 4).y - 2.5, width: 6, height: 6)), with: .color(Tone(0.90, 0.55, 0.52).alpha(0.8)))
         // Along the lower lid: a wet line of light and small lashes.
         let below = Path { path in
             path.move(to: at(inner.x + 3, inner.y + 2))
@@ -582,16 +577,15 @@ enum LemePortrait {
         let line = Path { path in
             path.move(to: at(inner.x - 1, inner.y + 1))
             path.addCurve(to: at(outer.x, outer.y), control1: at(up1.x, up1.y), control2: at(up2.x, up2.y))
-            path.addQuadCurve(to: at(35, mid(-13, -6, blink)), control: at(32, mid(-7, -5, blink)))
+            path.addQuadCurve(to: at(35, -13), control: at(32, -7))
             path.addCurve(to: at(inner.x - 1, inner.y + 1), control1: at(up2.x + 3, up2.y - 3.6), control2: at(up1.x, up1.y - 2.4))
         }
         context.fill(line, with: .color(ink.color))
         for index in 0..<14 {
             let t = 0.12 + CGFloat(index) * 0.066
             let base = lid(t), length = 4.5 + t * 14 + (index % 3 == 1 ? 2.5 : 0), lean = -0.35 + t * 1.35
-            let up = mid(1, -0.55, blink)
-            let tip = p(base.x + lean * length * 0.75, base.y - length * up * (1.05 - t * 0.30))
-            let bend = p(base.x + lean * length * 0.62, base.y - length * up * 0.30)
+            let tip = p(base.x + lean * length * 0.75, base.y - length * (1.05 - t * 0.30))
+            let bend = p(base.x + lean * length * 0.62, base.y - length * 0.30)
             context.fill(taper(at(base.x, base.y - 1), at(bend.x, bend.y), at(tip.x, tip.y), 2.0), with: .color(ink.color))
         }
     }
@@ -708,140 +702,4 @@ enum LemePortrait {
     }
 
     private static func spotTongue(_ context: GraphicsContext, _ at: CGPoint) { spot(context, at.x, at.y, 17, 8, Tone(0.93, 0.45, 0.48), 0.95) }
-
-    // MARK: Hands
-
-    /// A finger: a rounded tube with light along one side.
-    private static func finger(_ context: GraphicsContext, _ from: CGPoint, _ to: CGPoint, _ width: CGFloat, rim: Bool = true) {
-        let tube = Path { path in
-            path.move(to: from)
-            path.addLine(to: to)
-        }
-        if rim { context.stroke(tube, with: .color(deep.alpha(0.55)), style: round(width + 1.6)) }
-        context.stroke(tube, with: linear([(skin.mix(tan, 0.4), 0), (skin.mix(glow, 0.25), 1)], from, to), style: round(width))
-        let dx = to.x - from.x, dy = to.y - from.y, length = max(hypot(dx, dy), 0.1)
-        let side = p(dy / length * width * 0.18, -dx / length * width * 0.18)
-        let light = Path { path in
-            path.move(to: p(from.x + dx * 0.15 + side.x, from.y + dy * 0.15 + side.y))
-            path.addLine(to: p(to.x + side.x, to.y + side.y))
-        }
-        context.stroke(light, with: .color(glow.alpha(0.75)), style: round(width * 0.32))
-    }
-
-    private static func nail(_ context: GraphicsContext, _ at: CGPoint, _ angle: Double, _ size: CGFloat) {
-        var context = context
-        context.translateBy(x: at.x, y: at.y)
-        context.rotate(by: .degrees(angle))
-        context.fill(Path(roundedRect: CGRect(x: -size, y: -size * 0.68, width: size * 2, height: size * 1.36), cornerRadius: size * 0.66), with: .color(Tone(0.99, 0.82, 0.80).color))
-        context.fill(Path(roundedRect: CGRect(x: -size * 0.5, y: -size * 0.42, width: size, height: size * 0.34), cornerRadius: size * 0.17), with: .color(.white.opacity(0.8)))
-    }
-
-    private static func arm(_ context: GraphicsContext, _ path: Path, _ from: CGPoint, _ to: CGPoint) {
-        context.stroke(path, with: .color(.white.opacity(0.9)), style: round(5))
-        context.fill(path, with: linear([(skin.mix(glow, 0.35), 0), (skin, 0.45), (tan, 1)], from, to))
-    }
-
-    /// The paper cup, held from the side.
-    private static func cupHand(_ context: GraphicsContext) {
-        let forearm = Path { path in
-            path.move(to: p(40, 412))
-            path.addCurve(to: p(92, 340), control1: p(52, 384), control2: p(74, 356))
-            path.addLine(to: p(116, 366))
-            path.addCurve(to: p(88, 412), control1: p(104, 380), control2: p(94, 396))
-            path.closeSubpath()
-        }
-        arm(context, forearm, p(56, 368), p(98, 396))
-        let palm = Path { path in
-            path.move(to: p(86, 346))
-            path.addCurve(to: p(116, 322), control1: p(90, 330), control2: p(102, 320))
-            path.addLine(to: p(138, 356))
-            path.addCurve(to: p(108, 374), control1: p(134, 372), control2: p(118, 380))
-            path.closeSubpath()
-        }
-        arm(context, palm, p(92, 326), p(120, 376))
-        let cup = Path { path in
-            path.move(to: p(108, 306))
-            path.addLine(to: p(154, 306))
-            path.addLine(to: p(147, 366))
-            path.addQuadCurve(to: p(115, 366), control: p(131, 373))
-            path.closeSubpath()
-        }
-        context.stroke(cup, with: .color(.white), style: round(5))
-        context.fill(cup, with: linear([(Tone(0.86, 0.85, 0.88), 0), (Tone(1, 1, 1), 0.35), (Tone(0.97, 0.96, 0.98), 0.65), (Tone(0.80, 0.79, 0.84), 1)], p(108, 330), p(154, 330)))
-        let rim = Path(ellipseIn: CGRect(x: 106, y: 299, width: 50, height: 14))
-        context.fill(rim, with: .color(.white))
-        context.stroke(rim, with: .color(Tone(0.78, 0.77, 0.82).color), style: round(1))
-        context.fill(Path(ellipseIn: CGRect(x: 110, y: 302, width: 42, height: 9)), with: .color(Tone(0.88, 0.87, 0.91).color))
-        context.fill(heart(141, 326, 7.5), with: .color(Tone(0.90, 0.20, 0.50).color))
-        for (index, y) in [CGFloat(332), 342, 352, 361].enumerated() {
-            let reach: CGFloat = [139, 142, 140, 134][index]
-            finger(context, p(104, y - 1), p(reach, y + 1.5), 9.6)
-            nail(context, p(reach + 0.5, y + 1.3), 5, 3.4)
-        }
-    }
-
-    private static func heart(_ x: CGFloat, _ y: CGFloat, _ size: CGFloat) -> Path {
-        Path { path in
-            path.move(to: p(x, y + size * 0.9))
-            path.addCurve(to: p(x, y - size * 0.35), control1: p(x - size * 1.7, y - size * 0.15), control2: p(x - size * 0.7, y - size * 1.35))
-            path.addCurve(to: p(x, y + size * 0.9), control1: p(x + size * 0.7, y - size * 1.35), control2: p(x + size * 1.7, y - size * 0.15))
-        }
-    }
-
-    /// The V sign, with a black watch at the wrist.
-    private static func signHand(_ context: GraphicsContext) {
-        var context = context
-        context.translateBy(x: -8, y: -20)
-        let forearm = Path { path in
-            path.move(to: p(290, 440))
-            path.addCurve(to: p(303, 358), control1: p(299, 392), control2: p(303, 374))
-            path.addLine(to: p(334, 358))
-            path.addCurve(to: p(350, 440), control1: p(335, 384), control2: p(343, 412))
-            path.closeSubpath()
-        }
-        arm(context, forearm, p(300, 380), p(342, 392))
-        // The rims first, so that the hand is one shape.
-        for (from, to, width) in [(p(311, 322), p(300, 268), CGFloat(13)), (p(326, 322), p(350, 274), 13)] {
-            context.stroke(Path { path in
-                path.move(to: from)
-                path.addLine(to: to)
-            }, with: .color(.white.opacity(0.95)), style: round(width + 6))
-        }
-        finger(context, p(326, 326), p(350, 274), 13)
-        finger(context, p(311, 326), p(300, 268), 13)
-        let palm = Path { path in
-            path.move(to: p(302, 322))
-            path.addCurve(to: p(337, 320), control1: p(312, 313), control2: p(328, 312))
-            path.addCurve(to: p(335, 362), control1: p(348, 332), control2: p(344, 350))
-            path.addLine(to: p(303, 362))
-            path.addCurve(to: p(302, 322), control1: p(293, 350), control2: p(293, 334))
-        }
-        context.stroke(palm, with: .color(.white.opacity(0.9)), style: round(4))
-        context.fill(palm, with: linear([(skin.mix(glow, 0.45), 0), (skin, 0.5), (skin.mix(tan, 0.7), 1)], p(304, 316), p(338, 364)))
-        for (from, to) in [(p(311, 330), p(309, 316)), (p(326, 330), p(332, 314))] {
-            context.stroke(Path { path in
-                path.move(to: from)
-                path.addLine(to: to)
-            }, with: linear([(skin.mix(glow, 0.3), 0), (skin.mix(glow, 0.1), 1)], from, to), style: round(11.5))
-        }
-        // Two folded fingers under the thumb.
-        finger(context, p(339, 325), p(332, 339), 10.5)
-        finger(context, p(341, 339), p(333, 350), 9.5)
-        finger(context, p(303, 349), p(327, 337), 11.5)
-        nail(context, p(328, 336.5), -27, 4)
-        let watch = Path { path in
-            path.move(to: p(300, 366))
-            path.addQuadCurve(to: p(338, 366), control: p(319, 372))
-            path.addLine(to: p(339, 380))
-            path.addQuadCurve(to: p(299, 380), control: p(319, 387))
-            path.closeSubpath()
-        }
-        context.fill(watch, with: linear([(Tone(0.32, 0.32, 0.36), 0), (black, 0.4), (Tone(0.04, 0.04, 0.05), 1)], p(300, 366), p(338, 384)))
-        let screen = Path(roundedRect: CGRect(x: 309, y: 362, width: 21, height: 25), cornerRadius: 6)
-        context.fill(screen, with: .color(Tone(0.03, 0.03, 0.04).color))
-        context.stroke(screen, with: .color(Tone(0.45, 0.45, 0.50).color), style: round(1.2))
-        context.stroke(Path { path in
-            path.addArc(center: p(319.5, 374.5), radius: 6, startAngle: .degrees(-90), endAngle: .degrees(150), clockwise: false)
-        }, with: .color(Tone(0.98, 0.32, 0.56).color), style: round(2))
-    }
 }

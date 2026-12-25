@@ -15,8 +15,7 @@ struct AppRelease: Identifiable, Equatable {
 enum AppVersions {
     static let releases: [AppRelease] = [
         AppRelease(build: 53, date: "2026-12-25", title: "Leme får liv", changes: [
-            "Leme är omritad, med lockar, hårband, mugg och segertecken. Hon andas, ser sig om och vinkar, tittar upp när hon tänker och rör på händerna när hon svarar.",
-            "Tryck på Leme så vinkar hon och blinkar.",
+            "Leme är omritad, med lockar, hårband och ett stort leende. Hon andas, ser sig om, tittar upp när hon tänker och rör på munnen när hon svarar.",
             "Fliken Leme har stjärnorna som ikon.",
         ]),
         AppRelease(build: 52, date: "2026-12-25", title: "Leme och träning hemma", changes: [
