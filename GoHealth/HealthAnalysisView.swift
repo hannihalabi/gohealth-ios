@@ -41,8 +41,6 @@ private struct HealthAnalysisResultView: View {
     /// Raised by "Fråga igen", which runs the question anew.
     @State private var attempt = 0
 
-    private static let good = Color(red: 0.09, green: 0.53, blue: 0.33)
-    private static let off = Color(red: 0.80, green: 0.38, blue: 0.05)
 
     var body: some View {
         ScrollView {
@@ -97,9 +95,9 @@ private struct HealthAnalysisResultView: View {
             ForEach(analysis.points) { point in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Circle()
-                        .fill(point.met ? Self.good : Self.off)
+                        .fill(analysis.standing(of: point).tint)
                         .frame(width: 8, height: 8)
-                        .accessibilityLabel(point.met ? "Målet är nått" : "Målet är inte nått")
+                        .accessibilityLabel(analysis.standing(of: point).title)
                     Text(point.text)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +122,7 @@ private struct HealthAnalysisResultView: View {
             if let explanation = analysis.explanation {
                 Text(explanation)
                     .font(.footnote)
-                    .foregroundStyle(Self.off)
+                    .foregroundStyle(HealthAnalysis.Standing.poor.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -137,11 +135,12 @@ private struct HealthAnalysisResultView: View {
                 .font(.headline)
             ForEach(analysis.criteria) { item in
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: item.met ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(item.met ? Self.good : Self.off)
-                        .accessibilityLabel(item.met ? "Nått" : "Inte nått")
+                    Image(systemName: item.standing.symbol)
+                        .foregroundStyle(item.standing.tint)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).font(.subheadline.weight(.semibold))
+                        Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(GoalStyle.ink)
+                        Text(item.standing.title).fontWeight(.semibold).foregroundStyle(item.standing.ink)
                         Text("Mål: \(item.goal)")
                         if let change = item.change, let before = item.before {
                             Text("Tidigare \(before) · \(change)")
@@ -189,5 +188,31 @@ private struct HealthAnalysisResultView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+private extension HealthAnalysis.Standing {
+    /// For dots and symbols.
+    var tint: Color {
+        switch self {
+        case .good: Color(red: 0.09, green: 0.53, blue: 0.33)
+        case .borderline: Color(red: 0.93, green: 0.70, blue: 0.10)
+        case .poor, .missed: Color(red: 0.80, green: 0.38, blue: 0.05)
+        }
+    }
+
+    /// For text: the yellow is darker, so that it can be read on white.
+    var ink: Color {
+        self == .borderline ? Color(red: 0.53, green: 0.38, blue: 0.00) : tint
+    }
+
+    /// Each has a shape of its own, so the colour is not alone in saying it.
+    var symbol: String {
+        switch self {
+        case .good: "checkmark.circle.fill"
+        case .borderline: "circle.lefthalf.filled"
+        case .poor: "exclamationmark.circle.fill"
+        case .missed: "circle"
+        }
     }
 }

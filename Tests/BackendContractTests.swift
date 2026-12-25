@@ -56,6 +56,8 @@ enum BackendContractTests {
         precondition(analysis.points.allSatisfy { point in
             analysis.criteria.contains { $0.id == point.criterion && $0.met == point.met }
         }, "its points agree with the judgement")
+        precondition(analysis.criteria.prefix(4).map(\.standing) == [.poor, .borderline, .good, .missed], "the levels decode")
+        precondition(analysis.points.map(analysis.standing) == [.poor, .borderline, .missed, .missed, .good], "each sentence has its value's level")
         precondition(analysis.cost.map { $0 > 0 && $0 < 0.1 } == true, "the cost is counted per million tokens")
         // The app's list of made-up people is the server's.
         struct People: Decodable { struct Person: Decodable { let id, title: String }; let examples: [Person] }
