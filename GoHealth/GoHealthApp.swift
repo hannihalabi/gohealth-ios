@@ -59,6 +59,7 @@ private struct GoHealthRoot: View {
                     ),
                     clinicalStore: account.clinicalStore(for: accountID, isBeta: account.betaPreferences != nil),
                     analyzeMeal: { try await account.analyzeMeal($0, hint: $1, for: accountID) },
+                    analyzeExample: { try await account.analyzeExample($0, for: accountID) },
                     didConnectHealth: appDelegate.didConnectHealth
                 )
                 .id(accountID)
@@ -371,6 +372,22 @@ private final class GoHealthAccount: ObservableObject {
             throw MealAnalysisError.unavailable
         } catch is DecodingError {
             throw MealAnalysisError.unavailable
+        }
+    }
+
+    /// The AI analysis of one of the server's made-up people. Only the person's name in the list is sent.
+    func analyzeExample(_ example: String, for accountID: UUID) async throws -> HealthAnalysis {
+        let token = try await imagingAccessToken(for: accountID)
+        do {
+            return try await client.functions.invoke(
+                "analyze-health",
+                options: FunctionInvokeOptions(headers: ["Authorization": "Bearer \(token)"],
+                                               body: ["example": example], timeoutInterval: 150)
+            ) { data, _ in try JSONDecoder().decode(HealthAnalysis.self, from: data) }
+        } catch FunctionsError.httpError(let status, _) {
+            throw HealthAnalysisError(status: status)
+        } catch let error as URLError where error.code == .notConnectedToInternet {
+            throw HealthAnalysisError.offline
         }
     }
 
