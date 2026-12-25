@@ -37,7 +37,10 @@ struct BalanceDay: Identifiable, Equatable {
     var calmHours: Double? = nil
     /// Heart rate variability (SDNN), the day's mean, ms.
     var hrv: Double? = nil
-    var restingHeartRate: Double? = nil
+    /// Vp(natt), the mean pulse asleep in the night that ended this morning.
+    var nightPulse: Double? = nil
+    /// Vp(dag), the calmest half hour awake.
+    var dayPulse: Double? = nil
 
     var id: Date { date }
 }
@@ -352,10 +355,11 @@ struct BalanceLog: Equatable {
     static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
 
     /// The days from `lookback` days ago to today, from the measurements as Apple Hälsa gives them: daily totals,
-    /// pulse minutes by the start of the day, workouts by their start, nights by the morning they end, and HRV and resting pulse as the day's mean.
+    /// pulse minutes by the start of the day, workouts by their start, nights by the morning they end, HRV as the day's mean, and the resting
+    /// pulse at night and by day by the start of the day.
     static func make(now: Date, lookback: Int = 90, calendar: Calendar, steps: [Sample], energy: [Sample],
                      distance: [Sample], pulseMinutes: [Date: Double] = [:], calmHours: [Date: Double] = [:], workouts: [Sample], nights: [Night],
-                     hrv: [Sample], restingHeartRate: [Sample]) -> BalanceLog {
+                     hrv: [Sample], nightPulse: [Date: Double] = [:], dayPulse: [Date: Double] = [:]) -> BalanceLog {
         let today = calendar.startOfDay(for: now)
         guard let first = calendar.date(byAdding: .day, value: -(lookback - 1), to: today),
               let end = calendar.date(byAdding: .day, value: 1, to: today) else { return BalanceLog(days: []) }
@@ -370,7 +374,7 @@ struct BalanceLog: Equatable {
         let sum: ([Double]) -> Double = { $0.reduce(0, +) }
         let stepsByDay = byDay(steps, largest), energyByDay = byDay(energy, largest)
         let distanceByDay = byDay(distance, largest), trainingByDay = byDay(workouts, sum)
-        let hrvByDay = byDay(hrv, mean), restingByDay = byDay(restingHeartRate, mean)
+        let hrvByDay = byDay(hrv, mean)
         var nightsByDay: [Date: Night] = [:]
         for night in nights {
             let day = calendar.startOfDay(for: night.wakeDay)
@@ -390,7 +394,8 @@ struct BalanceLog: Equatable {
             day.sleepPoints = nightsByDay[date]?.sleepPoints
             day.calmHours = calmHours[date]
             day.hrv = hrvByDay[date]
-            day.restingHeartRate = restingByDay[date]
+            day.nightPulse = nightPulse[date]
+            day.dayPulse = dayPulse[date]
             days.append(day)
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
             date = next

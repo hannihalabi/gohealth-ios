@@ -176,9 +176,11 @@ struct SleepDetailView: View {
         }
         let pulse = pulse(night).map(\.bpm)
         var vitals: [SleepVital] = []
-        if let average = mean(pulse), let lowest = pulse.min() {
-            vitals.append(SleepVital(title: "Puls · lägst \(Int(lowest.rounded()))", value: "\(Int(average.rounded()))", unit: "slag/min",
-                                     symbol: "heart.fill", color: BalancePalette.restingHeartRate))
+        // The same value as everywhere else; a night with too few readings for it still shows their mean.
+        let nightPulse = health.restingPulse().night[Calendar.current.startOfDay(for: night.wakeDay)]
+        if let average = nightPulse ?? mean(pulse), let lowest = pulse.min() {
+            vitals.append(SleepVital(title: "Vp(natt) · lägst \(Int(lowest.rounded()))", value: "\(Int(average.rounded()))", unit: "slag/min",
+                                     symbol: "heart.fill", color: BalancePalette.pulse(.night)))
         }
         if let hrv = nightly("hrv") {
             vitals.append(SleepVital(title: "HRV", value: "\(Int(hrv.rounded()))", unit: "ms", symbol: "waveform.path.ecg", color: BalancePalette.recovery))

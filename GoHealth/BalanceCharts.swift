@@ -15,6 +15,11 @@ enum BalancePalette {
     static let recovery = Color(red: 0.0, green: 0.62, blue: 0.58)
     static let restingHeartRate = Color(red: 0.91, green: 0.22, blue: 0.43)
 
+    /// The night's resting pulse in the blue of deep sleep, the day's in the pulse's red.
+    static func pulse(_ kind: RestingPulse) -> Color {
+        kind == .night ? Color(red: 0.29, green: 0.33, blue: 0.72) : restingHeartRate
+    }
+
     static func signal(_ part: RecoveryScore.Part) -> Color {
         switch part {
         case .hrv: recovery

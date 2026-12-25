@@ -6,7 +6,7 @@ enum NutritionSamples {
     private struct Food {
         let name: String
         let group: FoodGroup
-        /// Per 100 g, in the order of NutrientKind.allCases.
+        /// Per 100 g, in the order of NutrientKind.allCases; alcohol and caffeine, last, only where there is any.
         let per100: [Double]
 
         func item(_ grams: Double, _ portion: String) -> MealAnalysis.Item {
@@ -17,7 +17,7 @@ enum NutritionSamples {
     }
 
     // energy, protein, carbohydrate, fat, saturated, fibre, free sugar, salt, omega-3,
-    // A, D, E, K, C, B1, B2, B3, B6, folate, B12, Ca, Fe, Mg, Zn, K, P, Se, I
+    // A, D, E, K, C, B1, B2, B3, B6, folate, B12, Ca, Fe, Mg, Zn, K, P, Se, I, alcohol, caffeine
     private static let porridge = Food(name: "Havregrynsgröt", group: .potatoGrains, per100: [
         62, 2.2, 9.7, 1.2, 0.2, 1.7, 0, 0.25, 0.02, 0, 0, 0.1, 0.3, 0, 0.08, 0.02, 0.9, 0.02, 5, 0, 9, 0.7, 23, 0.6, 63, 68, 0.5, 10])
     private static let milk = Food(name: "Mellanmjölk", group: .dairy, per100: [
@@ -37,7 +37,9 @@ enum NutritionSamples {
     private static let juice = Food(name: "Apelsinjuice", group: .drinks, per100: [
         45, 0.7, 10, 0.2, 0, 0.3, 8.5, 0, 0.01, 5, 0, 0.1, 0.1, 40, 0.08, 0.02, 0.4, 0.05, 25, 0, 10, 0.1, 10, 0.05, 180, 15, 0.1, 0])
     private static let coffee = Food(name: "Kaffe med mjölk", group: .drinks, per100: [
-        8, 0.5, 0.7, 0.2, 0.1, 0, 0, 0.01, 0, 2, 0.1, 0, 0.2, 0, 0, 0.1, 0.8, 0, 2, 0.04, 15, 0.05, 8, 0.03, 100, 10, 0.1, 2])
+        8, 0.5, 0.7, 0.2, 0.1, 0, 0, 0.01, 0, 2, 0.1, 0, 0.2, 0, 0, 0.1, 0.8, 0, 2, 0.04, 15, 0.05, 8, 0.03, 100, 10, 0.1, 2, 0, 45])
+    private static let wine = Food(name: "Rödvin", group: .drinks, per100: [
+        80, 0.1, 2.5, 0, 0, 0, 0.3, 0.01, 0, 0, 0, 0, 0.4, 0, 0, 0.03, 0.2, 0.05, 1, 0, 8, 0.5, 11, 0.1, 115, 20, 0, 0, 10, 0])
     private static let salmon = Food(name: "Ugnsbakad lax", group: .fishSeafood, per100: [
         210, 22, 0, 13, 2.5, 0, 0, 0.15, 2.3, 15, 7, 3, 0.5, 0, 0.2, 0.1, 12, 0.6, 25, 3.2, 12, 0.3, 28, 0.4, 360, 250, 25, 15])
     private static let potato = Food(name: "Kokt potatis", group: .potatoGrains, per100: [
@@ -117,6 +119,9 @@ enum NutritionSamples {
     private static let meatballDinner = Plate(title: "Köttbullar med potatismos och lingon", items: [
         meatballs.item(150, "ca 10 köttbullar"), mash.item(200, "ca 2,5 dl"), creamSauce.item(70, "ca 0,7 dl"),
         lingon.item(30, "2 msk")], confidence: .medium, notes: "Såsens fetthalt är svår att bedöma.")
+    private static let wineDinner = Plate(title: "Köttbullar med potatismos och ett glas vin", items: [
+        meatballs.item(150, "ca 10 köttbullar"), mash.item(200, "ca 2,5 dl"), creamSauce.item(70, "ca 0,7 dl"),
+        lingon.item(30, "2 msk"), wine.item(150, "1 glas, 15 cl")], confidence: .medium)
     private static let shrimpSandwich = Plate(title: "Räksmörgås med ägg", items: [
         bread.item(50, "1 tjock skiva"), shrimp.item(100, "ca 1,5 dl"), egg.item(30, "Ett halvt ägg"),
         salad.item(40, "Sallad och gurka"), mayonnaise.item(15, "1 msk")])
@@ -129,24 +134,38 @@ enum NutritionSamples {
     private static let eveningSandwich = Plate(title: "Ostsmörgås och ett glas mjölk", items: [
         bread.item(40, "1 skiva"), spread.item(5, "Tunt lager"), cheese.item(20, "2 skivor"), milk.item(200, "1 glas")])
 
-    /// Two weeks, today first: this week leans towards fish, soup and legumes, the week before towards meatballs,
-    /// pasta and buns, so the comparison has something to show.
+    /// Three weeks, today first: this week leans towards fish, soup and legumes, the weeks before towards meatballs,
+    /// pasta and buns, so the comparison has something to show. Some dinners have a glass of wine, and the test
+    /// profile's pulse and sleep show it the night after.
     private static let days: [[Plate?]] = [
         [porridgeBreakfast, soupLunch, appleSnack, salmonDinner, eveningSandwich],
-        [yoghurtBreakfast, chickenLunch, bananaSnack, chickpeaDinner, eveningSandwich],
+        [yoghurtBreakfast, chickenLunch, bananaSnack, wineDinner, eveningSandwich],
         [sandwichBreakfast, pastaLunch, appleSnack, salmonDinner, eveningSandwich],
         [porridgeBreakfast, chickenLunch, nil, shrimpSandwich, eveningSandwich],
-        [yoghurtBreakfast, soupLunch, appleSnack, meatballDinner, nil],
+        [yoghurtBreakfast, soupLunch, appleSnack, chickpeaDinner, nil],
         [porridgeBreakfast, chickenLunch, bunSnack, salmonDinner, eveningSandwich],
         [sandwichBreakfast, soupLunch, appleSnack, chickpeaDinner, eveningSandwich],
         [juiceBreakfast, pastaLunch, bunSnack, meatballDinner, nil],
-        [yoghurtBreakfast, chickenLunch, bunSnack, meatballDinner, nil],
+        [yoghurtBreakfast, chickenLunch, bunSnack, wineDinner, nil],
         [juiceBreakfast, pastaLunch, nil, shrimpSandwich, eveningSandwich],
-        [porridgeBreakfast, pastaLunch, bunSnack, meatballDinner, nil],
+        [porridgeBreakfast, pastaLunch, bunSnack, wineDinner, eveningSandwich],
         [juiceBreakfast, chickenLunch, bunSnack, meatballDinner, nil],
         [yoghurtBreakfast, pastaLunch, bunSnack, salmonDinner, nil],
-        [juiceBreakfast, pastaLunch, nil, meatballDinner, nil]
+        [juiceBreakfast, pastaLunch, nil, wineDinner, nil],
+        [porridgeBreakfast, soupLunch, bunSnack, chickpeaDinner, eveningSandwich],
+        [yoghurtBreakfast, chickenLunch, nil, wineDinner, eveningSandwich],
+        [sandwichBreakfast, pastaLunch, appleSnack, meatballDinner, nil],
+        [porridgeBreakfast, chickenLunch, bunSnack, salmonDinner, nil],
+        [juiceBreakfast, soupLunch, appleSnack, wineDinner, eveningSandwich],
+        [yoghurtBreakfast, pastaLunch, bananaSnack, meatballDinner, nil],
+        [porridgeBreakfast, chickenLunch, bunSnack, shrimpSandwich, eveningSandwich],
+        [sandwichBreakfast, pastaLunch, nil, wineDinner, nil]
     ]
+
+    /// Whether the test profile had wine with dinner that many days ago.
+    static func hadWine(daysAgo: Int) -> Bool {
+        days.indices.contains(daysAgo) && days[daysAgo].contains { $0?.items.contains { $0.nutrients[.alcohol] > 0 } == true }
+    }
 
     /// Breakfast, lunch, an afternoon snack, dinner and an evening sandwich, in minutes after midnight.
     private static let times = [460, 730, 920, 1110, 1270]

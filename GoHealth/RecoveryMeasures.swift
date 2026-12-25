@@ -17,7 +17,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .sleep: "Sömn i snitt"
         case .rem: "REMavg"
         case .breathing: "Andning"
-        case .restingPulse: "Vilopuls"
+        case .restingPulse: "Vp(natt)"
         case .hrv: "HRV"
         case .calm: "LPₘ"
         }
@@ -28,6 +28,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         switch self {
         case .rem: "REM-sömn i snitt"
         case .calm: "Minuter med låg puls"
+        case .restingPulse: "Vilopuls på natten"
         default: title
         }
     }
@@ -41,7 +42,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .sleep: "Hypotalamus växlar mellan sömn och vakenhet. Vuxna behöver minst sju timmar per natt."
         case .rem: "REM styrs från hjärnstammen. Då drömmer du och hjärnan bearbetar känslor och minnen."
         case .breathing: "Andningen styrs från hjärnstammen. Snabbare andning än ditt normala kan bero på belastning eller en infektion på väg."
-        case .restingPulse: "Hjärnstammen bromsar hjärtat i vila. Högre vilopuls än ditt normala kan bero på för lite återhämtning."
+        case .restingPulse: "Snittpulsen medan du sover. Hjärnstammen bromsar hjärtat på natten. Högre än ditt normala kan bero på sen mat, alkohol, stress eller en infektion på väg."
         case .hrv: "Vagusnerven är kroppens broms. HRV under ditt normala tyder på att kroppen inte har återhämtat sig helt."
         case .calm: "Vagusnerven är kroppens broms. LPₘ är minuterna per dag med puls mellan 40 och 70."
         }

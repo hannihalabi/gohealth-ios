@@ -66,6 +66,10 @@
 		EC0AA4000000000000000001 /* SleepNightView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA4000000000000000002 /* SleepNightView.swift */; };
 		EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AA5000000000000000002 /* SleepNightsView.swift */; };
 		EC0AB1000000000000000001 /* RemSleep.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB1000000000000000002 /* RemSleep.swift */; };
+		A1C0DE000000000000005101 /* RestingPulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000005102 /* RestingPulse.swift */; };
+		A1C0DE000000000000005103 /* MealNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000005104 /* MealNights.swift */; };
+		A1C0DE000000000000005105 /* RestingPulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000005106 /* RestingPulseView.swift */; };
+		A1C0DE000000000000005107 /* MealNightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000005108 /* MealNightsView.swift */; };
 		EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB2000000000000000002 /* SleepRemPanel.swift */; };
 		EC0AB3000000000000000001 /* Journeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB3000000000000000002 /* Journeys.swift */; };
 		EC0AB4000000000000000001 /* RouteDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0AB4000000000000000002 /* RouteDemo.swift */; };
@@ -163,6 +167,10 @@
 		EC0AA4000000000000000002 /* SleepNightView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightView.swift; sourceTree = "<group>"; };
 		EC0AA5000000000000000002 /* SleepNightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNightsView.swift; sourceTree = "<group>"; };
 		EC0AB1000000000000000002 /* RemSleep.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemSleep.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000005102 /* RestingPulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestingPulse.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000005104 /* MealNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealNights.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000005106 /* RestingPulseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestingPulseView.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000005108 /* MealNightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealNightsView.swift; sourceTree = "<group>"; };
 		EC0AB2000000000000000002 /* SleepRemPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepRemPanel.swift; sourceTree = "<group>"; };
 		EC0AB3000000000000000002 /* Journeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Journeys.swift; sourceTree = "<group>"; };
 		EC0AB4000000000000000002 /* RouteDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteDemo.swift; sourceTree = "<group>"; };
@@ -290,6 +298,10 @@
 				EC0AA4000000000000000002 /* SleepNightView.swift */,
 				EC0AA5000000000000000002 /* SleepNightsView.swift */,
 				EC0AB1000000000000000002 /* RemSleep.swift */,
+				A1C0DE000000000000005102 /* RestingPulse.swift */,
+				A1C0DE000000000000005104 /* MealNights.swift */,
+				A1C0DE000000000000005106 /* RestingPulseView.swift */,
+				A1C0DE000000000000005108 /* MealNightsView.swift */,
 				EC0AB2000000000000000002 /* SleepRemPanel.swift */,
 				EC0AB3000000000000000002 /* Journeys.swift */,
 				EC0AB4000000000000000002 /* RouteDemo.swift */,
@@ -513,6 +525,10 @@
 				EC0AA4000000000000000001 /* SleepNightView.swift in Sources */,
 				EC0AA5000000000000000001 /* SleepNightsView.swift in Sources */,
 				EC0AB1000000000000000001 /* RemSleep.swift in Sources */,
+				A1C0DE000000000000005101 /* RestingPulse.swift in Sources */,
+				A1C0DE000000000000005103 /* MealNights.swift in Sources */,
+				A1C0DE000000000000005105 /* RestingPulseView.swift in Sources */,
+				A1C0DE000000000000005107 /* MealNightsView.swift in Sources */,
 				EC0AB2000000000000000001 /* SleepRemPanel.swift in Sources */,
 				EC0AB3000000000000000001 /* Journeys.swift in Sources */,
 				EC0AB4000000000000000001 /* RouteDemo.swift in Sources */,
@@ -603,7 +619,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 51;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -683,7 +699,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 51;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

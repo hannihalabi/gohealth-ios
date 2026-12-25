@@ -100,6 +100,14 @@ final class HealthStore: ObservableObject {
         return value
     }
 
+    /// Vp(natt) and Vp(dag) of every day in the last year, worked out from the pulse and the nights.
+    func restingPulse() -> RestingPulseDays {
+        keep("resting pulse") {
+            RestingPulseLog.make(newestFirst: heartRateHistory, nights: sleepNights, now: .now, calendar: .current,
+                                 date: \.date, bpm: \.beatsPerMinute)
+        }
+    }
+
     /// The pulse readings from `start` up to `end`, newest first.
     func pulse(from start: Date, to end: Date) -> [PulseSample] {
         PulseHistory.slice(heartRateHistory, from: start, to: end, date: \.date)
@@ -279,8 +287,9 @@ final class HealthStore: ObservableObject {
             let scale = recent ? (offset < 8 ? 0.9 : 1.04) + swing * 0.05 : 1.0 + swing * 0.05 + noise * 0.04
             // How many of the five cycles are slept.
             let restless = 0.5 - 0.5 * cos(Double(yearDay) / 365 * 4 * .pi)
+            // The night after a dinner with wine is a cycle shorter.
             let cycles = recent
-                ? (offset % 9 == 6 ? 3 : offset % 7 == 4 ? 4 : 5)
+                ? (offset % 9 == 6 ? 3 : offset % 7 == 4 || NutritionSamples.hadWine(daysAgo: offset + 1) ? 4 : 5)
                 : (noise > 0.96 - restless * 1.1 ? 3 : noise > 0.70 - restless * 1.2 ? 4 : 5)
             var segments: [SleepSegment] = []
             func add(_ minutes: Double, _ stage: SleepStage) {
@@ -398,6 +407,13 @@ final class HealthStore: ObservableObject {
         let sessions = Dictionary(grouping: workouts.filter { $0.start != nil && $0.minutes != nil }) {
             calendar.startOfDay(for: $0.start!)
         }
+        // The nights as they were slept, oldest first; the pulse is a little higher in those after a dinner with wine.
+        let nights = sleepNights.reversed().compactMap { night -> (start: Date, end: Date, rise: Double)? in
+            guard let start = night.mainSleep.first?.start, let end = night.mainSleep.last?.end else { return nil }
+            let back = calendar.dateComponents([.day], from: night.wakeDay, to: calendar.startOfDay(for: now)).day ?? 0
+            return (start, end, NutritionSamples.hadWine(daysAgo: back + 1) ? 6 : 0)
+        }
+        var night = 0
         var readings: [HeartRateReading] = []
         readings.reserveCapacity(62_000)
         for back in stride(from: 364, through: 0, by: -1) {
@@ -412,9 +428,13 @@ final class HealthStore: ObservableObject {
                 let hour = time.timeIntervalSince(start) / 3600
                 let seconds = time.timeIntervalSince1970
                 let jitter = sin(seconds / 97) * 3 + sin(seconds / 31) * 2 + sin(seconds / 7.3) * 1.5
-                var bpm = hour < 6.5 || hour >= 23
-                    ? 55 + jitter * 0.6
+                while night < nights.count, nights[night].end <= time { night += 1 }
+                let asleep = night < nights.count && nights[night].start <= time
+                var bpm = asleep
+                    ? 54 + nights[night].rise + 1.5 * sin(Double(back) * 2.3) + jitter * 0.6
                     : 74 + 8 * sin((hour - 9) / 14 * .pi) + jitter * 1.6
+                // An evening hour in the sofa.
+                if !asleep && (20.5..<21.5).contains(hour) { bpm = 62 + sin(Double(back) * 1.7) + jitter * 0.5 }
                 if workday && (7.75..<8.0).contains(hour) { bpm = 116 + jitter }
                 for workout in today {
                     guard let begin = workout.start, let minutes = workout.minutes else { continue }

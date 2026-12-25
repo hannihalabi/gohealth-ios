@@ -356,7 +356,12 @@ private final class GoHealthAccount: ObservableObject {
             let media_type = "image/jpeg"
             let hint: String?
         }
-        let token = try await imagingAccessToken(for: accountID)
+        let token: String
+        do {
+            token = try await imagingAccessToken(for: accountID)
+        } catch is AuthError {
+            throw MealAnalysisError.signedOut
+        }
         do {
             let analysis = try await client.functions.invoke(
                 "analyze-meal",

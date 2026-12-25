@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 51, date: "2026-12-25", title: "Måltidsbilder, Vp(natt) och Vp(dag)", changes: [
+            "Analysen av måltidsbilder är ombyggd. Svarar inte den första AI-modellen tar en andra vid, bilden finns kvar om något går fel, och felen säger vad du kan göra.",
+            "En bild från biblioteket får den tid då den togs, så gårdagens middag hamnar på gårdagen. Analysen räknar nu också alkohol och koffein.",
+            "Vilopuls är nu två värden: Vp(natt), snittpulsen medan du sover, och Vp(dag), den lugnaste halvtimmen medan du är vaken.",
+            "Nytt under Intag: Kosten och natten. Maten jämförs med sömnen och Vp(natt) natten efter, och efter 14 nätter visas de mönster som håller.",
+        ]),
         AppRelease(build: 50, date: "2026-12-25", title: "AI-analys: nivåer för sömnen", changes: [
             "Sömnen bedöms i tre nivåer: bra från 7 timmar, på gränsen från 6 och behöver förbättras under 6.",
             "REM och djupsömn är bra eller på gränsen. Forskningen säger inte säkert vad som är för lite.",

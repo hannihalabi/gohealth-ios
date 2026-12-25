@@ -52,9 +52,9 @@ struct PulseDayPanel: View {
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let samples = health.pulse(from: start, to: end.addingTimeInterval(PulseZones.reach))
         let day = PulseMinutesLog.day(start, samples, zones: zones, calendar: calendar)
-        // The day's resting pulse from Apple Hälsa, never above the lowest reading the day has so far.
-        let resting = [health.restingHeartRateHistory.first { calendar.isDate($0.date, inSameDayAs: start) }?.beatsPerMinute,
-                       day.lowest].compactMap { $0 }.min()
+        // The night that ended this morning, and the day's calmest half hour.
+        let resting = health.restingPulse()
+        let nightPulse = resting.night[start], dayPulse = resting.day[start]
         let workouts = health.workouts.filter { workout in
             workout.start.map { calendar.isDate($0, inSameDayAs: start) } ?? false
         }
@@ -82,7 +82,7 @@ struct PulseDayPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 ZStack {
-                    chart(day, from: start, to: end, base: resting ?? 60, workouts: workouts)
+                    chart(day, from: start, to: end, base: [nightPulse, dayPulse, day.lowest].compactMap { $0 }.min() ?? 60, workouts: workouts)
                         .scaleEffect(x: lens.map { 1 + (1 / $0.width - 1) * zoom } ?? 1, anchor: lens?.anchor ?? .center)
                         .animation(.easeOut(duration: zoom > 0 ? 0.28 : 0.4)) { $0.opacity(zoom > 0 ? 0 : 1) }
                         .allowsHitTesting(zoom == 0)
@@ -98,9 +98,16 @@ struct PulseDayPanel: View {
 
                 let detail = open == nil ? day : session ?? day
                 HStack(spacing: 8) {
-                    stat((open == nil ? resting : detail.mean).map { "\(Int($0.rounded()))" } ?? "–", "slag/min",
-                         open == nil ? "Vilo" : "Snitt")
-                    stat(detail.peak.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Hög")
+                    if open == nil {
+                        stat(nightPulse.map { "\(Int($0.rounded()))" } ?? "–", "", RestingPulse.night.title,
+                             color: BalancePalette.pulse(.night), spoken: RestingPulse.night.spoken)
+                        stat(dayPulse.map { "\(Int($0.rounded()))" } ?? "–", "", RestingPulse.day.title,
+                             color: BalancePalette.pulse(.day), spoken: RestingPulse.day.spoken)
+                        stat(detail.peak.map { "\(Int($0.rounded()))" } ?? "–", "", "Hög", spoken: "Högsta puls")
+                    } else {
+                        stat(detail.mean.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Snitt")
+                        stat(detail.peak.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Hög")
+                    }
                     stat("\(Int(detail.pulseMinutes.rounded()))", "min", "HPₘ", color: DailyGoalPage.pulse.main)
                 }
                 // Move as one while the chart grows, their numbers rolling in place.
@@ -364,7 +371,8 @@ struct PulseDayPanel: View {
         .accessibilityLabel("\(lens.workout.title), visa pulsen under passet")
     }
 
-    private func stat(_ value: String, _ unit: String, _ title: String, color: Color = GoalStyle.ink) -> some View {
+    private func stat(_ value: String, _ unit: String, _ title: String, color: Color = GoalStyle.ink,
+                      spoken: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             (Text(value).font(.title3.weight(.bold)).foregroundColor(color)
                 + Text(" \(unit)").font(.caption2.weight(.semibold)).foregroundColor(.secondary))
@@ -379,7 +387,8 @@ struct PulseDayPanel: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(spoken ?? title), \(value) \(unit.isEmpty ? "slag per minut" : unit)")
     }
 
     // MARK: Zones

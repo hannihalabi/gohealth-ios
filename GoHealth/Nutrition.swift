@@ -34,6 +34,9 @@ enum NutrientKind: String, CaseIterable, Codable, Identifiable {
     case phosphorus = "phosphorus_mg"
     case selenium = "selenium_ug"
     case iodine = "iodine_ug"
+    /// Not nutrients to reach, but what a meal can bring that shows in the night after.
+    case alcohol = "alcohol_g"
+    case caffeine = "caffeine_mg"
 
     var id: String { rawValue }
 
@@ -75,6 +78,8 @@ enum NutrientKind: String, CaseIterable, Codable, Identifiable {
         case .phosphorus: "Fosfor"
         case .selenium: "Selen"
         case .iodine: "Jod"
+        case .alcohol: "Alkohol"
+        case .caffeine: "Koffein"
         }
     }
 
@@ -109,16 +114,18 @@ enum NutrientKind: String, CaseIterable, Codable, Identifiable {
         case .phosphorus: "P"
         case .selenium: "Se"
         case .iodine: "I"
+        case .alcohol: "Alk"
+        case .caffeine: "Koff"
         }
     }
 
     var unit: String {
         switch self {
         case .energy: "kcal"
-        case .protein, .carbohydrate, .fat, .saturatedFat, .fiber, .freeSugar, .salt, .omega3: "g"
+        case .protein, .carbohydrate, .fat, .saturatedFat, .fiber, .freeSugar, .salt, .omega3, .alcohol: "g"
         case .vitaminA, .vitaminD, .vitaminK, .folate, .vitaminB12, .selenium, .iodine: "µg"
         case .vitaminE, .vitaminC, .thiamin, .riboflavin, .niacin, .vitaminB6, .calcium, .iron, .magnesium, .zinc,
-             .potassium, .phosphorus: "mg"
+             .potassium, .phosphorus, .caffeine: "mg"
         }
     }
 
@@ -153,6 +160,8 @@ enum NutrientKind: String, CaseIterable, Codable, Identifiable {
         case .phosphorus: "Bygger skelett och tänder tillsammans med kalcium."
         case .selenium: "Ingår i kroppens försvar mot oxidation och i sköldkörtelns hormoner."
         case .iodine: "Behövs för sköldkörtelns hormoner, som styr ämnesomsättningen."
+        case .alcohol: "Höjer pulsen under natten och gör sömnen ytligare, mer ju större mängden är."
+        case .caffeine: "Gör dig piggare. Halva mängden kan finnas kvar i kroppen efter två till tio timmar."
         }
     }
 
@@ -187,6 +196,8 @@ enum NutrientKind: String, CaseIterable, Codable, Identifiable {
         case .phosphorus: "Mejeriprodukter, kött, fisk, ägg och fullkorn."
         case .selenium: "Fisk, skaldjur, ägg, kött och pasta av durumvete."
         case .iodine: "Joderat salt, mjölk, fil, ägg, fisk och skaldjur."
+        case .alcohol: "Vin, öl, cider och sprit."
+        case .caffeine: "Kaffe, te, cola, energidryck och mörk choklad."
         }
     }
 
@@ -464,7 +475,12 @@ enum MealAnalysisError: LocalizedError, Equatable {
     case quotaExceeded
     case declined
     case busy
+    /// No answer within the time the server or the phone waits.
+    case tooSlow
     case rejectedImage
+    /// The photo is not on the phone and could not be fetched from iCloud.
+    case missingPhoto
+    case signedOut
     case offline
     case unavailable
 
@@ -474,9 +490,40 @@ enum MealAnalysisError: LocalizedError, Equatable {
         case 429: self = .quotaExceeded
         case 422: self = .declined
         case 503: self = .busy
-        case 400: self = .rejectedImage
+        case 504: self = .tooSlow
+        case 400, 413: self = .rejectedImage
+        case 401: self = .signedOut
         default: self = .unavailable
         }
+    }
+
+    /// From whatever stopped the analysis; nil when it was called off.
+    init?(_ error: Error) {
+        switch error {
+        case let error as MealAnalysisError: self = error
+        case is CancellationError: return nil
+        case let error as URLError:
+            switch error.code {
+            case .cancelled: return nil
+            case .timedOut: self = .tooSlow
+            case .userAuthenticationRequired: self = .signedOut
+            default: self = .offline
+            }
+        default: self = .unavailable
+        }
+    }
+
+    /// Whether the same photo can go better in a while.
+    var isWorthRetrying: Bool {
+        switch self {
+        case .busy, .tooSlow, .missingPhoto, .offline, .unavailable, .declined: true
+        case .notFood, .quotaExceeded, .rejectedImage, .signedOut: false
+        }
+    }
+
+    /// Whether a few words about the food can help where the photo did not.
+    var describingHelps: Bool {
+        if case .notFood = self { true } else { false }
     }
 
     var errorDescription: String? {
@@ -486,10 +533,38 @@ enum MealAnalysisError: LocalizedError, Equatable {
         case .quotaExceeded: "Du har analyserat 40 måltider det senaste dygnet. Försök igen senare."
         case .declined: "Bilden kunde inte analyseras. Prova en annan bild."
         case .busy: "Analysen är tillfälligt överbelastad. Försök igen om en stund."
+        case .tooSlow: "Analysen tog för lång tid. Bilden finns kvar, så försök igen."
         case .rejectedImage: "Bilden kunde inte läsas. Prova att ta en ny bild."
+        case .missingPhoto: "Bilden kunde inte hämtas. Ligger den i iCloud behövs internet. Försök igen eller välj en annan bild."
+        case .signedOut: "Din inloggning har gått ut. Logga ut och in igen i GoHealth och försök sedan på nytt."
         case .offline: "Ingen anslutning. Kontrollera internet och försök igen."
         case .unavailable: "Analysen är inte tillgänglig just nu. Försök igen senare."
         }
+    }
+}
+
+/// When a photo was taken, from the camera's own mark in it, so yesterday's dinner chosen today lands on yesterday.
+enum MealPhotoTime {
+    /// `text` is EXIF's "2026:12:24 18:32:10" in the time where the photo was taken; `offset` its "+01:00", when there is
+    /// one. nil for a photo without a time, or with one that is after `now` or more than a year back: a camera that was
+    /// never set.
+    static func parse(_ text: String?, offset: String?, now: Date, timeZone: TimeZone = .current) -> Date? {
+        guard let text else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.isLenient = false
+        var date: Date?
+        if let offset, !offset.isEmpty {
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+            date = formatter.date(from: text + offset)
+        }
+        if date == nil {
+            formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            date = formatter.date(from: text)
+        }
+        guard let date, date <= now.addingTimeInterval(60), date > now.addingTimeInterval(-365 * 86_400) else { return nil }
+        return min(date, now)
     }
 }
 
@@ -561,6 +636,10 @@ struct NutritionReference: Equatable {
         case .phosphorus: .atLeast(age <= 24 ? 550 : 520)
         case .selenium: .atLeast(pick([75, 75, 75, 75], [90, 90, 90, 85]))
         case .iodine: .atLeast(150)
+        // NNR 2023 finds no safe amount of alcohol; for the few who drink, a small glass a day is the most here.
+        case .alcohol: .atMost(10)
+        // EFSA 2015: up to 400 mg a day is safe for adults.
+        case .caffeine: .atMost(400)
         }
     }
 

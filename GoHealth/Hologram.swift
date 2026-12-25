@@ -188,7 +188,8 @@ struct HologramTag: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: alignment, spacing: 1) {
-                Text(title.uppercased())
+                // Vp(natt) and Vp(dag) are written just so.
+                Text(title.hasPrefix("Vp(") ? title : title.uppercased())
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(active ? color : Color.secondary)

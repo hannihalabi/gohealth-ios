@@ -13,6 +13,9 @@ struct NutritionDashboard: View {
     let reference: NutritionReference
     /// The sensor's readings, for a meal's glucose answer.
     var glucose: GlucoseLog? = nil
+    /// The nights and Vp(natt), to put beside the food of the day before.
+    var nights: [SleepNight] = []
+    var nightPulse: [Date: Double] = [:]
     /// False when the profile lacks sex or age and the values are for an average adult.
     var personalReference = true
     var isBeta = false
@@ -20,6 +23,14 @@ struct NutritionDashboard: View {
     let analyze: (Data, String?) async throws -> MealAnalysis
 
     private struct MealSelection: Identifiable { let id: UUID }
+
+    /// What Kosten och natten is worked out from.
+    private struct NightInputs: Equatable {
+        let meals: [Meal]
+        let nights: [SleepNight]
+        let pulse: [Date: Double]
+        let reference: NutritionReference
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown: CGFloat = 0
@@ -32,6 +43,8 @@ struct NutritionDashboard: View {
     @State private var showsAllDH4 = false
     @State private var showsDH4Content = false
     @State private var span = NutritionSpan.week
+    /// Worked out away from the page, when the meals or the nights change.
+    @State private var mealNights: MealNights?
     /// How far today's DH4 has grown into the wheel, 0 to 1: it plays after the patient answers yes.
     @State private var dh4Fill: CGFloat = 1
     /// False while the wheel fills, so the count changes when the wedges have grown.
@@ -55,6 +68,7 @@ struct NutritionDashboard: View {
                 dh4Panel(log)
             } else {
                 todayPanel(log)
+                if let mealNights { MealNightsPanel(mealNights: mealNights, now: now) }
                 nutrientPanel(log)
                 dh4Panel(log)
                 limitsPanel(log)
@@ -65,6 +79,13 @@ struct NutritionDashboard: View {
             footnote
         }
         .onDisappear { dh4Task?.cancel() }
+        .task(id: NightInputs(meals: store.meals, nights: nights, pulse: nightPulse, reference: reference)) {
+            let meals = store.meals, nights = nights, pulse = nightPulse, reference = reference
+            let found = await Task.detached(priority: .userInitiated) {
+                MealNights.make(meals: meals, nights: nights, pulse: pulse, reference: reference, calendar: .current)
+            }.value
+            if !Task.isCancelled { mealNights = found }
+        }
         .sensoryFeedback(.success, trigger: dh4Counted) { _, counted in counted }
         .onAppear {
             store.load()
@@ -120,7 +141,8 @@ struct NutritionDashboard: View {
     private var introSteps: [(title: String, detail: String, symbol: String)] {
         [("Fotografera måltiden", "AI uppskattar vad som finns på tallriken och näringen i varje del.", "camera.viewfinder"),
          ("Justera och spara", "Ändra portioner eller ta bort det som inte stämmer innan du sparar.", "slider.horizontal.3"),
-         ("Följ veckan", "Se vitaminer och mineraler mot rekommendationerna, och veckan mot förra veckan.", "chart.bar.xaxis")]
+         ("Följ veckan", "Se vitaminer och mineraler mot rekommendationerna, och veckan mot förra veckan.", "chart.bar.xaxis"),
+         ("Se vad natten säger", "Efter två veckor jämförs maten med din sömn och Vp(natt), pulsen medan du sover.", "moon")]
     }
 
     private var loadFailedPanel: some View {

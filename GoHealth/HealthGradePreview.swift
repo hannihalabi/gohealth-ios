@@ -29,14 +29,14 @@ private enum HealthGrade: String, CaseIterable {
                 .init(title: "Blodproverna ligger inom referens",
                       detail: "Blodvärdena är inom referensintervallen. Utan blodprover med bra resultat går det inte att få A."),
                 .init(title: "Toppnivå månad efter månad",
-                      detail: "Låg och stabil vilopuls, hög pulsvariation, jämn sömn och regelbunden rörelse över hela perioden.")
+                      detail: "Låg och stabil Vp(natt), hög pulsvariation, jämn sömn och regelbunden rörelse över hela perioden.")
             ]
         case .b:
             [
                 .init(title: "Mer rörelse, ojämn sömn",
                       detail: "Stegen har blivit fler över året, medan den genomsnittliga sömntiden varierar mellan månaderna."),
-                .init(title: "Stabil vilopuls, varierande aktivitet",
-                      detail: "Vilopulsen följer det vanliga mönstret. Aktiva veckor varvas med lugnare veckor.")
+                .init(title: "Stabil Vp(natt), varierande aktivitet",
+                      detail: "Vp(natt) följer det vanliga mönstret. Aktiva veckor varvas med lugnare veckor.")
             ]
         case .c:
             [
@@ -49,13 +49,13 @@ private enum HealthGrade: String, CaseIterable {
             [
                 .init(title: "Sömn och aktivitet har minskat samtidigt",
                       detail: "Både sömntiden och den vardagliga rörelsen ligger under de egna tidigare nivåerna i flera veckor."),
-                .init(title: "Vilopuls och pulsvariation har förändrats",
-                      detail: "Vilopulsen ligger högre och pulsvariationen lägre än vanligt under samma period.")
+                .init(title: "Vp(natt) och pulsvariation har förändrats",
+                      detail: "Vp(natt) ligger högre och pulsvariationen lägre än vanligt under samma period.")
             ]
         case .e:
             [
                 .init(title: "Flera områden har försämrats",
-                      detail: "Sömn, vilopuls och aktivitet ligger tydligt under dina tidigare nivåer under en längre period."),
+                      detail: "Sömn, Vp(natt) och aktivitet ligger tydligt under dina tidigare nivåer under en längre period."),
                 .init(title: "Värden att ta upp med vården",
                       detail: "Flera blodvärden ligger utanför referensintervallen. Vårdteamet kan hjälpa dig vidare.")
             ]
@@ -234,7 +234,7 @@ private enum HealthGradeSource: CaseIterable {
     var title: String {
         switch self {
         case .sleep: "Sömn"
-        case .pulse: "Vilopuls"
+        case .pulse: "Vp(natt)"
         case .breathing: "Andningsfrekvens"
         case .activity: "Fysisk aktivitet"
         case .nutrition: "Kost"
@@ -249,7 +249,7 @@ private enum HealthGradeSource: CaseIterable {
     var hudTitle: String {
         switch self {
         case .sleep: "Sömn"
-        case .pulse: "Vilopuls"
+        case .pulse: "Vp(natt)"
         case .breathing: "Andning"
         case .activity: "Aktivitet"
         case .nutrition: "Kost"
@@ -265,7 +265,7 @@ private enum HealthGradeSource: CaseIterable {
     var measures: String {
         switch self {
         case .sleep: "Hur länge du sover, när du somnar och hur jämn rytmen är."
-        case .pulse: "Vilopulsen dag för dag, jämfört med din egen normalnivå."
+        case .pulse: "Snittpulsen medan du sover, natt för natt, jämfört med din egen normalnivå."
         case .recovery: "Pulsvariationen, ett mått på hur väl kroppen återhämtar sig."
         case .breathing: "Antal andetag per minut medan du sover."
         case .activity: "Steg, aktiva minuter och hur regelbundet du rör dig."
@@ -457,7 +457,7 @@ private struct HealthGradeReport {
             recovery = [56, 58, 55, 59, 60, 58, 62]
             diet = [68, 71, 70, 74, 73, 77, 78]
             values = ("6,9", "59", "15,2", "9 430", "58")
-            summary = "I exemplet har du rört dig mer under veckan. Sömn och vilopuls har legat jämnt."
+            summary = "I exemplet har du rört dig mer under veckan. Sömn och Vp(natt) har legat jämnt."
         case .month:
             sleep = [7.2, 7.0, 7.1, 6.9, 6.8, 7.0, 6.9, 6.7, 6.9, 6.8]
             pulse = [62, 61, 61, 60, 61, 60, 59, 60, 59, 59]
@@ -511,7 +511,7 @@ private struct HealthGradeReport {
                 .init(source: .sleep, value: "\(values.sleep) tim", short: "\(values.sleep) tim",
                       context: "Per natt i snitt", trend: sleep),
                 .init(source: .pulse, value: "\(values.pulse) slag/min", short: "\(values.pulse) slag/min",
-                      context: "Vilopuls i snitt", trend: pulse),
+                      context: "Vp(natt) i snitt", trend: pulse),
                 .init(source: .breathing, value: "\(values.breathing) andetag/min", short: "\(values.breathing)/min",
                       context: "Andningsfrekvens i snitt", trend: breathing),
                 .init(source: .activity, value: "\(values.steps) steg", short: "\(values.steps) steg",
@@ -526,7 +526,7 @@ private struct HealthGradeReport {
             ],
             requirements: [
                 .init(title: "Blodprover inom referensintervallen", met: bloodTests?.withinReference ?? true),
-                .init(title: "Stabil eller sjunkande vilopuls", met: true),
+                .init(title: "Stabil eller sjunkande Vp(natt)", met: true),
                 .init(title: "Regelbunden rörelse", met: true),
                 .init(title: "Näringsrik kost, kostbetyg 70 eller mer", met: dietScore >= 70),
                 .init(title: "Blodsocker i målområdet minst 70 % av tiden", met: timeInRange >= 70),
@@ -2037,11 +2037,11 @@ private extension HealthGradeReport {
             case .pulse:
                 let beats = Int((last - first).rounded())
                 if beats <= -2 {
-                    found.append(make("Lugnare hjärta", "Din vilopuls har sjunkit med \(abs(beats)) slag per minut \(over). Det brukar hänga ihop med bättre kondition.", .good))
+                    found.append(make("Lugnare hjärta", "Din vilopuls på natten har sjunkit med \(abs(beats)) slag per minut \(over). Det brukar hänga ihop med bättre kondition.", .good))
                 } else if beats >= 2 {
-                    found.append(make("Vilopulsen har stigit", "Din vilopuls ligger \(beats) slag per minut högre än \(start).", .watch))
+                    found.append(make("Vp(natt) har stigit", "Din vilopuls på natten ligger \(beats) slag per minut högre än \(start).", .watch))
                 } else {
-                    found.append(make("Stabil vilopuls", "Din vilopuls är stabil \(over).", .steady))
+                    found.append(make("Stabil Vp(natt)", "Din vilopuls på natten är stabil \(over).", .steady))
                 }
             case .recovery:
                 if percent >= 5 {
