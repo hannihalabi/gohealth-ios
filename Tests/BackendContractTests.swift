@@ -2,7 +2,7 @@ import Foundation
 
 // Run from the repository root, with hannihalabi/gohealth-backend checked out next to it:
 //   swiftc -parse-as-library GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift \
-//     GoHealth/NutritionSamples.swift Tests/BackendContractTests.swift -o /tmp/backend-contract-tests
+//     GoHealth/NutritionSamples.swift GoHealth/HealthAnalysis.swift Tests/BackendContractTests.swift -o /tmp/backend-contract-tests
 //   /tmp/backend-contract-tests ../gohealth-backend
 //
 // The backend's contract fixtures are real responses of the database functions, made from synthetic data and
@@ -48,6 +48,23 @@ enum BackendContractTests {
         precondition(read.messages.filter(\.fromCareTeam).allSatisfy { $0.readAt != nil }, "read state decodes")
         let unbooked = try decoder.decode(CareInbox.self, from: data("gohealth_unbook_time"))
         precondition(unbooked.upcoming.isEmpty, "unbooking empties upcoming times")
+
+        // analyze-health
+        let analysis = try decoder.decode(HealthAnalysis.self, from: data("analyze-health"))
+        precondition(analysis.isWrittenByAI && analysis.explanation == nil && analysis.criteria.count == analysis.of
+                     && analysis.criteria.filter(\.met).count == analysis.met && analysis.advice != nil, "the health analysis decodes")
+        precondition(analysis.points.allSatisfy { point in
+            analysis.criteria.contains { $0.id == point.criterion && $0.met == point.met }
+        }, "its points agree with the judgement")
+        precondition(analysis.cost.map { $0 > 0 && $0 < 0.1 } == true, "the cost is counted per million tokens")
+        // The app's list of made-up people is the server's.
+        struct People: Decodable { struct Person: Decodable { let id, title: String }; let examples: [Person] }
+        let people = try decoder.decode(People.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])
+            .appendingPathComponent("supabase/functions/analyze-health/examples.json"))).examples
+        precondition(people.map(\.id) == HealthAnalysisExample.all.map(\.id)
+                     && people.map(\.title) == HealthAnalysisExample.all.map(\.title), "the same made-up people on both sides")
+        let ready = try decoder.decode(HealthAnalysis.self, from: Data(#"{"example":"inga-varden","criteria_version":1,"source":"rules","reason":"key_rejected","met":0,"of":0,"criteria":[],"missing":["HRV"],"summary":"x","points":[],"connection":"","advice":null,"usage":null}"#.utf8))
+        precondition(ready.explanation?.contains("API-nyckeln") == true && ready.cost == nil, "the ready-made text says why")
 
         // analyze-meal
         let meal = try MealAnalysis.decode(data("analyze-meal"))

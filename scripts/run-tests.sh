@@ -41,7 +41,7 @@ run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swi
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift
 run image-archive GoHealth/ClinicalImageArchive.swift GoHealth/ImagingFrameBuffer.swift Tests/ClinicalImageArchiveTests.swift
 RUN_ARGS="$backend"
-run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift Tests/BackendContractTests.swift
+run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/HealthAnalysis.swift Tests/BackendContractTests.swift
 if [ -f GoHealth/RadiologyDemo/manifest.json ]; then
     RUN_ARGS="GoHealth/RadiologyDemo"
     run bundled-imaging-demo GoHealth/BundledImagingDemo.swift GoHealth/ImagingFrameBuffer.swift Tests/BundledImagingDemoTests.swift

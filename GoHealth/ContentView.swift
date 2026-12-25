@@ -353,6 +353,16 @@ struct ContentView: View {
 
     /// Temporary: the Demo button on Hälsobetyg, for the local test profile and the Alex Testsson test account only.
     private var showsGradeDemo: Bool { isBeta || accountID == Self.gradeDemoAccount }
+
+    /// Temporary: the test page for the AI analysis, in development builds and for the test accounts above. Patients
+    /// with the App Store version do not see it.
+    private var showsAnalysisTest: Bool {
+        #if DEBUG
+        true
+        #else
+        showsGradeDemo
+        #endif
+    }
     @State private var selectedOrgan: BodyOrgan?
     @State private var homePanel: HomePanel?
     @State private var homePanelProgress: CGFloat = 0
@@ -371,6 +381,8 @@ struct ContentView: View {
     /// The patient has agreed that meal photos may be sent for AI analysis (App Store guideline 5.1.2).
     @AppStorage private var mealAIConsent: Bool
     private let analyzeMeal: (Data, String?) async throws -> MealAnalysis
+    /// Asks the AI analysis about one of the server's made-up people; the test profile has no account to ask with.
+    private let analyzeExample: (String) async throws -> HealthAnalysis
     @State private var welcomePhase: WelcomePhase = .idle
     @State private var homeButtonFrame = CGRect.zero
     @State private var welcomeDestination = CGRect.zero
@@ -422,6 +434,7 @@ struct ContentView: View {
         messaging: CareMessaging = .unavailable,
         clinicalStore: ClinicalStore? = nil,
         analyzeMeal: @escaping (Data, String?) async throws -> MealAnalysis = { _, _ in throw MealAnalysisError.unavailable },
+        analyzeExample: @escaping (String) async throws -> HealthAnalysis = { _ in throw HealthAnalysisError.signedOut },
         didConnectHealth: @escaping () -> Void = {}
     ) {
         self.accountID = accountID
@@ -455,6 +468,7 @@ struct ContentView: View {
             try await Task.sleep(for: .seconds(2.6))
             return NutritionSamples.analysis(at: .now)
         } : analyzeMeal
+        self.analyzeExample = isBeta ? { _ in throw HealthAnalysisError.signedOut } : analyzeExample
         _messages = StateObject(wrappedValue: CareMessageStore(
             accountID: accountID, betaPreferences: betaPreferences, messaging: messaging
         ))
@@ -1833,6 +1847,13 @@ struct ContentView: View {
                     historyPage
                 } label: {
                     moreTile("Historik", symbol: "calendar")
+                }
+                if showsAnalysisTest {
+                    NavigationLink {
+                        HealthAnalysisTestView(ask: analyzeExample)
+                    } label: {
+                        moreTile("AI-analys", symbol: "sparkles", subtitle: "Test med påhittade personer")
+                    }
                 }
                 NavigationLink {
                     settingsPage
