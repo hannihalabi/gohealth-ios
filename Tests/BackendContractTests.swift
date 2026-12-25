@@ -80,11 +80,12 @@ enum BackendContractTests {
         // leme-chat: the answer decodes, and the server's example request is one the app could have sent, with every value.
         let reply = try decoder.decode(LemeReply.self, from: data("leme-chat"))
         precondition(reply.text.contains("REM"), "Leme's answer decodes")
-        struct Chat: Decodable { let messages: [LemeRequest.Line]; let values: [String: Int] }
+        struct Chat: Decodable { let messages: [LemeRequest.Line]; let values: [String: Int]; let history: LemeHistory; let food: LemeFood }
         let chat = try decoder.decode(Chat.self, from: data("leme-chat.request"))
         precondition(Set(chat.values.keys) == Set(LemeMeasure.allCases.map(\.rawValue)), "the app and leme-chat know the same values")
         let asked = LemeRequest(chat.messages.map { LemeMessage(role: $0.role, text: $0.text) },
-                                values: Dictionary(uniqueKeysWithValues: LemeMeasure.allCases.map { ($0, Double(chat.values[$0.rawValue] ?? -1)) }))
+                                shared: LemeShared(values: Dictionary(uniqueKeysWithValues: LemeMeasure.allCases.map { ($0, Double(chat.values[$0.rawValue] ?? -1)) }),
+                                                   history: chat.history, food: chat.food))
         precondition(asked.messages == chat.messages && asked.values == chat.values, "the app sends the example unchanged")
         let sentChat = try JSONSerialization.jsonObject(with: JSONEncoder().encode(asked)) as? NSDictionary
         let example = try JSONSerialization.jsonObject(with: data("leme-chat.request")) as? NSDictionary
@@ -97,6 +98,15 @@ enum BackendContractTests {
             precondition(server.replacingOccurrences(of: "_", with: "").contains("\(measure.rawValue.replacingOccurrences(of: "_", with: "")): { \(limits)"),
                          "the same limits for \(measure.rawValue)")
         }
+        precondition(Set(chat.history.days[0].values.keys) == Set(LemeDaily.allCases.map(\.rawValue)), "the app and leme-chat know the same columns")
+        for measure in LemeDaily.allCases {
+            let limits = "min: \(Int(measure.range.lowerBound)), max: \(Int(measure.range.upperBound)),"
+            precondition(server.replacingOccurrences(of: "_", with: "").contains("  \(measure.rawValue.replacingOccurrences(of: "_", with: "")): { \(limits) about"),
+                         "the same limits for \(measure.rawValue) a day")
+        }
+        precondition(Set(chat.food.intake.keys) == Set(NutrientKind.allCases.map(\.rawValue) + ["produce_g"]), "the same nutrients")
+        precondition(server.contains("days: \(LemeHistory.dayCount), months: \(LemeHistory.monthCount), meals: \(LemeFood.mealCount), title: \(LemeFood.titleLength)"),
+                     "the same number of days, months and meals")
 
         // gohealth_sync_health_v3: what the app sends
         let heart = ClinicalPortalMetadata(title: "Puls", display_unit: "slag/min", healthkit_type: "HKQuantityTypeIdentifierHeartRate",

@@ -14,18 +14,18 @@ final class LemeChat: ObservableObject {
 
     init(ask: @escaping (LemeRequest) async throws -> LemeReply) { self.ask = ask }
 
-    func send(_ text: String, values: [LemeMeasure: Double]?, writesOut: Bool) {
+    func send(_ text: String, shared: LemeShared?, writesOut: Bool) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isWaiting else { return }
         finishWriting()
         messages.append(LemeMessage(role: .user, text: String(question.prefix(LemeRequest.questionLength))))
-        answer(values: values, writesOut: writesOut)
+        answer(shared: shared, writesOut: writesOut)
     }
 
     /// Asks the last question again after an error.
-    func retry(values: [LemeMeasure: Double]?, writesOut: Bool) {
+    func retry(shared: LemeShared?, writesOut: Bool) {
         guard failure != nil, messages.last?.role == .user, !isWaiting else { return }
-        answer(values: values, writesOut: writesOut)
+        answer(shared: shared, writesOut: writesOut)
     }
 
     func stop() {
@@ -45,10 +45,10 @@ final class LemeChat: ObservableObject {
         return String(message.text.prefix(writing.shown))
     }
 
-    private func answer(values: [LemeMeasure: Double]?, writesOut: Bool) {
+    private func answer(shared: LemeShared?, writesOut: Bool) {
         failure = nil
         isWaiting = true
-        let request = LemeRequest(messages, values: values)
+        let request = LemeRequest(messages, shared: shared)
         task = Task {
             do {
                 let reply = try await ask(request)
@@ -76,12 +76,19 @@ final class LemeChat: ObservableObject {
 
 /// What the person has agreed to send.
 enum LemeSharing: String {
-    case notAsked = "", questions, values
+    case notAsked = "", questions
+    /// Agreed before build 54, when only the values of the last seven days went along. It does not cover the history and
+    /// the meals, so it is asked again.
+    case weekOnly = "values"
+    case everything
+
+    var needsChoice: Bool { self == .notAsked || self == .weekOnly }
 }
 
 /**
  The Leme tab: Leme above and the conversation below, as in any chat. The first question asks what may be sent: the
- question alone, or the question with the person's own values, which are listed. It can be changed at any time.
+ question alone, or the question with the person's own values, history and meals, which are listed. It can be changed at
+ any time.
  */
 struct LemeChatView: View {
     @ObservedObject var chat: LemeChat
@@ -91,7 +98,7 @@ struct LemeChatView: View {
     /// Tells the tab bar to step aside for the keyboard.
     @Binding var writing: Bool
     /// Read when a question is sent, and for the list of what is shared.
-    let values: () -> [LemeMeasure: Double]
+    let data: () -> LemeShared
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -101,8 +108,8 @@ struct LemeChatView: View {
     @State private var showsSharing = false
     @FocusState private var isWriting: Bool
 
-    private let suggestions = ["Hur återhämtad är jag?", "Vad ska jag fokusera på idag?", "Hur får jag mer REM-sömn?",
-                               "Ge mig ett pass för idag", "Vad gör HPₘ för hjärnan?"]
+    private let suggestions = ["Hur återhämtad är jag?", "Hur har min månad varit?", "Hur äter jag?",
+                               "Hur får jag mer REM-sömn?", "Ge mig ett pass för idag"]
 
     private var mood: LemeAvatar.Mood { chat.isWaiting ? .thinking : chat.writing != nil ? .talking : .calm }
     private var isEmpty: Bool { chat.messages.isEmpty }
@@ -118,10 +125,10 @@ struct LemeChatView: View {
         .onDisappear { writing = false }
         .sheet(isPresented: $showsSharing, onDismiss: {
             // Closed without a choice: the question goes back to the field.
-            if let question = waiting, sharing == .notAsked { draft = question }
+            if let question = waiting, sharing.needsChoice { draft = question }
             waiting = nil
         }) {
-            LemeSharingView(values: values(), sharing: sharing, isBeta: isBeta) { choice in
+            LemeSharingView(data: data(), sharing: sharing, isBeta: isBeta) { choice in
                 sharing = choice
                 showsSharing = false
                 if let question = waiting {
@@ -215,7 +222,7 @@ struct LemeChatView: View {
                             Text(failure.localizedDescription)
                                 .font(.body)
                             if failure != .quotaExceeded && failure != .declined {
-                                Button("Försök igen") { chat.retry(values: shared, writesOut: writesOut) }
+                                Button("Försök igen") { chat.retry(shared: shared, writesOut: writesOut) }
                                     .font(.subheadline.weight(.semibold))
                                     .buttonStyle(.bordered)
                                     .tint(GoalStyle.ink)
@@ -306,14 +313,14 @@ struct LemeChatView: View {
         .frame(maxWidth: 640)
     }
 
-    private var shared: [LemeMeasure: Double]? { isBeta || sharing == .values ? values() : nil }
+    private var shared: LemeShared? { isBeta || sharing == .everything ? data() : nil }
     private var writesOut: Bool { !reduceMotion && !voiceOver }
 
     private func ask(_ question: String) {
         draft = ""
         // The keyboard goes, so that the answer and Leme have the room.
         isWriting = false
-        if sharing == .notAsked && !isBeta {
+        if sharing.needsChoice && !isBeta {
             waiting = question
             showsSharing = true
         } else {
@@ -322,7 +329,7 @@ struct LemeChatView: View {
     }
 
     private func send(_ question: String) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { chat.send(question, values: shared, writesOut: writesOut) }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { chat.send(question, shared: shared, writesOut: writesOut) }
     }
 }
 
@@ -352,51 +359,48 @@ private struct LemeThinkingDots: View {
 
 /// Asked before the first question leaves the phone, and open from the menu after that.
 private struct LemeSharingView: View {
-    let values: [LemeMeasure: Double]
+    let data: LemeShared
     let sharing: LemeSharing
     let isBeta: Bool
     let choose: (LemeSharing) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
+    /// What there is over time, with how much of it.
+    private var history: [(title: String, amount: String)] {
+        [("Dag för dag", data.history?.days.count ?? 0, "dag", "dagar"),
+         ("Snitt per månad", data.history?.months.count ?? 0, "månad", "månader"),
+         ("Fotade måltider, utan bilderna", data.food?.meals.count ?? 0, "måltid", "måltider")]
+            .map { ($0.0, "\($0.1) \($0.1 == 1 ? $0.2 : $0.3)") }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Vad får Leme se?").font(.title2.weight(.bold))
+                    if sharing == .weekOnly {
+                        Text("Nytt: Leme kan se hela månader och det du äter. Därför frågar vi dig igen.")
+                            .font(.subheadline.weight(.semibold))
+                    }
                     Text("Leme är en AI. Dina frågor skickas krypterat via GoHealths server till AI-tjänsten Claude från Anthropic i USA. GoHealth sparar inte samtalet. Anthropic kan spara det i upp till 30 dagar och får inte träna AI på det.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text("Vill du ha svar om just dig kan värdena här nedanför följa med varje fråga. Ditt namn, din e-post, provsvar och meddelanden från vården skickas aldrig.")
+                    Text("Vill du ha svar om just dig kan det här nedanför följa med varje fråga. Ditt namn, din e-post, dina bilder, provsvar och meddelanden från vården skickas aldrig.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    let listed = LemeMeasure.allCases.filter { values[$0] != nil }
-                    VStack(alignment: .leading, spacing: 0) {
-                        PanelLabel("Dina värden just nu").padding(.bottom, 8)
-                        if listed.isEmpty {
-                            Text("Inga mätvärden ännu.").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        ForEach(listed, id: \.self) { measure in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(measure.title).foregroundStyle(.secondary)
-                                Spacer(minLength: 12)
-                                Text(measure.format(values[measure] ?? 0)).fontWeight(.semibold).monospacedDigit()
-                            }
-                            .font(.footnote)
-                            .padding(.vertical, 6)
-                            .accessibilityElement(children: .combine)
-                            if measure != listed.last { Divider() }
-                        }
-                    }
-                    .padding(16)
-                    .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    panel("Din historik", history, empty: "",
+                          note: "Varje dag och månad har steg, träning, HPₘ, LPₘ, sömn, HRV, Nattpuls, Dagspuls och mat. Måltiderna följer med namn, tid och näring. Maten jämförs med rekommendationen för din ålder och ditt kön, och med dina nätter.")
+                    panel("Dina värden just nu",
+                          LemeMeasure.allCases.compactMap { measure in data.values[measure].map { (measure.title, measure.format($0)) } },
+                          empty: "Inga mätvärden ännu.", note: nil)
                 }
                 .padding(24)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 4) {
-                    Button { choose(.values) } label: {
-                        Text("Dela frågor och värden")
+                    Button { choose(.everything) } label: {
+                        Text("Dela frågor och hälsodata")
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 50)
@@ -412,8 +416,8 @@ private struct LemeSharingView: View {
                     }
                     .buttonStyle(.plain)
                     if !isBeta {
-                        Text(sharing == .notAsked ? "Du kan ändra dig när du vill, uppe till vänster."
-                             : sharing == .values ? "Nu delas frågor och värden." : "Nu delas bara frågorna.")
+                        Text(sharing.needsChoice ? "Du kan ändra dig när du vill, uppe till vänster."
+                             : sharing == .everything ? "Nu delas frågor och hälsodata." : "Nu delas bara frågorna.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, 4)
@@ -431,11 +435,70 @@ private struct LemeSharingView: View {
             }
         }
     }
+
+    private func panel(_ title: String, _ rows: [(title: String, amount: String)], empty: String, note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PanelLabel(title).padding(.bottom, 8)
+            if rows.isEmpty {
+                Text(empty).font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(rows, id: \.title) { row in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.title).foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    Text(row.amount).fontWeight(.semibold).monospacedDigit()
+                }
+                .font(.footnote)
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                if row.title != rows.last?.title { Divider() }
+            }
+            if let note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GoalStyle.page, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
 }
 
 // MARK: - The values
 
 extension HealthStore {
+    /// Everything that goes along with a question when the person has chosen to share it.
+    func lemeData(age: Int?, meals: NutritionLog, reference: NutritionReference) -> LemeShared {
+        let calendar = Calendar.current, now = Date.now, pulse = restingPulse()
+        var measured: [LemeDaily: [Date: Double]] = [:]
+        measured[.steps] = Dictionary(stepHistory.map { (calendar.startOfDay(for: $0.date), $0.count) }, uniquingKeysWith: max)
+        measured[.training] = workouts.reduce(into: [:]) { days, workout in
+            guard let start = workout.start, let minutes = workout.minutes else { return }
+            days[calendar.startOfDay(for: start), default: 0] += minutes
+        }
+        measured[.highPulse] = pulseMinutesByDay(age: age)
+        measured[.lowPulse] = calmHoursByDay().mapValues { $0 * 60 }
+        let nights = sleepNights.filter { $0.asleep > 0 }
+        func minutes(_ nights: [SleepNight], _ asleep: (SleepNight) -> TimeInterval) -> [Date: Double] {
+            Dictionary(nights.map { ($0.wakeDay, asleep($0) / 60) }, uniquingKeysWith: max)
+        }
+        let staged = nights.filter { $0.duration(.rem) > 0 || $0.duration(.deep) > 0 }
+        measured[.sleep] = minutes(nights, \.asleep)
+        measured[.rem] = minutes(staged) { $0.duration(.rem) }
+        measured[.deep] = minutes(staged) { $0.duration(.deep) }
+        measured[.hrv] = DailyGoalPage.hrvDays(self)
+        measured[.nightPulse] = pulse.night
+        measured[.dayPulse] = pulse.day
+
+        let after = MealNights.make(meals: meals.meals, nights: sleepNights, pulse: pulse.night, reference: reference, calendar: calendar)
+        return LemeShared(
+            values: lemeValues(age: age, meals: meals),
+            history: LemeTimeline.history(measured, meals: meals, now: now, calendar: calendar),
+            food: LemeTimeline.food(meals: meals, reference: reference, nights: after, now: now, calendar: calendar))
+    }
+
     /// The values Leme may see: today and the last seven days, each against the person's own normal where there is one.
     /// Only what is measured is there.
     func lemeValues(age: Int?, meals: NutritionLog) -> [LemeMeasure: Double] {

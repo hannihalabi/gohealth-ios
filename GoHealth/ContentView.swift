@@ -1703,7 +1703,7 @@ struct ContentView: View {
     /// Leme: the avatar with the conversation below.
     private var lemePage: some View {
         LemeChatView(chat: lemeChat, firstName: givenName, isBeta: isBeta, sharing: $lemeSharing, writing: $lemeIsWriting) {
-            health.lemeValues(age: healthProfile?.age, meals: NutritionLog(meals: meals.meals))
+            health.lemeData(age: healthProfile?.age, meals: NutritionLog(meals: meals.meals), reference: nutritionReference)
         }
         .navigationTitle("Leme")
         .toolbar(.hidden, for: .navigationBar)
