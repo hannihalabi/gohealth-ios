@@ -273,8 +273,11 @@ struct MealNights: Equatable {
         let error = partA + partB
         // Values without any spread are not measurements of a body.
         guard error > 0 else { return 1 }
-        let t2 = (meanA - meanB) * (meanA - meanB) / error
-        let freedom = error * error / (partA * partA / Double(a.count - 1) + partB * partB / Double(b.count - 1))
+        let difference = meanA - meanB
+        let t2: Double = difference * difference / error
+        let spreadA: Double = partA * partA / Double(a.count - 1)
+        let spreadB: Double = partB * partB / Double(b.count - 1)
+        let freedom: Double = error * error / (spreadA + spreadB)
         return incompleteBeta(freedom / (freedom + t2), freedom / 2, 0.5)
     }
 
@@ -284,15 +287,23 @@ struct MealNights: Equatable {
         guard x < 1 else { return 1 }
         // The fraction converges fast on this side of the mean, and the other side is its mirror.
         if x > (a + 1) / (a + b + 2) { return 1 - incompleteBeta(1 - x, b, a) }
-        let front = exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * log(x) + b * log(1 - x)) / a
+        // In small steps, each with its type: older compilers give up on the whole formula at once.
+        let scale: Double = lgamma(a + b) - lgamma(a) - lgamma(b)
+        let powers: Double = a * log(x) + b * log(1 - x)
+        let front: Double = exp(scale + powers) / a
         let tiny = 1e-300
-        var c = 1.0, d = 1 - (a + b) * x / (a + 1)
+        var c = 1.0
+        var d: Double = 1 - (a + b) * x / (a + 1)
         d = 1 / (abs(d) < tiny ? tiny : d)
         var fraction = d
         for step in 1...300 {
             let m = Double(step)
-            for numerator in [m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
-                              -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))] {
+            let twice: Double = a + 2 * m
+            let evenTop: Double = m * (b - m) * x
+            let oddTop: Double = (a + m) * (a + b + m) * x
+            let even: Double = evenTop / ((twice - 1) * twice)
+            let odd: Double = -oddTop / (twice * (twice + 1))
+            for numerator in [even, odd] {
                 d = 1 + numerator * d
                 d = 1 / (abs(d) < tiny ? tiny : d)
                 c = 1 + numerator / c
