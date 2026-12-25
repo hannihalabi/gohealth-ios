@@ -21,7 +21,7 @@ private enum DashboardTab: CaseIterable {
         case .home: "house"
         case .activity: "waveform.path.ecg"
         case .nutrition: "tray.and.arrow.down"
-        case .leme: "bubble.left"
+        case .leme: "sparkles"
         case .more: "ellipsis"
         }
     }
