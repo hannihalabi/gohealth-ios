@@ -1120,7 +1120,7 @@ struct GlucoseDashboard: View {
                         .accessibilityLabel("\(factor.title): \(factor.value)")
                     }
                 }
-                Text("Betyget väger risken för höga och låga värden, tiden i det snäva området och hur jämnt blodsockret är. Det ingår i ditt Hälsobetyg.")
+                Text("Betyget väger risken för höga och låga värden, tiden i det snäva området och hur jämnt blodsockret är.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

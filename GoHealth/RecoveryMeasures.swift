@@ -2,12 +2,13 @@ import Foundation
 import simd
 
 /**
- What Återhämtning's brain shows: only what a watch measures. Three values for sleep, as averages for the year so far, and
- three for the body, as averages of the last seven days against the person's own normal. Foundation and simd only, so the
- tests can check the numbers and the geometry with swiftc.
+ What Återhämtning's brain shows. Three values for sleep, as averages for the year so far, and two for the body, as
+ averages of the last seven days against the person's own normal: all measured by the watch. BDNF is not measured: its
+ arrow rises when today's HPₘ, the minutes with a high pulse, are reached. Foundation and simd only, so the tests can
+ check the numbers and the geometry with swiftc.
  */
 enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
-    case deep, sleep, rem, breathing, restingPulse, hrv, calm
+    case deep, sleep, rem, bdnf, restingPulse, hrv, calm
 
     var id: Int { rawValue }
 
@@ -16,8 +17,8 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .deep: "Djupsömn"
         case .sleep: "Sömn i snitt"
         case .rem: "REMavg"
-        case .breathing: "Andning"
-        case .restingPulse: "Vp(natt)"
+        case .bdnf: "BDNF"
+        case .restingPulse: "Nattpuls"
         case .hrv: "HRV"
         case .calm: "LPₘ"
         }
@@ -41,7 +42,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .deep: "Djupsömn syns som långsamma vågor över hjärnbarken. Kroppen repareras, mest under nattens första timmar."
         case .sleep: "Hypotalamus växlar mellan sömn och vakenhet. Vuxna behöver minst sju timmar per natt."
         case .rem: "REM styrs från hjärnstammen. Då drömmer du och hjärnan bearbetar känslor och minnen."
-        case .breathing: "Andningen styrs från hjärnstammen. Snabbare andning än ditt normala kan bero på belastning eller en infektion på väg."
+        case .bdnf: "BDNF är ett protein som hjälper hjärnan att bilda och stärka kopplingar, mest i hippocampus. Hög puls får kroppen att bilda mer. Pilen stiger när dagens HPₘ är nått. BDNF mäts inte av klockan."
         case .restingPulse: "Snittpulsen medan du sover. Hjärnstammen bromsar hjärtat på natten. Högre än ditt normala kan bero på sen mat, alkohol, stress eller en infektion på väg."
         case .hrv: "Vagusnerven är kroppens broms. HRV under ditt normala tyder på att kroppen inte har återhämtat sig helt."
         case .calm: "Vagusnerven är kroppens broms. LPₘ är minuterna per dag med puls mellan 40 och 70."
@@ -50,7 +51,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
 
     /// The measures with a label: LPₘ takes HRV's place when the watch does not write HRV to Apple Hälsa.
     static func shown(_ values: [RecoveryMeasure: RecoveryValue]) -> [RecoveryMeasure] {
-        [.deep, .sleep, .rem, .breathing, .restingPulse, values[.hrv] == nil && values[.calm] != nil ? .calm : .hrv]
+        [.deep, .sleep, .rem, .bdnf, .restingPulse, values[.hrv] == nil && values[.calm] != nil ? .calm : .hrv]
     }
 
     // MARK: In the picture
@@ -65,7 +66,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .deep: 0.15
         case .sleep: 0.42
         case .rem: 0.69
-        case .breathing: 0.46
+        case .bdnf: 0.46
         case .restingPulse: 0.66
         case .hrv, .calm: 0.86
         }
@@ -77,7 +78,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .deep: [[0.34, 0.66, 0.34], [-0.34, 0.66, 0.34]]
         case .sleep: [SleepModel.hypothalamus.center]
         case .rem: [SleepModel.pons.center]
-        case .breathing: [RecoveryModel.breathing.center]
+        case .bdnf: RecoveryModel.hippocampi.map(\.center)
         case .restingPulse: [RecoveryModel.pulse.center]
         case .hrv, .calm: [[0.13, -0.95, -0.06], [-0.13, -0.95, -0.06]]
         }
@@ -87,6 +88,7 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
     var pose: HologramPose {
         switch self {
         case .deep: HologramPose(yaw: 0.45, center: [0, 0.40, 0.05], zoom: 1.4)
+        case .bdnf: HologramPose(yaw: 0.45, center: [0, RecoveryModel.hippocampi[0].center.y, 0], zoom: 1.6)
         case .hrv, .calm: HologramPose(yaw: 0.45, center: [0, -0.85, -0.04], zoom: 1.45)
         default: HologramPose(yaw: 0.45, center: anchors[0], zoom: 1.7)
         }
@@ -94,11 +96,11 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
 
     // MARK: In words
 
-    /// "7 t 12 min", "52 ms", "57 slag/min", "14,2 andetag/min" or "540 min".
+    /// "7 t 12 min", "52 ms", "57 slag/min" or "540 min"; for BDNF today's HPₘ, "4 av 10 HPₘ".
     func format(_ value: Double) -> String {
         switch self {
         case .deep, .sleep, .rem: SleepNights.duration(value)
-        case .breathing: String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",") + " andetag/min"
+        case .bdnf: "\(Int(value)) av \(Int(PulseZones.goal)) HPₘ"
         case .restingPulse: "\(Int(value.rounded())) slag/min"
         case .hrv: "\(Int(value.rounded())) ms"
         case .calm: "\(Int(value.rounded())) min"
@@ -112,14 +114,20 @@ enum RecoveryMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .sleep: "Bra: minst 7 t"
         case .rem: "Bra: från 1 t 30 min · mål 2 t"
         case .calm: "Mål: \(Int(CalmPulse.goalMinutes)) min"
-        case .breathing, .restingPulse, .hrv:
+        case .bdnf: value.state == .good ? "Dagens HPₘ är nått" : "Stiger vid \(Int(PulseZones.goal)) minuter med puls över \(Int(PulseZones.threshold))"
+        case .restingPulse, .hrv:
             value.normal.map { "Ditt normala: \(format($0))" } ?? "Jämförs med ditt normala efter några dagar till"
         }
     }
 
+    /// Beside its name in the picture: the value with an arrow when it is off, and for BDNF the arrow alone once it rises.
+    func status(_ value: RecoveryValue) -> String {
+        self == .bdnf ? (value.state == .good ? "↑ stiger" : "→ \(format(value.value))") : format(value.value) + value.arrow
+    }
+
     /// What the value is made of: "312 nätter i år" or "7 dagar".
     func basis(_ value: RecoveryValue) -> String {
-        isSleep ? "\(value.count) \(value.count == 1 ? "natt" : "nätter") i år" : "snitt \(value.count) \(value.count == 1 ? "dag" : "dagar")"
+        self == .bdnf ? "idag" : isSleep ? "\(value.count) \(value.count == 1 ? "natt" : "nätter") i år" : "snitt \(value.count) \(value.count == 1 ? "dag" : "dagar")"
     }
 }
 
@@ -194,10 +202,9 @@ enum RecoveryValues {
     }
 
     /// A measure of the body: the average of the last seven days against the average of up to 30 days before them. nil
-    /// without a measurement in the last seven days. HRV is off when it is under the normal, the resting pulse and the
-    /// breathing when they are over it, by more than half a standard deviation (the smallest worthwhile change in
-    /// HRV-guided training), and for the pulse and the breathing by at least two beats and one breath as well, so a very
-    /// even person is not warned about nothing.
+    /// without a measurement in the last seven days. HRV is off when it is under the normal and the resting pulse when it
+    /// is over it, by more than half a standard deviation (the smallest worthwhile change in HRV-guided training), and for
+    /// the pulse by at least two beats as well, so a very even person is not warned about nothing.
     static func body(_ measure: RecoveryMeasure, _ days: [Date: Double], now: Date, calendar: Calendar) -> RecoveryValue? {
         let today = calendar.startOfDay(for: now)
         func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today) ?? today }
@@ -210,11 +217,9 @@ enum RecoveryValues {
         }
         let variance = prior.reduce(0) { $0 + ($1 - normal) * ($1 - normal) } / Double(prior.count - 1)
         let spread = variance.squareRoot() / 2
-        let state: RecoveryValue.State = switch measure {
-        case .hrv: value < normal - spread ? .low : .good
-        case .restingPulse: value > normal + max(spread, 2) ? .high : .good
-        default: value > normal + max(spread, 1) ? .high : .good
-        }
+        let state: RecoveryValue.State = measure == .hrv
+            ? (value < normal - spread ? .low : .good)
+            : (value > normal + max(spread, 2) ? .high : .good)
         return RecoveryValue(value: value, state: state, count: latest.count, normal: normal)
     }
 
@@ -227,6 +232,12 @@ enum RecoveryValues {
         return RecoveryValue(value: minutes, state: minutes.rounded() >= CalmPulse.goalMinutes ? .good : .low, count: days.count)
     }
 
+    /// BDNF rises when today's HPₘ are reached. Under the goal it is neither good nor off: nothing is measured, and the day
+    /// is not over. nil without a pulse today.
+    static func bdnf(pulseMinutes: Double?) -> RecoveryValue? {
+        pulseMinutes.map { RecoveryValue(value: $0, state: $0 >= PulseZones.goal ? .good : .unknown, count: 1) }
+    }
+
     private static func mean(_ values: [Double]) -> Double? {
         values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
@@ -234,8 +245,8 @@ enum RecoveryValues {
 
 /**
  The head on Återhämtning as points: Grounding's from `BrainModel`, without its amygdalae and insulae, and in their place
- the parts behind the measures, where Sömn has them: the hypothalamus, the pons and, below it, the two centres that keep
- the breath and the heart going. Built once.
+ the parts behind the measures, where Sömn has them: the hypothalamus and the pons, below it the centre that keeps the
+ heart going, and the two hippocampi, where BDNF does most. Built once.
  */
 struct RecoveryModel {
     struct Point {
@@ -249,7 +260,9 @@ struct RecoveryModel {
         var place: RecoveryMeasure?
     }
 
-    static let breathing = Ellipsoid(center: [0, -0.47, -0.16], radii: [0.12, 0.08, 0.12])
+    /// Behind the amygdalae, along the inside of the temporal lobes.
+    static let hippocampi = [Ellipsoid(center: [0.30, -0.03, -0.08], radii: [0.07, 0.07, 0.19]),
+                             Ellipsoid(center: [-0.30, -0.03, -0.08], radii: [0.07, 0.07, 0.19])]
     static let pulse = Ellipsoid(center: [0, -0.66, -0.17], radii: [0.11, 0.08, 0.11])
 
     static let shared = RecoveryModel()
@@ -264,7 +277,7 @@ struct RecoveryModel {
             return Point(position: point.position, normal: point.normal, shade: point.shade, part: point.part, place: place)
         }
         for (shape, place, count) in [(SleepModel.hypothalamus, RecoveryMeasure.sleep, 110), (SleepModel.pons, .rem, 190),
-                                      (Self.breathing, .breathing, 110), (Self.pulse, .restingPulse, 110)] {
+                                      (Self.hippocampi[0], .bdnf, 110), (Self.hippocampi[1], .bdnf, 110), (Self.pulse, .restingPulse, 110)] {
             for _ in 0..<count {
                 var unit: SIMD3<Float>
                 repeat {

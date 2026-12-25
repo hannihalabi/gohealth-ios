@@ -4,14 +4,14 @@ import PhotosUI
 import SwiftUI
 
 private enum DashboardTab: CaseIterable {
-    case activity, nutrition, home, recovery, more
+    case activity, nutrition, home, leme, more
     
     var title: String {
         switch self {
         case .home: "Hem"
         case .activity: "Aktivitet"
         case .nutrition: "Intag"
-        case .recovery: "Hälsobetyg"
+        case .leme: "Leme"
         case .more: "Mer"
         }
     }
@@ -21,7 +21,7 @@ private enum DashboardTab: CaseIterable {
         case .home: "house"
         case .activity: "waveform.path.ecg"
         case .nutrition: "tray.and.arrow.down"
-        case .recovery: "sparkles"
+        case .leme: "sparkles"
         case .more: "ellipsis"
         }
     }
@@ -56,16 +56,6 @@ private struct NavigationBarSurface: Shape {
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.closeSubpath()
         return path
-    }
-}
-
-/// The tab bar's surface with its raised middle inside the frame, for a glass effect that should not spill outside it.
-private struct RaisedNavigationBarSurface: Shape {
-    static let rise: CGFloat = 14
-
-    func path(in rect: CGRect) -> Path {
-        NavigationBarSurface().path(in: CGRect(x: rect.minX, y: rect.minY + Self.rise,
-                                               width: rect.width, height: max(0, rect.height - Self.rise)))
     }
 }
 
@@ -342,25 +332,16 @@ struct ContentView: View {
     /// tab has been opened. Left on a page behind it, it is built anew.
     @State private var keepsActivity = false
     @State private var activityAtRoot = true
-    /// The health grade's scan and assistant fill the screen; the tab bar steps aside meanwhile.
-    @State private var gradeImmersive = false
-    @State private var glassBarHeight: CGFloat = 0
-    /// Where the health grade keeps its scans: the test profile's own store, which is wiped with it, or the iPhone's.
-    private let gradeStore: UserDefaults
-
     /// The signed-in test account "Alex Testsson". Matched by account, not by name, since anyone can change a name.
-    private static let gradeDemoAccount = UUID(uuidString: "a3b7bf03-0061-491e-a731-5fd5cd2b91ea")
+    private static let testAccount = UUID(uuidString: "a3b7bf03-0061-491e-a731-5fd5cd2b91ea")
 
-    /// Temporary: the Demo button on Hälsobetyg, for the local test profile and the Alex Testsson test account only.
-    private var showsGradeDemo: Bool { isBeta || accountID == Self.gradeDemoAccount }
-
-    /// Temporary: the test page for the AI analysis, in development builds and for the test accounts above. Patients
-    /// with the App Store version do not see it.
+    /// Temporary: the test page for the AI analysis, in development builds, for the local test profile and for the test
+    /// account above. Others with the App Store version do not see it.
     private var showsAnalysisTest: Bool {
         #if DEBUG
         true
         #else
-        showsGradeDemo
+        isBeta || accountID == Self.testAccount
         #endif
     }
     @State private var selectedOrgan: BodyOrgan?
@@ -383,6 +364,11 @@ struct ContentView: View {
     private let analyzeMeal: (Data, String?) async throws -> MealAnalysis
     /// Asks the AI analysis about one of the server's made-up people; the test profile has no account to ask with.
     private let analyzeExample: (String) async throws -> HealthAnalysis
+    /// The conversation with Leme, kept while the app is open.
+    @StateObject private var lemeChat: LemeChat
+    @State private var lemeIsWriting = false
+    /// What the person has agreed to send to Leme's AI (App Store guideline 5.1.2).
+    @AppStorage private var lemeSharing: LemeSharing
     @State private var welcomePhase: WelcomePhase = .idle
     @State private var homeButtonFrame = CGRect.zero
     @State private var welcomeDestination = CGRect.zero
@@ -435,6 +421,7 @@ struct ContentView: View {
         clinicalStore: ClinicalStore? = nil,
         analyzeMeal: @escaping (Data, String?) async throws -> MealAnalysis = { _, _ in throw MealAnalysisError.unavailable },
         analyzeExample: @escaping (String) async throws -> HealthAnalysis = { _ in throw HealthAnalysisError.signedOut },
+        askLeme: @escaping (LemeRequest) async throws -> LemeReply = { _ in throw LemeError.unavailable },
         didConnectHealth: @escaping () -> Void = {}
     ) {
         self.accountID = accountID
@@ -448,7 +435,6 @@ struct ContentView: View {
         self.imagingAccessToken = imagingAccessToken
         let isBeta = betaPreferences != nil
         self.isBeta = isBeta
-        self.gradeStore = betaPreferences ?? .standard
         self.didConnectHealth = didConnectHealth
         _health = StateObject(wrappedValue: HealthStore(isBeta: isBeta))
         _clinical = StateObject(wrappedValue: clinicalStore ?? ClinicalStore(
@@ -469,6 +455,12 @@ struct ContentView: View {
             return NutritionSamples.analysis(at: .now)
         } : analyzeMeal
         self.analyzeExample = isBeta ? { _ in throw HealthAnalysisError.signedOut } : analyzeExample
+        // The test profile's questions stay on the iPhone too.
+        _lemeChat = StateObject(wrappedValue: LemeChat(ask: isBeta ? { request in
+            try await Task.sleep(for: .seconds(1.4))
+            return LemeReply(text: LemeSamples.reply(to: request))
+        } : askLeme))
+        _lemeSharing = AppStorage(wrappedValue: .notAsked, "lemeSharing.\(accountID.uuidString)", store: betaPreferences)
         _messages = StateObject(wrappedValue: CareMessageStore(
             accountID: accountID, betaPreferences: betaPreferences, messaging: messaging
         ))
@@ -638,7 +630,7 @@ struct ContentView: View {
                  : "GoHealth läser dina hälsomätningar och delar automatiskt appens mätvärden och tillgängliga historik med ditt behöriga vårdteam. Nya mätvärden följer också med. Biologiskt kön används för kroppsfiguren. Anslut bara om uppgifterna på den här iPhonen är dina.")
         }
         .onOpenURL { url in
-            if url.scheme == "gohealth" && url.host == "recovery" { selectedTab = .recovery }
+            if url.scheme == "gohealth" && url.host == "leme" { selectedTab = .leme }
         }
     }
 
@@ -702,12 +694,6 @@ struct ContentView: View {
         }
     }
 
-    /// On Hälsobetyg the tab bar is glass over the dark lab, so the hologram carries on behind it.
-    private var glassTabBar: Bool { selectedTab == .recovery }
-
-    /// The room a page under the glass tab bar keeps free at the bottom.
-    private var glassBarInset: CGFloat { glassTabBar && !gradeImmersive ? glassBarHeight : 0 }
-
     private var dashboard: some View {
         VStack(spacing: 0) {
             ZStack {
@@ -739,21 +725,10 @@ struct ContentView: View {
             }
             .coordinateSpace(name: HomePanel.messages.coordinateSpace)
 
-            if !glassTabBar && !gradeImmersive {
-                tabBar(glass: false)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .bottom) {
-            // Over the page, which reaches under it; the page keeps its controls above it with glassBarInset.
-            if glassTabBar && !gradeImmersive {
-                tabBar(glass: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { glassBarHeight = $0 }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // The chat with Leme has the whole height above the keyboard while one writes.
+            if !(selectedTab == .leme && lemeIsWriting) { tabBar }
         }
         .onChange(of: selectedTab) { old, new in
-            gradeImmersive = false
             // A page behind Aktivitet closes with the tab, which also stops a chapter that plays there.
             if new == .activity { keepsActivity = true } else if old == .activity { keepsActivity = activityAtRoot }
         }
@@ -770,7 +745,7 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { keepsActivity = true }
         }
-        // Intag and Hälsobetyg both read the meals, the tablets and the sensor.
+        // Intag and Leme both read the meals, the tablets and the sensor.
         .task {
             meals.load()
             supplements.load()
@@ -809,30 +784,7 @@ struct ContentView: View {
                 case .home: homePage
                 case .activity: EmptyView()
                 case .nutrition: nutritionPage
-                case .recovery:
-                    HealthGradePreview(firstName: givenName, immersive: $gradeImmersive, flatFigure: avatar == nil,
-                                       scanStore: gradeStore, scanKey: "healthGradeScans.\(accountID.uuidString)",
-                                       allowsDemoScan: showsGradeDemo, nutrition: nutritionSnapshot,
-                                       glucose: GlucoseGradeSnapshot.make(glucose.log, now: .now),
-                                       bloodTests: BloodTestGradeSnapshot.make(BodyOrgan.allCases.flatMap { displayedMetrics($0) })) {
-                        if let avatar {
-                            BodyAvatarDisplay(avatar: avatar, showMarkers: false) { _ in EmptyView() }
-                                .id(avatar.id)
-                        } else {
-                            bodyDiagram(standardAppearance ?? .male, showsMarkers: false)
-                        }
-                    } measurements: {
-                        HealthSummaryView(
-                            health: health, vaccinations: vaccinations, healthLinked: healthLinked,
-                            age: healthProfile?.age, isBeta: isBeta, imagingToken: imagingAccessToken,
-                            connect: { showsHealthLinkConfirmation = true },
-                            refreshHealth: syncHealth,
-                            openVaccinations: { showSummarySource(.vaccinations) },
-                            openImaging: { showSummarySource(.imaging) }
-                        )
-                        .safeAreaPadding(.bottom, glassBarInset)
-                    }
-                    .safeAreaPadding(.bottom, glassBarInset)
+                case .leme: lemePage
                 case .more: morePage
                 }
             }
@@ -903,11 +855,8 @@ struct ContentView: View {
         }
     }
 
-    private func tabBar(glass: Bool) -> some View {
-        // On glass the labels are light, and the selected tab glows pink instead of the darker accent.
-        let selectedColor = glass ? GradePalette.softPink : accent
-        let idleColor = glass ? Color.white.opacity(0.68) : Color.secondary
-        return VStack(spacing: 0) {
+    private var tabBar: some View {
+        VStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 0) {
                 ForEach(DashboardTab.allCases, id: \.self) { tab in
                     let selected = selectedTab == tab
@@ -928,7 +877,7 @@ struct ContentView: View {
                     } label: {
                         VStack(spacing: 5) {
                             if tab == .home {
-                                homeNavigationIcon(selected: selected, glass: glass)
+                                homeNavigationIcon(selected: selected)
                             } else if tab == .nutrition {
                                 IntakeSymbol(filled: selected)
                                     .frame(width: 25, height: 25)
@@ -944,7 +893,7 @@ struct ContentView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.72)
                         }
-                        .foregroundStyle(selected ? selectedColor : idleColor)
+                        .foregroundStyle(selected ? accent : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .padding(.horizontal, 3)
                         .contentShape(Rectangle())
@@ -959,47 +908,23 @@ struct ContentView: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedTab)
         }
         .background {
-            if glass {
-                glassBarSurface
-            } else {
-                NavigationBarSurface()
-                    .fill(.white)
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            NavigationBarSurface()
+                .fill(.white)
+                .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
             NavigationBarTopEdge()
-                .stroke(glass ? Color.white.opacity(0.22) : Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
+                .stroke(Color(uiColor: .separator).opacity(0.45), lineWidth: 0.5)
                 .frame(height: 1)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    /// Liquid Glass where the system has it, otherwise a dark frosted material; either way the lab shows through.
-    @ViewBuilder
-    private var glassBarSurface: some View {
-        let tint = Color(red: 0.16, green: 0.05, blue: 0.20)
-        Group {
-            if #available(iOS 26.0, *) {
-                Color.clear
-                    .glassEffect(.regular.tint(tint.opacity(0.35)), in: RaisedNavigationBarSurface())
-            } else {
-                RaisedNavigationBarSurface()
-                    .fill(tint.opacity(0.35))
-                    .background(.ultraThinMaterial, in: RaisedNavigationBarSurface())
-            }
-        }
-        .environment(\.colorScheme, .dark)
-        .padding(.top, -RaisedNavigationBarSurface.rise)
-        .ignoresSafeArea(edges: .bottom)
-        .accessibilityHidden(true)
-    }
-
-    private func homeNavigationIcon(selected: Bool, glass: Bool = false) -> some View {
+    private func homeNavigationIcon(selected: Bool) -> some View {
         ZStack {
             Circle()
-                .fill(glass ? AnyShapeStyle(.white.opacity(0.10)) : AnyShapeStyle(.white))
+                .fill(.white)
             Circle()
                 .strokeBorder(homeGradient, lineWidth: selected ? 2.4 : 2)
                 .opacity(selected ? 1 : 0.65)
@@ -1479,11 +1404,6 @@ struct ContentView: View {
         .accessibilityHint(hint)
     }
 
-    private func showSummarySource(_ panel: HomePanel) {
-        selectedTab = .home
-        openHomePanel(panel)
-    }
-
     private func openMessageCenter() {
         messages.dismissNotice()
         openHomePanel(.messages)
@@ -1660,8 +1580,7 @@ struct ContentView: View {
         }
     }
 
-    /// What an organ page shows; Hälsobetyg reads the blood analyses from the same place as the home page.
-    /// The sign-up tour shows the example values to everyone.
+    /// What an organ page shows. The sign-up tour shows the example values to everyone.
     private func displayedMetrics(_ organ: BodyOrgan, usesDemoData: Bool = false) -> [OrganMetric] {
         usesDemoData && !isBeta ? organ.demoMetrics : organMetrics(organ)
     }
@@ -1781,9 +1700,13 @@ struct ContentView: View {
         return NutritionReference(sex: sex, age: healthProfile?.age)
     }
 
-    /// The diet as Hälsobetyg shows it, when there are enough meals for a score.
-    private var nutritionSnapshot: NutritionGradeSnapshot? {
-        NutritionGradeSnapshot.make(NutritionLog(meals: meals.meals), reference: nutritionReference, now: .now)
+    /// Leme: the avatar with the conversation below.
+    private var lemePage: some View {
+        LemeChatView(chat: lemeChat, firstName: givenName, isBeta: isBeta, sharing: $lemeSharing, writing: $lemeIsWriting) {
+            health.lemeValues(age: healthProfile?.age, meals: NutritionLog(meals: meals.meals))
+        }
+        .navigationTitle("Leme")
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Intag: the header as on Home, the daily DH4 question, then Kost and Blodsocker.
@@ -1808,7 +1731,7 @@ struct ContentView: View {
                 historyView(for: reading)
             } label: {
                 Label {
-                    Text(reading.id == "resting-heart-rate" ? "Vp(natt) och Vp(dag)" : reading.title)
+                    Text(reading.id == "resting-heart-rate" ? "Nattpuls och dagspuls" : reading.title)
                 } icon: {
                     Image(systemName: reading.icon)
                         .foregroundStyle(metricColor(reading))
@@ -2640,7 +2563,7 @@ struct HeartRateHistoryView: View {
             Section {
                 Text(health.isBeta
                      ? "Betaprofilens testmätningar, med senaste mätningen först."
-                     : (isResting ? "Vilopulsen som klockan själv räknar ut och skriver till Apple Hälsa, ett värde per dag. Klockor räknar olika, så den kan skilja sig från Vp(natt) och Vp(dag)." : "Alla tillgängliga pulsmätningar från alla läsbara källor i Apple Hälsa, med senaste mätningen först."))
+                     : (isResting ? "Vilopulsen som klockan själv räknar ut och skriver till Apple Hälsa, ett värde per dag. Klockor räknar olika, så den kan skilja sig från nattpulsen och dagspulsen." : "Alla tillgängliga pulsmätningar från alla läsbara källor i Apple Hälsa, med senaste mätningen först."))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("\(history.count.formatted()) mätningar")
                     .font(.caption).foregroundStyle(.secondary)

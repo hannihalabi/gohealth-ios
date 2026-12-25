@@ -36,7 +36,7 @@ enum RestingPulseTests {
                                  calendar: calendar, date: \.date, bpm: \.bpm)
         }
 
-        check(RestingPulse.night.title == "Vp(natt)" && RestingPulse.day.title == "Vp(dag)", "the names")
+        check(RestingPulse.night.title == "Nattpuls" && RestingPulse.day.title == "Dagspuls", "the names")
 
         // Asleep 23–07 with half an hour awake at three, awake the next day with a calm half hour at 20.
         let nights = [night(10, [(at(9, 23), at(10, 3), .light), (at(10, 3), at(10, 3, 30), .awake), (at(10, 3, 30), at(10, 7), .deep)]),
@@ -103,6 +103,6 @@ enum RestingPulseTests {
         check(many.day.count > 360 && Date().timeIntervalSince(clock) < 5, "a whole year")
 
         if failures > 0 { print("\(failures) failed"); exit(1) }
-        print("Resting pulse tests passed: Vp(natt) asleep, Vp(dag) awake, naps, sparse watches and missing nights.")
+        print("Resting pulse tests passed: Nattpuls asleep, Dagspuls awake, naps, sparse watches and missing nights.")
     }
 }

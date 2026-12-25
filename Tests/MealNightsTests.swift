@@ -86,7 +86,7 @@ enum MealNightsTests {
         check(NightOutcome.pulse.isWorse(higher.difference!) && NightOutcome.sleep.isWorse(shorter.difference!), "both for the worse")
         check(wine.found.count == 2 && wine.found.allSatisfy { $0.factor == .alcohol }, "and nothing else is found")
         check(wine.pattern(.lateMeal, .pulse)?.strength == .waiting, "without a late meal there is nothing to compare")
-        check(higher.text == "Efter dagar med alkohol var Vp(natt) i snitt 59 slag/min, mot 54 slag/min utan.", higher.text ?? "no text")
+        check(higher.text == "Efter dagar med alkohol var nattpulsen i snitt 59 slag/min, mot 54 slag/min utan.", higher.text ?? "no text")
         check(near(wine.nights[0].usualPulse, 56.5, 0.8) && near(wine.nights[0].usualHours, 7, 0.4), "the person's own normal")
 
         let nothing = month(pulse: 0, sleep: 0)

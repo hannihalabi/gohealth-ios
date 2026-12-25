@@ -97,7 +97,7 @@ enum HeartModelTests {
         let heights = CirculationMeasure.allCases.filter { $0.organ == .heart }.map(\.height)
         check(heights == heights.sorted() && CirculationMeasure.maxPulse.height < CirculationMeasure.restingPulse.height,
               "the heart's labels from the ceiling, maxpuls, to the floor, the resting pulse")
-        check(CirculationMeasure.restingPulse.title == "Vp(dag)", "the resting pulse awake")
+        check(CirculationMeasure.restingPulse.title == "Dagspuls", "the resting pulse awake")
         check(CirculationMeasure.maxPulse.height * size.height - 17 > 70, "and the first clear of the gauge in the corner")
         print("Heart model tests passed: \(count) points.")
     }

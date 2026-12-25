@@ -2,21 +2,21 @@ import Charts
 import SwiftUI
 
 /**
- Aktivitet in two parts, each opening with a hologram. Fysisk aktivitet: the heart and the lungs with the day's pulse,
- HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge; then today's goals for steps, energy,
- distance, pulse minutes and training; a calendar of active days, where a tap on a day shows its activity index; and the
- year as a wheel of months.
- Återhämtning: Grounding's brain, with this morning's recovery as a gauge that opens HRV, resting pulse and sleep; then
- today's goals for the autonomic nervous system (sleep, Grounding, calm pulse and HRV), a calendar of the month's results
- and the year as a wheel of months. A tap on a goal's column opens a page of its own with the streak and personal bests;
- Sömn opens the nights.
+ Aktivitet in three parts, side by side: a swipe or a tap on the name turns to the next. Fysisk aktivitet opens with the
+ heart and the lungs with the day's pulse, HRV, breathing, VO₂ max and oxygen on them, and the day's goals as one gauge;
+ then today's goals for steps, energy, distance, pulse minutes and training; Träning, sessions to do at home; a calendar
+ of active days, where a tap on a day shows its activity index; and the year as a wheel of months. A tap on a goal's
+ column opens a page of its own with the streak and personal bests.
+ Återhämtning has no goals, since it is nothing one does: the brain with what the watch measured, and this morning's
+ recovery as a gauge that opens HRV, resting pulse and sleep; the latest night, HRV and LPₘ, each with a page of its own;
+ a calendar of the month and the year as a wheel of months.
+ Grounding is an extra: its brain, today's sound and all the sounds.
  */
 struct ActivityDashboard<History: View>: View {
     enum Segment: String, CaseIterable {
         case physical = "Fysisk aktivitet"
         case recovery = "Återhämtning"
-
-        var symbol: String { self == .physical ? "figure.run" : "bolt.heart" }
+        case grounding = "Grounding"
     }
 
     @ObservedObject var health: HealthStore
@@ -25,13 +25,15 @@ struct ActivityDashboard<History: View>: View {
     var age: Int? = nil
     var refresh: () async -> Void = {}
     @ViewBuilder var history: (HealthReading) -> History
-    @ObservedObject private var grounding = GroundingStore.shared
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isFrontTab) private var isFrontTab
     @SceneStorage("activitySegment") private var segment = Segment.physical
     @SceneStorage("activityPeriod") private var period = BalancePeriod.week
+    /// The way the pages last turned, and where on them a swipe belongs to a calendar instead.
+    @State private var segmentForward = true
+    @State private var swipeZones = SwipeZones()
     /// The part whose lower panels are in place.
     @State private var settled: Segment?
     @State private var calendarSelection: Date?
@@ -62,26 +64,65 @@ struct ActivityDashboard<History: View>: View {
 
     var body: some View {
         let log = health.keep("log \(age ?? 0)", makeLog)
+        VStack(spacing: 0) {
+            segmentPicker
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 640)
+            SwipePages(Segment.allCases, selection: segment, forward: segmentForward, zones: swipeZones, select: show) {
+                page(segment, log)
+            }
+        }
+        .background(GoalStyle.page.ignoresSafeArea())
+        .onAppear {
+            GroundingStore.shared.use(beta: isBeta)
+            if isFrontTab { rise() }
+        }
+        // The tap answers first with what is in view; the panels further down follow at once.
+        .task(id: segment) {
+            guard settled != segment else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { settled = segment }
+        }
+        .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { grown = 0 } }
+        .onChange(of: period) { timelineSelection = nil }
+    }
+
+    /// Turns to a part, the same way for a swipe and a tap.
+    private func show(_ choice: Segment) {
+        guard choice != segment, let from = Segment.allCases.firstIndex(of: segment),
+              let to = Segment.allCases.firstIndex(of: choice) else { return }
+        segmentForward = to > from
+        Task { @MainActor in
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.3)) { segment = choice }
+        }
+    }
+
+    /// One part, on a page that scrolls by itself. It is given its part, so the page that leaves keeps what it shows.
+    private func page(_ part: Segment, _ log: BalanceLog) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    segmentPicker
-                    switch segment {
+                    switch part {
                     case .physical:
                         circulationHero
                         goalsPanel(DailyGoal.physical)
-                        if settled == segment {
+                        if settled == part {
+                            HomeTrainingPanel()
                             calendarPanel(log)
                             yearPanel(log)
                         }
                     case .recovery:
                         recoveryHero(log)
-                        goalsPanel(DailyGoal.recovery)
-                        if settled == segment {
+                        latestPanel(log)
+                        if settled == part {
                             let results = recoveryResults(log)
                             recoveryMonthPanel(results)
                             recoveryYearPanel(results)
                         }
+                    case .grounding:
+                        GroundingPanel(health: health)
                     }
                     if isBeta {
                         Text("Testdata")
@@ -92,11 +133,12 @@ struct ActivityDashboard<History: View>: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
+            .refreshable { await refresh() }
             // A tapped day is shown whole: the page moves only as far as it must, and not at all when it already fits.
             .onChange(of: calendarSelection) { _, date in
                 guard date != nil else { return }
@@ -106,20 +148,6 @@ struct ActivityDashboard<History: View>: View {
                 }
             }
         }
-        .background(GoalStyle.page.ignoresSafeArea())
-        .refreshable { await refresh() }
-        .onAppear {
-            grounding.use(beta: isBeta)
-            if isFrontTab { rise() }
-        }
-        // The tap answers first with what is in view; the panels further down follow at once.
-        .task(id: segment) {
-            guard settled != segment else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            if !Task.isCancelled { settled = segment }
-        }
-        .onChange(of: isFrontTab) { _, isFront in if isFront { rise() } else if !reduceMotion { grown = 0 } }
-        .onChange(of: period) { timelineSelection = nil }
     }
 
     /// Today's columns rise when the page opens.
@@ -134,16 +162,10 @@ struct ActivityDashboard<History: View>: View {
         HStack(spacing: 0) {
             ForEach(Segment.allCases, id: \.self) { choice in
                 let selected = choice == segment
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { segment = choice }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: choice.symbol)
-                            .symbolVariant(selected ? .fill : .none)
-                        Text(choice.rawValue)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
+                Button { show(choice) } label: {
+                    Text(choice.rawValue)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? GoalStyle.ink : .secondary)
                     .frame(maxWidth: .infinity, minHeight: 36)
@@ -293,7 +315,7 @@ struct ActivityDashboard<History: View>: View {
         case .hrv:
             return "Variationen i tid mellan hjärtslagen, som sätts i sinusknutan. Högre än ditt normala tyder på att kroppens broms, det parasympatiska nervsystemet, är aktiv och att du är återhämtad."
         case .restingPulse:
-            return "Golvet: vilopulsen på dagen, den lugnaste halvtimmen medan du är vaken. Ett vältränat hjärta pumpar mer blod per slag och klarar sig med färre slag. Hjärtat i bilden slår i din Vp(dag)."
+            return "Golvet: vilopulsen på dagen, den lugnaste halvtimmen medan du är vaken. Ett vältränat hjärta pumpar mer blod per slag och klarar sig med färre slag. Hjärtat i bilden slår i din dagspuls."
         case .breathing:
             return "Andningsfrekvens, andetag per minut i vila, i snitt de senaste sju dagarna. Vuxna andas oftast 12–20 gånger i minuten. Lungorna i bilden andas i din takt."
         case .vo2Max:
@@ -382,7 +404,7 @@ struct ActivityDashboard<History: View>: View {
     }
 
     /// First on Återhämtning: the brain with what the watch has measured of sleep and body, and in its corner this
-    /// morning's recovery as a gauge. Grounding's own brain is behind its column in today's goals.
+    /// morning's recovery as a gauge.
     private func recoveryHero(_ log: BalanceLog) -> some View {
         let values = health.keep("recovery picture") { recoveryValues(log) }
         return VStack(alignment: .leading, spacing: 10) {
@@ -406,7 +428,7 @@ struct ActivityDashboard<History: View>: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
-                Text("Sömn: snitt hittills i år · Kropp: snitt 7 dagar")
+                Text("Sömn: snitt i år · Kropp: snitt 7 dagar · BDNF: idag")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -417,17 +439,15 @@ struct ActivityDashboard<History: View>: View {
         .goalPanel()
     }
 
-    /// The year's sleep and the last seven days of the body, for the hologram.
+    /// The year's sleep, the last seven days of the body and today's HPₘ for BDNF, for the hologram.
     private func recoveryValues(_ log: BalanceLog) -> [RecoveryMeasure: RecoveryValue] {
         func days(_ key: KeyPath<BalanceDay, Double?>) -> [Date: Double] {
             Dictionary(log.days.compactMap { day in day[keyPath: key].map { (day.date, $0) } }, uniquingKeysWith: { first, _ in first })
         }
-        let breaths = (health.metricHistory["respiratory-rate"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
         var values = RecoveryValues.sleep(health.sleepNights, now: .now, calendar: calendar)
         values[.hrv] = RecoveryValues.body(.hrv, days(\.hrv), now: .now, calendar: calendar)
         values[.restingPulse] = RecoveryValues.body(.restingPulse, days(\.nightPulse), now: .now, calendar: calendar)
-        // The mean of each day with readings, as for HRV.
-        values[.breathing] = RecoveryValues.body(.breathing, HRVGoal.days(breaths, calendar: calendar), now: .now, calendar: calendar)
+        values[.bdnf] = RecoveryValues.bdnf(pulseMinutes: today(.pulse))
         values[.calm] = RecoveryValues.calm(health.calmHoursByDay(), now: .now, calendar: calendar)
         return values
     }
@@ -437,7 +457,7 @@ struct ActivityDashboard<History: View>: View {
         let color = RecoveryRenderer.color(value?.state)
         let symbol = switch measure {
         case .deep, .sleep, .rem: "moon.fill"
-        case .breathing: "lungs.fill"
+        case .bdnf: "arrow.up.right"
         case .restingPulse, .calm: "heart.fill"
         case .hrv: "waveform.path.ecg"
         }
@@ -475,7 +495,7 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Where a value in the brain leads: sleep to the nights, HRV and LPₘ to their goals' pages, the others to their
+    /// Where a value in the brain leads: sleep to the nights, HRV and LPₘ to their pages, BDNF to HPₘ and the pulse to its
     /// history.
     @ViewBuilder
     private func recoveryLink<Label: View>(_ measure: RecoveryMeasure, @ViewBuilder label: () -> Label) -> some View {
@@ -484,7 +504,7 @@ struct ActivityDashboard<History: View>: View {
         case .hrv: link(.hrv, label: label)
         case .calm: link(.calm, label: label)
         case .restingPulse: measureLink(.restingPulse, label: label)
-        case .breathing: measureLink(.breathing, label: label)
+        case .bdnf: link(.pulse, label: label)
         }
     }
 
@@ -529,14 +549,60 @@ struct ActivityDashboard<History: View>: View {
         .sheet(isPresented: $showsRecoveryAbout) { BalanceAboutView() }
     }
 
-    /// Today's goals as columns: those for physical activity, or those for the autonomic nervous system. There a goal
-    /// that is not measured is left out of the sum and its column is faded.
+    /// The latest night, HRV and LPₘ, each the way to its own page. Values alone: recovery has no goals for the day.
+    private func latestPanel(_ log: BalanceLog) -> some View {
+        let night = health.sleepNights.max { $0.wakeDay < $1.wakeDay }
+        let hrv = log.latest(\.hrv)
+        let calm = today(.calm)
+        return HStack(spacing: 8) {
+            link(.sleep) {
+                latestTile(.sleep, night.map { SleepNights.duration($0.asleep) },
+                           night.map { calendar.isDateInToday($0.wakeDay) ? "i natt" : Self.shortDate($0.wakeDay) })
+            }
+            link(.hrv) { latestTile(.hrv, hrv.map { "\(Int($0.value.rounded())) ms" }, hrv.map { $0.isYesterday ? "igår" : "idag" }) }
+            link(.calm) { latestTile(.calm, calm.map { "\(Int($0.rounded())) min" }, calm.map { _ in "idag" }) }
+        }
+    }
+
+    private func latestTile(_ goal: DailyGoal, _ value: String?, _ when: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: goal.symbol)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(goal.color)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(height: 16)
+            Text(value ?? "—")
+                .font(.headline)
+                .foregroundStyle(GoalStyle.ink)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text([goal.title, when].compactMap { $0 }.joined(separator: " "))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(GoalStyle.hairline) }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(goal.spoken): \(value ?? "ingen mätning")\(when.map { ", \($0)" } ?? "")")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Today's goals for physical activity as columns.
     private func goalsPanel(_ goals: [DailyGoal]) -> some View {
-        let leavesOut = goals == DailyGoal.recovery
-        let values = goals.map { goal in goal.page?.hasGoal(health) == false ? nil : today(goal) }
+        let values = goals.map(today)
         let targets = goals.map(target)
-        let progress = zip(values, targets).map { value, target in value.map { $0 / target } }
-        let sum = RecoveryGoalSum(leavesOut ? progress : progress.map { $0 ?? 0 })
+        let sum = RecoveryGoalSum(zip(values, targets).map { value, target in value.map { $0 / target } ?? 0 })
 
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline) {
@@ -571,7 +637,6 @@ struct ActivityDashboard<History: View>: View {
                 ForEach(Array(goals.enumerated()), id: \.element) { index, goal in
                     link(goal) {
                         GoalColumn(goal: goal, value: values[index], target: targets[index], grown: grown)
-                            .opacity(leavesOut && values[index] == nil ? 0.4 : 1)
                     }
                 }
             }
@@ -649,6 +714,7 @@ struct ActivityDashboard<History: View>: View {
                 }
             }
             ScoreCalendar(days: days, today: today, measure: "aktivitetsindex", selection: $calendarSelection)
+                .ownsSwipes(swipeZones, as: "calendar")
                 .id(month)
                 .transition(.asymmetric(insertion: .move(edge: calendarForward ? .trailing : .leading)
                                                      .combined(with: .opacity),
@@ -845,26 +911,21 @@ struct ActivityDashboard<History: View>: View {
 
     // MARK: Återhämtning
 
-    /// Every day's goals for recovery, oldest first: the same four as Dagens mål, without inventing missing readings.
+    /// Every day's recovery, oldest first: sleep, LPₘ and HRV, without inventing missing readings.
     private func recoveryResults(_ log: BalanceLog) -> [RecoveryResult] {
-        // What the watch measured is worked out once; only Grounding changes in the app.
-        let measured = health.keep("recovery shares \(age ?? 0)") {
+        health.keep("recovery shares \(age ?? 0)") {
             let hrvDays = DailyGoalPage.hrvDays(health)
-            return log.days.map { day -> (date: Date, sleep: Double?, calm: Double?, hrv: Double?) in
+            return log.days.compactMap { day in
                 let target = day.hrv == nil ? nil : HRVGoal.target(before: day.date, hrvDays, calendar: calendar)
-                return (day.date, day.sleepPoints.map { Double($0) / 100 }, day.calmHours.map { $0 / CalmPulse.goal },
-                        zip2(day.hrv, target).map { $0 / $1 })
+                return RecoveryResult(date: day.date, shares: [
+                    day.sleepPoints.map { Double($0) / 100 }, day.calmHours.map { $0 / CalmPulse.goal },
+                    zip2(day.hrv, target).map { $0 / $1 }
+                ])
             }
-        }
-        return measured.compactMap { day in
-            let sound = grounding.log.value(on: day.date, calendar: calendar)
-            // A day without the watch and without a sound says nothing.
-            guard sound > 0 || day.sleep != nil || day.calm != nil || day.hrv != nil else { return nil }
-            return RecoveryResult(date: day.date, shares: [day.sleep, sound, day.calm, day.hrv])
         }
     }
 
-    /// The month's days by how much of the goals they reached; a tap on a day shows its four goals.
+    /// The month's days by how recovered they were; a tap on a day shows its sleep, LPₘ and HRV.
     private func recoveryMonthPanel(_ results: [RecoveryResult]) -> some View {
         let today = calendar.startOfDay(for: .now)
         let current = monthStart(today)
@@ -877,7 +938,7 @@ struct ActivityDashboard<History: View>: View {
         }
         let name = month.formatted(.dateTime.month(.wide).year().locale(Self.swedish))
         return VStack(alignment: .leading, spacing: 14) {
-            sectionLabel("Månadens resultat")
+            sectionLabel("Månadens återhämtning")
             HStack {
                 monthButton("chevron.left", label: "Föregående månad", enabled: month > earliest) { showRecoveryMonth(month, step: -1) }
                 Spacer()
@@ -887,11 +948,11 @@ struct ActivityDashboard<History: View>: View {
                 monthButton("chevron.right", label: "Nästa månad", enabled: month < current) { showRecoveryMonth(month, step: 1) }
             }
             recoverySummary(shown)
-            ScoreCalendar(days: days, today: today, measure: "måluppfyllelse", selection: $recoveryDay)
+            ScoreCalendar(days: days, today: today, measure: "återhämtning", selection: $recoveryDay)
             HStack {
-                Text("Lägre måluppfyllelse")
+                Text("Lägre")
                 Spacer()
-                Text("Högre måluppfyllelse")
+                Text("Högre")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -920,7 +981,7 @@ struct ActivityDashboard<History: View>: View {
             Text(RecoveryResult.mean(days).map { "\(Int($0.total.rounded())) %" } ?? "—")
                 .font(.system(size: 40, weight: .semibold))
                 .monospacedDigit()
-            Text(days.isEmpty ? "Inga registrerade resultat" : "Genomsnittlig måluppfyllelse · \(days.count) registrerade dagar")
+            Text(days.isEmpty ? "Ingen mätning" : "Snitt av sömn, LPₘ och HRV · \(days.count) \(days.count == 1 ? "dag" : "dagar")")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -944,7 +1005,7 @@ struct ActivityDashboard<History: View>: View {
     }
 
     /// The year as a wheel of months, as on Fysisk aktivitet: a tap on a month turns the calendar to it. Under the wheel
-    /// each goal's average, for the year or the chosen month.
+    /// each part's average, for the year or the chosen month.
     private func recoveryYearPanel(_ results: [RecoveryResult]) -> some View {
         let current = calendar.component(.year, from: .now)
         let earliest = results.first.map { calendar.component(.year, from: $0.date) } ?? current
@@ -969,7 +1030,7 @@ struct ActivityDashboard<History: View>: View {
         })
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                sectionLabel("Årets resultat")
+                sectionLabel("Årets återhämtning")
                 Spacer()
                 HStack(spacing: 4) {
                     Path { path in
@@ -1005,7 +1066,7 @@ struct ActivityDashboard<History: View>: View {
             }
             .frame(maxWidth: 360)
             .frame(maxWidth: .infinity)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : 4),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : 3),
                       spacing: 12) {
                 ForEach(Array(DailyGoal.recovery.enumerated()), id: \.element) { position, goal in
                     VStack(spacing: 2) {
@@ -1258,7 +1319,7 @@ struct ActivityDashboard<History: View>: View {
                     .toolbar(.visible, for: .navigationBar)
             } label: {
                 HStack {
-                    Text("Mer om Vp(natt) och Vp(dag)")
+                    Text("Mer om nattpuls och dagspuls")
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
@@ -1483,19 +1544,15 @@ struct ActivityDashboard<History: View>: View {
         )
     }
 
-    /// The goal's value today, kept until the measurements change; Grounding grows while its sound plays.
+    /// The goal's value today, kept until the measurements change.
     private func today(_ goal: DailyGoal) -> Double? {
-        goal == .grounding ? value(goal, on: .now)
-            : health.keep("goal \(goal.rawValue) \(age ?? 0)") { value(goal, on: .now) }
+        health.keep("goal \(goal.rawValue) \(age ?? 0)") { value(goal, on: .now) }
     }
 
     /// The goal's value for a day: the day's total, training minutes from the workouts, the minutes with a high or a calm
-    /// pulse, the day's HRV, how much of Grounding's sound was heard, or the night that ended that morning. nil where
-    /// nothing was recorded.
+    /// pulse, the day's HRV, or the night that ended that morning. nil where nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
-        case .grounding:
-            return GroundingStore.shared.log.value(on: day, calendar: calendar)
         case .sleep:
             return health.sleepNights.first { calendar.isDate($0.wakeDay, inSameDayAs: day) }
                 .flatMap(SleepScore.make).map { Double($0.total) }
@@ -1539,15 +1596,15 @@ struct BalanceAboutView: View {
     private let items: [(String, String)] = [
         ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (HPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
         ("Återhämtningsindex", "Index från 0 till 100. HRV ger 40 poäng mot ditt eget normala, LPₘ 25 utifrån dagens uppmätta minuter och nattens sömn 35. Om dagens HRV inte är mätt används gårdagens."),
-        ("Hjärnbilden", "Sömn i snitt, REMavg och djupsömn är snitt för årets nätter. Grönt är minst 7 timmar, minst 1 timme och 30 minuter REM och minst 16 % djupsömn. HRV, Vp(natt) och andning är snitt för de senaste sju dagarna mot ditt eget normala, de 30 dagarna före. Orange är HRV som är lägre, eller Vp(natt) och andning som är högre, än din vanliga variation. Skriver klockan ingen HRV till Apple Hälsa visas LPₘ i stället."),
+        ("Hjärnbilden", "Sömn i snitt, REMavg och djupsömn är snitt för årets nätter. Grönt är minst 7 timmar, minst 1 timme och 30 minuter REM och minst 16 % djupsömn. HRV och nattpuls är snitt för de senaste sju dagarna mot ditt eget normala, de 30 dagarna före. Orange är HRV som är lägre, eller nattpuls som är högre, än din vanliga variation. BDNF mäts inte: pilen stiger när dagens HPₘ är nått, för hög puls får kroppen att bilda mer BDNF. Skriver klockan ingen HRV till Apple Hälsa visas LPₘ i stället."),
         ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
-        ("Vp(natt)", "Vilopuls på natten: snittpulsen medan du sover, för natten som slutade på morgonen. En tupplur räknas inte. Sen mat, alkohol, stress och infektioner syns ofta här."),
-        ("Vp(dag)", "Vilopuls på dagen: den lugnaste halvtimmen medan du är vaken. Den följer mest konditionen och hur mycket dagen krävde. Kräver tre timmars uppmätt puls."),
+        ("Nattpuls", "Vilopuls på natten: snittpulsen medan du sover, för natten som slutade på morgonen. En tupplur räknas inte. Sen mat, alkohol, stress och infektioner syns ofta här."),
+        ("Dagspuls", "Vilopuls på dagen: den lugnaste halvtimmen medan du är vaken. Den följer mest konditionen och hur mycket dagen krävde. Kräver tre timmars uppmätt puls."),
         ("LPₘ", "Low Pulse/minute: minuter per dag med låg, lugn puls, mellan 40 och 70 slag/min. 720 minuter, alltså 12 timmar, ger full poäng."),
         ("HPₘ", "High Pulse/minute: minuter per dag med hög puls, över 130 slag/min. Målet är minst 10 minuter."),
         ("Sömn", "Full poäng kräver minst 7 timmars sömn, minst 2 timmar REM och mindre än 30 minuter vaken tid. Tre lika viktade faktorer. Utan sömnstadier saknas sömnpoäng."),
-        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: minst 7 timmar, minst 2 timmar REM och under 30 minuter vaken. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. LPₘ: 720 minuter med puls mellan 40 och 70. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett mål utan mätning räknas inte med."),
+        ("Månadens och årets återhämtning", "Snittet av tre värden, upp till 100 % var. Sömn: minst 7 timmar, minst 2 timmar REM och under 30 minuter vaken. LPₘ: 720 minuter med puls mellan 40 och 70. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett värde utan mätning räknas inte med."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1575,13 +1632,13 @@ struct BalanceAboutView: View {
 // MARK: - Goals
 
 private enum DailyGoal: String, CaseIterable, Identifiable {
-    case steps, energy, distance, pulse, training, sleep, grounding, calm, hrv
+    case steps, energy, distance, pulse, training, sleep, calm, hrv
 
     var id: Self { self }
 
-    /// Fysisk aktivitet's goals, and Återhämtning's for the autonomic nervous system.
+    /// Fysisk aktivitet's goals, and what Återhämtning's month and year are made of.
     static let physical: [DailyGoal] = [.steps, .energy, .distance, .pulse, .training]
-    static let recovery: [DailyGoal] = [.sleep, .grounding, .calm, .hrv]
+    static let recovery: [DailyGoal] = [.sleep, .calm, .hrv]
 
     var title: String {
         switch self {
@@ -1591,7 +1648,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "HPₘ"
         case .training: "Träning"
         case .sleep: "Sömn"
-        case .grounding: "Grounding"
         case .calm: "LPₘ"
         case .hrv: "HRV"
         }
@@ -1604,7 +1660,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: "km"
         case .pulse: "min"
         case .training: "min"
-        case .grounding: "ljud"
         case .sleep: "poäng"
         case .calm: "min"
         case .hrv: "ms"
@@ -1619,7 +1674,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: "heart.fill"
         case .training: "stopwatch"
         case .sleep: "moon"
-        case .grounding: "brain.head.profile"
         case .calm: "heart.circle"
         case .hrv: "waveform.path.ecg"
         }
@@ -1648,7 +1702,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .pulse: DailyGoalPage.pulse.main
         case .training: BalancePalette.training
         case .sleep: BalancePalette.sleep
-        case .grounding: DailyGoalPage.grounding.main
         case .calm: DailyGoalPage.calm.main
         case .hrv: DailyGoalPage.hrv.main
         }
@@ -1679,7 +1732,6 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .energy: .energy
         case .distance: .distance
         case .pulse: .pulse
-        case .grounding: .grounding
         case .calm: .calm
         case .hrv: .hrv
         default: nil
@@ -1694,14 +1746,13 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .distance: "distance"
         case .pulse: nil
         case .sleep: "sleep"
-        case .training, .grounding, .calm, .hrv: nil
+        case .training, .calm, .hrv: nil
         }
     }
 
     func format(_ value: Double) -> String {
         switch self {
         case .distance: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
-        case .grounding: value.formatted(.number.precision(.fractionLength(0...1)).locale(.swedish))
         default: Int(value.rounded()).formatted(.number.locale(.swedish))
         }
     }

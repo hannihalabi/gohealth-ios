@@ -1,16 +1,16 @@
 import Foundation
 
 /**
- Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as the day's sound heard to
- the end, LPₘ as the minutes with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
+ What Återhämtning's month and year are made of, for the autonomic nervous system: Sömn, LPₘ as the minutes with a calm
+ pulse and HRV against the person's own normal; and Grounding, whose day is the sound heard to the end. Foundation only, so the tests can run
  it with swiftc (together with PulseMinutes.swift for the pulse readings).
  */
 
 // MARK: - The day
 
-/// Today's goals for recovery as one number. A goal without a measurement is left out instead of counting as nothing
-/// done: a night or an HRV that the watch did not measure says nothing about the person. The goals for physical activity
-/// count it as nothing, as the phone always measures movement.
+/// A day's goals as one number. For recovery a value without a measurement is left out instead of counting as nothing: a
+/// night or an HRV that the watch did not measure says nothing about the person. The goals for physical activity count it
+/// as nothing done, as the phone always measures movement.
 struct RecoveryGoalSum: Equatable {
     /// The mean of the measured goals, each at most 1; nil when none is measured.
     let share: Double?
@@ -26,8 +26,7 @@ struct RecoveryGoalSum: Equatable {
     }
 }
 
-/// A day's goals for recovery in the month and the year: the same four, in the same order, and the same sum as in Dagens
-/// mål.
+/// A day's recovery in the month and the year: sleep, LPₘ and HRV, each against its goal.
 struct RecoveryResult {
     let date: Date
     /// Each goal's value against its target, nil without a measurement.

@@ -37,9 +37,9 @@ struct BalanceDay: Identifiable, Equatable {
     var calmHours: Double? = nil
     /// Heart rate variability (SDNN), the day's mean, ms.
     var hrv: Double? = nil
-    /// Vp(natt), the mean pulse asleep in the night that ended this morning.
+    /// Nattpuls, the mean pulse asleep in the night that ended this morning.
     var nightPulse: Double? = nil
-    /// Vp(dag), the calmest half hour awake.
+    /// Dagspuls, the calmest half hour awake.
     var dayPulse: Double? = nil
 
     var id: Date { date }

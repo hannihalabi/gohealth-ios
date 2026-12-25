@@ -2,8 +2,8 @@ import Charts
 import SwiftUI
 
 /**
- Kost, under Intag: the patient photographs a meal, AI estimates what is on the plate and its nutrients, and the page
- shows the day, every vitamin and mineral against the Nordic recommendations with and without DH4, what DH4 adds, the
+ Kost, under Intag: the patient photographs a meal with one tap, AI estimates what is on the plate and its nutrients, and
+ it is saved by itself. The page shows the day, every vitamin and mineral against the Nordic recommendations with and without DH4, what DH4 adds, the
  limits, this week against the last, the diet score and the meals. The meals stay on this iPhone. Intag holds the
  scrolling and the page's background.
  */
@@ -13,7 +13,7 @@ struct NutritionDashboard: View {
     let reference: NutritionReference
     /// The sensor's readings, for a meal's glucose answer.
     var glucose: GlucoseLog? = nil
-    /// The nights and Vp(natt), to put beside the food of the day before.
+    /// The nights and Nattpuls, to put beside the food of the day before.
     var nights: [SleepNight] = []
     var nightPulse: [Date: Double] = [:]
     /// False when the profile lacks sex or age and the values are for an average adult.
@@ -37,6 +37,8 @@ struct NutritionDashboard: View {
     @State private var wheelSelection: NutrientKind?
     @State private var detailNutrient: NutrientKind?
     @State private var openedMeal: MealSelection?
+    /// The meal just photographed, right under the viewfinder until the page is left.
+    @State private var newMeal: UUID?
     @State private var captureSource: MealCaptureSource?
     @State private var showsAllMeals = false
     @State private var showsConsentWithdrawal = false
@@ -61,6 +63,14 @@ struct NutritionDashboard: View {
         let log = NutritionLog(meals: store.meals)
         VStack(alignment: .leading, spacing: 12) {
             MealCaptureCard(isBeta: isBeta) { captureSource = $0 }
+            if let meal = store.meals.first(where: { $0.id == newMeal }) {
+                Button { openedMeal = MealSelection(id: meal.id) } label: {
+                    MealRow(meal: meal, photo: store.photo(for: meal))
+                }
+                .buttonStyle(.plain)
+                .goalPanel()
+                .transition(.opacity)
+            }
             if store.loadFailed {
                 loadFailedPanel
             } else if log.meals.isEmpty {
@@ -97,12 +107,15 @@ struct NutritionDashboard: View {
             NutrientDetailView(kind: kind, log: log, reference: reference, now: now)
         }
         .sheet(item: $openedMeal) { selection in
-            MealDetailView(store: store, mealID: selection.id, reference: reference, glucose: glucose)
+            MealDetailView(store: store, mealID: selection.id, reference: reference, glucose: glucose,
+                           analyze: hasAIConsent || isBeta ? analyze : nil)
         }
         .sheet(isPresented: $showsDH4Content) {
             SupplementContentView(product: product, reference: reference)
         }
-        .mealCapture(source: $captureSource, store: store, isBeta: isBeta, hasAIConsent: $hasAIConsent, analyze: analyze)
+        .mealCapture(source: $captureSource, store: store, isBeta: isBeta, hasAIConsent: $hasAIConsent, analyze: analyze) { id in
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { newMeal = id }
+        }
         .confirmationDialog("Återkalla godkännandet för AI-analys?", isPresented: $showsConsentWithdrawal,
                             titleVisibility: .visible) {
             Button("Återkalla", role: .destructive) { hasAIConsent = false }
@@ -140,9 +153,9 @@ struct NutritionDashboard: View {
 
     private var introSteps: [(title: String, detail: String, symbol: String)] {
         [("Fotografera måltiden", "AI uppskattar vad som finns på tallriken och näringen i varje del.", "camera.viewfinder"),
-         ("Justera och spara", "Ändra portioner eller ta bort det som inte stämmer innan du sparar.", "slider.horizontal.3"),
+         ("Klart", "Måltiden sparas av sig själv. Tryck på den om något ska ändras.", "checkmark"),
          ("Följ veckan", "Se vitaminer och mineraler mot rekommendationerna, och veckan mot förra veckan.", "chart.bar.xaxis"),
-         ("Se vad natten säger", "Efter två veckor jämförs maten med din sömn och Vp(natt), pulsen medan du sover.", "moon")]
+         ("Se vad natten säger", "Efter två veckor jämförs maten med din sömn och nattpuls, pulsen medan du sover.", "moon")]
     }
 
     private var loadFailedPanel: some View {
@@ -190,10 +203,7 @@ struct NutritionDashboard: View {
                 }
                 .accessibilityElement(children: .combine)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    MealEnergyBar(meals: meals, reference: referenceEnergy, grown: grown)
-                    mealLegend(meals)
-                }
+                MealEnergyBar(meals: meals, reference: referenceEnergy, grown: grown)
 
                 if let shares = totals.energyShares {
                     VStack(spacing: 10) {
@@ -225,25 +235,6 @@ struct NutritionDashboard: View {
             }
         }
         .goalPanel()
-    }
-
-    /// Wraps onto more rows when the day has many meals, so no name is cut short.
-    private func mealLegend(_ meals: [Meal]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .leading)], alignment: .leading,
-                  spacing: 4) {
-            ForEach(meals) { meal in
-                HStack(spacing: 4) {
-                    Circle().fill(KostPalette.occasion(meal.occasion)).frame(width: 7, height: 7)
-                    Text("\(meal.occasion.title) \(kostNumber(meal.totals[.energy]))")
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func todayStat(_ title: String, value: Double, unit: String, goal: Double, color: Color) -> some View {
@@ -1023,7 +1014,7 @@ struct NutritionDashboard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text("Betyget jämför näringen per kalori med de nordiska näringsrekommendationerna, så en måltid du inte fotograferat sänker det inte. Det ingår i ditt Hälsobetyg.")
+                Text("Betyget jämför näringen per kalori med de nordiska näringsrekommendationerna, så en måltid du inte fotograferat sänker det inte.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1139,13 +1130,9 @@ struct MealRow: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(meal.date.formatted(.dateTime.hour().minute().locale(kostLocale)))
-                    Text("·")
-                    Text(meal.occasion.title)
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text(meal.date.formatted(.dateTime.hour().minute().locale(kostLocale)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 MacroSplitBar(amounts: meal.totals)
                     .frame(maxWidth: 140)
             }
@@ -1164,12 +1151,12 @@ struct MealRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(meal.title), \(meal.occasion.title) \(meal.date.formatted(.dateTime.hour().minute().locale(kostLocale))), \(kostNumber(meal.totals[.energy])) kilokalorier")
+        .accessibilityLabel("\(meal.title), \(meal.date.formatted(.dateTime.hour().minute().locale(kostLocale))), \(kostNumber(meal.totals[.energy])) kilokalorier")
         .accessibilityAddTraits(.isButton)
     }
 }
 
-/// The meal's photo, or its meal's symbol on the meal's colour when there is none.
+/// The meal's photo, or a plate when there is none.
 struct MealThumbnail: View {
     let meal: Meal
     let photo: Data?
@@ -1180,11 +1167,11 @@ struct MealThumbnail: View {
             if let photo, let image = UIImage(data: photo) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: meal.occasion.symbol)
+                Image(systemName: "fork.knife")
                     .font(.system(size: size * 0.36, weight: .regular))
-                    .foregroundStyle(KostPalette.occasion(meal.occasion))
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(KostPalette.occasion(meal.occasion).opacity(0.12))
+                    .background(GoalStyle.page)
             }
         }
         .frame(width: size, height: size)

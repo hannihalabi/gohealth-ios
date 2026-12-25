@@ -60,6 +60,7 @@ private struct GoHealthRoot: View {
                     clinicalStore: account.clinicalStore(for: accountID, isBeta: account.betaPreferences != nil),
                     analyzeMeal: { try await account.analyzeMeal($0, hint: $1, for: accountID) },
                     analyzeExample: { try await account.analyzeExample($0, for: accountID) },
+                    askLeme: { try await account.askLeme($0, for: accountID) },
                     didConnectHealth: appDelegate.didConnectHealth
                 )
                 .id(accountID)
@@ -393,6 +394,29 @@ private final class GoHealthAccount: ObservableObject {
             throw HealthAnalysisError(status: status)
         } catch let error as URLError where error.code == .notConnectedToInternet {
             throw HealthAnalysisError.offline
+        }
+    }
+
+    /// A question to Leme: the leme-chat Edge Function has Claude answer it from the conversation and, when they are
+    /// shared, the values in the request. Nothing of it is kept on the server.
+    func askLeme(_ request: LemeRequest, for accountID: UUID) async throws -> LemeReply {
+        let token: String
+        do {
+            token = try await imagingAccessToken(for: accountID)
+        } catch is AuthError {
+            throw LemeError.signedOut
+        }
+        do {
+            let reply = try await client.functions.invoke(
+                "leme-chat",
+                options: FunctionInvokeOptions(headers: ["Authorization": "Bearer \(token)"], body: request, timeoutInterval: 100)
+            ) { data, _ in try JSONDecoder().decode(LemeReply.self, from: data) }
+            guard user?.id == accountID else { throw LemeError.signedOut }
+            return reply
+        } catch FunctionsError.httpError(let status, _) {
+            throw LemeError(status: status)
+        } catch FunctionsError.relayError {
+            throw LemeError.unavailable
         }
     }
 

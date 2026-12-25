@@ -77,6 +77,27 @@ enum BackendContractTests {
             precondition(sent == known, "the app and analyze-meal have the same nutrients: \(sent.symmetricDifference(known).sorted())")
         }
 
+        // leme-chat: the answer decodes, and the server's example request is one the app could have sent, with every value.
+        let reply = try decoder.decode(LemeReply.self, from: data("leme-chat"))
+        precondition(reply.text.contains("REM"), "Leme's answer decodes")
+        struct Chat: Decodable { let messages: [LemeRequest.Line]; let values: [String: Int] }
+        let chat = try decoder.decode(Chat.self, from: data("leme-chat.request"))
+        precondition(Set(chat.values.keys) == Set(LemeMeasure.allCases.map(\.rawValue)), "the app and leme-chat know the same values")
+        let asked = LemeRequest(chat.messages.map { LemeMessage(role: $0.role, text: $0.text) },
+                                values: Dictionary(uniqueKeysWithValues: LemeMeasure.allCases.map { ($0, Double(chat.values[$0.rawValue] ?? -1)) }))
+        precondition(asked.messages == chat.messages && asked.values == chat.values, "the app sends the example unchanged")
+        let sentChat = try JSONSerialization.jsonObject(with: JSONEncoder().encode(asked)) as? NSDictionary
+        let example = try JSONSerialization.jsonObject(with: data("leme-chat.request")) as? NSDictionary
+        precondition(sentChat != nil && sentChat == example, "in the same form")
+        // The limits, read from the server's own list.
+        let server = try String(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])
+            .appendingPathComponent("supabase/functions/leme-chat/leme.ts"), encoding: .utf8)
+        for measure in LemeMeasure.allCases {
+            let limits = "min: \(Int(measure.range.lowerBound)), max: \(Int(measure.range.upperBound)),"
+            precondition(server.replacingOccurrences(of: "_", with: "").contains("\(measure.rawValue.replacingOccurrences(of: "_", with: "")): { \(limits)"),
+                         "the same limits for \(measure.rawValue)")
+        }
+
         // gohealth_sync_health_v3: what the app sends
         let heart = ClinicalPortalMetadata(title: "Puls", display_unit: "slag/min", healthkit_type: "HKQuantityTypeIdentifierHeartRate",
             source_bundle: "com.apple.health", source_version: "11.0", device_id: nil, user_entered: false, sample_class: "HKQuantitySample")

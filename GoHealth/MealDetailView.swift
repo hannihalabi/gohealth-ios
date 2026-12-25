@@ -3,19 +3,27 @@ import SwiftUI
 
 // MARK: - A meal
 
-/// A saved meal: the photo, the plate model, how the blood glucose answered, how much of the day's needs it brings, and
-/// its foods to adjust.
+/// A saved meal: the photo, its name and time to change, the plate model, how the blood glucose answered, how much of the
+/// day's needs it brings, its foods to adjust, and a new analysis when something is wrong.
 struct MealDetailView: View {
     @ObservedObject var store: MealStore
     let mealID: UUID
     let reference: NutritionReference
     /// The sensor's readings, when there are any.
     var glucose: GlucoseLog? = nil
+    /// Analyses the kept photo again; nil when the patient has not agreed to send photos.
+    var analyze: ((Data, String?) async throws -> MealAnalysis)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown: CGFloat = 0
     @State private var wheelSelection: NutrientKind?
+    /// The name while it is written; nil when it is as saved.
+    @State private var title: String?
+    @FocusState private var editsTitle: Bool
+    @State private var hint = ""
+    @State private var analysisTask: Task<Void, Never>?
+    @State private var analysisFailure: String?
     @State private var showsDeletion = false
     @State private var showsSaveError = false
 
@@ -31,13 +39,21 @@ struct MealDetailView: View {
                 }
             }
             .background(GoalStyle.page.ignoresSafeArea())
-            .navigationTitle(meal?.occasion.title ?? "Måltid")
+            .navigationTitle("Måltid")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Klar") { dismiss() }
+                    Button("Klar") {
+                        saveTitle()
+                        dismiss()
+                    }
                 }
             }
+        }
+        .onChange(of: editsTitle) { _, isEditing in if !isEditing { saveTitle() } }
+        .onDisappear {
+            saveTitle()
+            analysisTask?.cancel()
         }
         .onAppear {
             if reduceMotion { grown = 1 } else { withAnimation(.easeOut(duration: 0.8).delay(0.15)) { grown = 1 } }
@@ -52,17 +68,29 @@ struct MealDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(meal)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(meal.title)
-                        .font(.title3.weight(.semibold))
-                    HStack(spacing: 6) {
-                        Text(meal.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()
-                            .locale(kostLocale)))
-                        Text("·")
-                        Text(meal.confidence.title)
+                    HStack(spacing: 8) {
+                        TextField("Namn på måltiden", text: Binding { title ?? meal.title } set: { title = $0 }, axis: .vertical)
+                            .font(.title3.weight(.semibold))
+                            .focused($editsTitle)
+                            .submitLabel(.done)
+                            .onChange(of: title) { _, text in
+                                // Return ends the name instead of adding a line to it.
+                                guard let text, text.contains("\n") else { return }
+                                title = text.replacingOccurrences(of: "\n", with: "")
+                                editsTitle = false
+                            }
+                        Image(systemName: "pencil")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    DatePicker("Tid", selection: time(meal), in: ...max(Date.now, meal.date))
+                        .font(.subheadline)
+                        .environment(\.locale, kostLocale)
                     MealTotals(meal: meal)
+                    Text(meal.confidence.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .goalPanel()
 
@@ -70,6 +98,7 @@ struct MealDetailView: View {
                 if let response = glucoseResponse(meal) { glucosePanel(meal, response) }
                 nutrientPanel(meal)
                 itemsPanel(meal)
+                if let analyze, let photo = store.photo(for: meal) { correctionPanel(meal, photo, analyze) }
 
                 if !meal.notes.isEmpty {
                     Label(meal.notes, systemImage: "sparkles")
@@ -99,6 +128,68 @@ struct MealDetailView: View {
                 }
             }
             .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    // MARK: Changes
+
+    private func saveTitle() {
+        guard let text = title?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        title = nil
+        guard var updated = meal, !text.isEmpty, text != updated.title else { return }
+        updated.title = text
+        persist(updated)
+    }
+
+    private func time(_ meal: Meal) -> Binding<Date> {
+        Binding { self.meal?.date ?? meal.date } set: { date in
+            guard var updated = self.meal else { return }
+            updated.date = date
+            persist(updated)
+        }
+    }
+
+    /// The patient says what is wrong, and the kept photo is analysed again with it.
+    private func correctionPanel(_ meal: Meal, _ photo: Data, _ analyze: @escaping (Data, String?) async throws -> MealAnalysis) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            KostSectionLabel("Stämmer något inte?")
+            if analysisTask != nil {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Analyserar igen…").font(.subheadline)
+                }
+                .frame(minHeight: 44)
+            } else {
+                MealHintField(hint: $hint, prompt: "Till exempel: havredryck, inte mjölk. Eller: ett glas vin till") {
+                    analyzeAgain(photo, analyze)
+                }
+                if let analysisFailure {
+                    Text(analysisFailure)
+                        .font(.footnote)
+                        .foregroundStyle(KostPalette.poor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .goalPanel()
+    }
+
+    private func analyzeAgain(_ photo: Data, _ analyze: @escaping (Data, String?) async throws -> MealAnalysis) {
+        saveTitle()
+        analysisFailure = nil
+        analysisTask = Task {
+            defer { analysisTask = nil }
+            do {
+                let analysis = try await analyze(photo, hint.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard !Task.isCancelled, let current = meal else { return }
+                guard analysis.isFood, !analysis.items.isEmpty else { throw MealAnalysisError.notFood(analysis.notes) }
+                persist(analysis.meal(at: current.date, id: current.id, hasPhoto: current.hasPhoto))
+                hint = ""
+            } catch {
+                guard !Task.isCancelled else { return }
+                analysisFailure = MealAnalysisError(error)?.localizedDescription
+            }
         }
     }
 
