@@ -15,11 +15,39 @@ struct HealthAnalysis: Decodable, Equatable {
         let value: String
         let goal: String
         let met: Bool
+        /// "good", "borderline" or "poor"; nil for a goal that is not met and has no levels yet.
+        let level: String?
         let days: Int
         /// The thirty days before and the difference, when there is enough to compare with.
         let before: String?
         let change: String?
+
+        var standing: Standing {
+            if met { return .good }
+            return switch level {
+            case "borderline": .borderline
+            case "poor": .poor
+            default: .missed
+            }
+        }
     }
+
+    /// How a value stands against its goal.
+    enum Standing: CaseIterable {
+        case good, borderline, poor
+        /// Not met, for a goal that has no levels yet.
+        case missed
+
+        var title: String {
+            switch self {
+            case .good: "Bra"
+            case .borderline: "På gränsen"
+            case .poor: "Behöver förbättras"
+            case .missed: "Inte nått"
+            }
+        }
+    }
+
     struct Point: Decodable, Equatable, Identifiable {
         let criterion: String
         let met: Bool
@@ -50,6 +78,11 @@ struct HealthAnalysis: Decodable, Equatable {
     let connection: String
     let advice: Advice?
     let usage: Usage?
+
+    /// How the value a sentence is about stands.
+    func standing(of point: Point) -> Standing {
+        criteria.first { $0.id == point.criterion }?.standing ?? (point.met ? .good : .missed)
+    }
 
     var isWrittenByAI: Bool { source == "ai" }
 
