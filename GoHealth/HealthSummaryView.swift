@@ -117,8 +117,21 @@ struct HealthSummaryView: View {
 
     private let vitalIDs = ["heart-rate", "resting-heart-rate", "respiratory-rate", "oxygen", "hrv"]
 
+    /// The latest readings, with the resting pulse as its two values, for the night and for the day.
     private var vitals: [HealthReading] {
-        vitalIDs.compactMap { id in health.readings.first { $0.id == id } }
+        vitalIDs.flatMap { id -> [HealthReading] in
+            guard id == "resting-heart-rate" else { return health.readings.filter { $0.id == id } }
+            return RestingPulse.allCases.compactMap { kind in
+                resting(kind).map {
+                    HealthReading(id: "resting-\(kind.rawValue)", section: "Hjärta", title: kind.title, icon: "heart.fill",
+                                  value: "\(Int($0.value.rounded()))", unit: "slag/min", detail: "")
+                }
+            }
+        }
+    }
+
+    private func resting(_ kind: RestingPulse) -> (value: Double, day: Date)? {
+        health.restingPulse().latest(kind, now: .now, calendar: .current)
     }
 
     private var imagingCount: Int { imaging.error == nil ? imaging.studies.count : 0 }
@@ -332,7 +345,8 @@ struct HealthSummaryView: View {
     private func vitalLabel(_ reading: HealthReading) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(reading.title).font(.subheadline)
-            if let date = health.metricHistory[reading.id]?.first?.date {
+            if let date = RestingPulse.allCases.first(where: { reading.id == "resting-\($0.rawValue)" }).flatMap({ resting($0)?.day })
+                ?? health.metricHistory[reading.id]?.first?.date {
                 Text(date, format: .dateTime.day().month(.abbreviated))
                     .font(.caption).foregroundStyle(.secondary)
             }

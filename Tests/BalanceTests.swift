@@ -60,24 +60,27 @@ enum BalanceTests {
 
         // The log: ten days to 10 December at 15:00, steps every day, HRV high after a rest day.
         let now = day(10, 15)
-        var steps: [BalanceLog.Sample] = [], hrv: [BalanceLog.Sample] = [], resting: [BalanceLog.Sample] = []
+        var steps: [BalanceLog.Sample] = [], hrv: [BalanceLog.Sample] = []
+        var nightPulse: [Date: Double] = [:], dayPulse: [Date: Double] = [:]
         var nights: [BalanceLog.Night] = []
         for number in 1...10 {
             steps.append(.init(date: day(number, 12), value: number == 10 ? 2_000 : 10_000))
             hrv.append(.init(date: day(number, 7), value: 60))
             hrv.append(.init(date: day(number, 22), value: number == 10 ? 80 : 60))
-            if number < 10 { resting.append(.init(date: day(number, 8), value: 60)) }
+            nightPulse[day(number)] = 52
+            if number < 10 { dayPulse[day(number)] = 60 }
             nights.append(.init(wakeDay: day(number), hours: 8, sleepPoints: 100))
         }
         let log = BalanceLog.make(now: now, lookback: 14, calendar: calendar, steps: steps, energy: [], distance: [], pulseMinutes: [day(9): 12, day(2): 4],
                                   calmHours: [day(9): 12, day(10): 6], workouts: [.init(date: day(9, 18), value: 30), .init(date: day(9, 7), value: 20)],
-                                  nights: nights, hrv: hrv, restingHeartRate: resting)
+                                  nights: nights, hrv: hrv, nightPulse: nightPulse, dayPulse: dayPulse)
         check(log.days.count == 14 && log.today?.date == day(10), "fourteen days ending today")
         check(log.days.first?.steps == nil && log.days.first?.training == nil, "nothing before the first measurement")
         check(log.days[12].training == 50, "two workouts on 9 December: \(String(describing: log.days[12].training))")
         check(log.days[12].pulseMinutes == 12 && log.days[11].pulseMinutes == nil, "pulse minutes on their own day")
         check(log.days[11].training == 0, "a day with steps and no workout trained 0 minutes")
         check(near(log.today?.hrv, 70), "HRV is the day's mean")
+        check(log.today?.nightPulse == 52 && log.today?.dayPulse == nil && log.days[12].dayPulse == 60, "the night's and the day's resting pulse")
 
         let week = log.window(.week)
         check(week.count == 7 && week.last?.date == day(10) && week.first?.date == day(4), "the week ends today")

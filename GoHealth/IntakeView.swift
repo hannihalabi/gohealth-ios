@@ -14,6 +14,8 @@ struct IntakeDashboard: View {
     @ObservedObject var supplements: SupplementStore
     @ObservedObject var glucose: GlucoseStore
     let reference: NutritionReference
+    let nights: [SleepNight]
+    let nightPulse: [Date: Double]
     var personalReference = true
     var isBeta = false
     @Binding var hasAIConsent: Bool
@@ -23,12 +25,14 @@ struct IntakeDashboard: View {
     @SceneStorage("intakeSegment") private var segment = Segment.nutrition
 
     init(meals: MealStore, supplements: SupplementStore, glucose: GlucoseStore, reference: NutritionReference,
-         personalReference: Bool = true, isBeta: Bool = false, hasAIConsent: Binding<Bool>,
+         nights: [SleepNight] = [], nightPulse: [Date: Double] = [:], personalReference: Bool = true, isBeta: Bool = false, hasAIConsent: Binding<Bool>,
          analyze: @escaping (Data, String?) async throws -> MealAnalysis) {
         self.meals = meals
         self.supplements = supplements
         self.glucose = glucose
         self.reference = reference
+        self.nights = nights
+        self.nightPulse = nightPulse
         self.personalReference = personalReference
         self.isBeta = isBeta
         _hasAIConsent = hasAIConsent
@@ -43,7 +47,7 @@ struct IntakeDashboard: View {
                 case .nutrition:
                     NutritionDashboard(
                         store: meals, supplements: supplements, reference: reference,
-                        glucose: glucose.readings.isEmpty ? nil : glucose.log,
+                        glucose: glucose.readings.isEmpty ? nil : glucose.log, nights: nights, nightPulse: nightPulse,
                         personalReference: personalReference, isBeta: isBeta, hasAIConsent: $hasAIConsent,
                         analyze: analyze
                     )

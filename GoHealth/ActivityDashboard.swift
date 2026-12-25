@@ -255,7 +255,7 @@ struct ActivityDashboard<History: View>: View {
         let today = calendar.startOfDay(for: .now)
         let peak = health.pulse(from: today, to: .distantFuture).map(\.bpm).max()
         let minutes = self.today(.pulse)
-        let resting = health.restingHeartRateHistory.max { $0.date < $1.date }?.beatsPerMinute ?? latest("resting-heart-rate")
+        let resting = health.restingPulse().latest(.day, now: .now, calendar: calendar)?.value
         let vo2Max = latest("vo2-max")
         let weekAgo = calendar.date(byAdding: .day, value: -7, to: .now) ?? today
         let breaths = (health.metricHistory["respiratory-rate"] ?? []).filter { $0.date >= weekAgo }.compactMap(\.numericValue)
@@ -293,7 +293,7 @@ struct ActivityDashboard<History: View>: View {
         case .hrv:
             return "Variationen i tid mellan hjärtslagen, som sätts i sinusknutan. Högre än ditt normala tyder på att kroppens broms, det parasympatiska nervsystemet, är aktiv och att du är återhämtad."
         case .restingPulse:
-            return "Golvet: pulsen i vila. Ett vältränat hjärta pumpar mer blod per slag och klarar sig med färre slag. Hjärtat i bilden slår i din vilopuls."
+            return "Golvet: vilopulsen på dagen, den lugnaste halvtimmen medan du är vaken. Ett vältränat hjärta pumpar mer blod per slag och klarar sig med färre slag. Hjärtat i bilden slår i din Vp(dag)."
         case .breathing:
             return "Andningsfrekvens, andetag per minut i vila, i snitt de senaste sju dagarna. Vuxna andas oftast 12–20 gånger i minuten. Lungorna i bilden andas i din takt."
         case .vo2Max:
@@ -337,10 +337,17 @@ struct ActivityDashboard<History: View>: View {
         switch measure {
         case .pulseMinutes: link(.pulse, label: label)
         case .hrv: link(.hrv, label: label)
+        case .restingPulse:
+            NavigationLink {
+                RestingPulseView(health: health)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                label()
+            }
+            .buttonStyle(.plain)
         default:
             let key = switch measure {
             case .maxPulse: "heart-rate"
-            case .restingPulse: "resting-heart-rate"
             case .breathing: "respiratory-rate"
             case .vo2Max: "vo2-max"
             default: "oxygen"
@@ -418,7 +425,7 @@ struct ActivityDashboard<History: View>: View {
         let breaths = (health.metricHistory["respiratory-rate"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
         var values = RecoveryValues.sleep(health.sleepNights, now: .now, calendar: calendar)
         values[.hrv] = RecoveryValues.body(.hrv, days(\.hrv), now: .now, calendar: calendar)
-        values[.restingPulse] = RecoveryValues.body(.restingPulse, days(\.restingHeartRate), now: .now, calendar: calendar)
+        values[.restingPulse] = RecoveryValues.body(.restingPulse, days(\.nightPulse), now: .now, calendar: calendar)
         // The mean of each day with readings, as for HRV.
         values[.breathing] = RecoveryValues.body(.breathing, HRVGoal.days(breaths, calendar: calendar), now: .now, calendar: calendar)
         values[.calm] = RecoveryValues.calm(health.calmHoursByDay(), now: .now, calendar: calendar)
@@ -1241,8 +1248,25 @@ struct ActivityDashboard<History: View>: View {
             signalBlock("HRV", unit: "ms", key: \.hrv, color: BalancePalette.recovery, higherIsBetter: true,
                         window: window, log: log, domain: start...end)
             Divider()
-            signalBlock("Vilopuls", unit: "slag/min", key: \.restingHeartRate, color: BalancePalette.restingHeartRate,
+            signalBlock(RestingPulse.night.title, unit: "slag/min", key: \.nightPulse, color: BalancePalette.pulse(.night),
                         higherIsBetter: false, window: window, log: log, domain: start...end)
+            Divider()
+            signalBlock(RestingPulse.day.title, unit: "slag/min", key: \.dayPulse, color: BalancePalette.pulse(.day),
+                        higherIsBetter: false, window: window, log: log, domain: start...end)
+            NavigationLink {
+                RestingPulseView(health: health)
+                    .toolbar(.visible, for: .navigationBar)
+            } label: {
+                HStack {
+                    Text("Mer om Vp(natt) och Vp(dag)")
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(GoalStyle.ink)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Text("Bandet är ditt normala: snittet ± en standardavvikelse de senaste 30 dagarna. Röda punkter ligger utanför åt det sämre hållet.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -1443,9 +1467,7 @@ struct ActivityDashboard<History: View>: View {
                 BalanceLog.Night(wakeDay: night.wakeDay, hours: night.asleep / 3600,
                                  sleepPoints: SleepScore.make(night)?.total)
             }
-        let resting = health.restingHeartRateHistory.isEmpty
-            ? samples("resting-heart-rate")
-            : health.restingHeartRateHistory.map { BalanceLog.Sample(date: $0.date, value: $0.beatsPerMinute) }
+        let resting = health.restingPulse()
         return BalanceLog.make(
             now: .now, lookback: 366, calendar: calendar,
             steps: health.stepHistory.map { BalanceLog.Sample(date: $0.date, value: $0.count) },
@@ -1456,7 +1478,8 @@ struct ActivityDashboard<History: View>: View {
                 guard let start = workout.start, let minutes = workout.minutes else { return nil }
                 return BalanceLog.Sample(date: start, value: minutes)
             },
-            nights: nights, hrv: samples("hrv"), restingHeartRate: resting
+            nights: nights, hrv: samples("hrv"), nightPulse: resting.night,
+            dayPulse: resting.finishedDays(now: .now, calendar: calendar)
         )
     }
 
@@ -1516,9 +1539,11 @@ struct BalanceAboutView: View {
     private let items: [(String, String)] = [
         ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (HPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
         ("Återhämtningsindex", "Index från 0 till 100. HRV ger 40 poäng mot ditt eget normala, LPₘ 25 utifrån dagens uppmätta minuter och nattens sömn 35. Om dagens HRV inte är mätt används gårdagens."),
-        ("Hjärnbilden", "Sömn i snitt, REMavg och djupsömn är snitt för årets nätter. Grönt är minst 7 timmar, minst 1 timme och 30 minuter REM och minst 16 % djupsömn. HRV, vilopuls och andning är snitt för de senaste sju dagarna mot ditt eget normala, de 30 dagarna före. Orange är HRV som är lägre, eller vilopuls och andning som är högre, än din vanliga variation. Skriver klockan ingen HRV till Apple Hälsa visas LPₘ i stället."),
+        ("Hjärnbilden", "Sömn i snitt, REMavg och djupsömn är snitt för årets nätter. Grönt är minst 7 timmar, minst 1 timme och 30 minuter REM och minst 16 % djupsömn. HRV, Vp(natt) och andning är snitt för de senaste sju dagarna mot ditt eget normala, de 30 dagarna före. Orange är HRV som är lägre, eller Vp(natt) och andning som är högre, än din vanliga variation. Skriver klockan ingen HRV till Apple Hälsa visas LPₘ i stället."),
         ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
+        ("Vp(natt)", "Vilopuls på natten: snittpulsen medan du sover, för natten som slutade på morgonen. En tupplur räknas inte. Sen mat, alkohol, stress och infektioner syns ofta här."),
+        ("Vp(dag)", "Vilopuls på dagen: den lugnaste halvtimmen medan du är vaken. Den följer mest konditionen och hur mycket dagen krävde. Kräver tre timmars uppmätt puls."),
         ("LPₘ", "Low Pulse/minute: minuter per dag med låg, lugn puls, mellan 40 och 70 slag/min. 720 minuter, alltså 12 timmar, ger full poäng."),
         ("HPₘ", "High Pulse/minute: minuter per dag med hög puls, över 130 slag/min. Målet är minst 10 minuter."),
         ("Sömn", "Full poäng kräver minst 7 timmars sömn, minst 2 timmar REM och mindre än 30 minuter vaken tid. Tre lika viktade faktorer. Utan sömnstadier saknas sömnpoäng."),

@@ -71,6 +71,11 @@ enum BackendContractTests {
         // analyze-meal
         let meal = try MealAnalysis.decode(data("analyze-meal"))
         precondition(meal.isFood && meal.items.count == 2, "the meal analysis decodes with every nutrient and food group")
+        let mealKeys = try JSONSerialization.jsonObject(with: data("analyze-meal")) as? [String: Any]
+        for item in mealKeys?["items"] as? [[String: Any]] ?? [] {
+            let sent = Set((item["nutrients"] as? [String: Any] ?? [:]).keys), known = Set(NutrientKind.allCases.map(\.rawValue))
+            precondition(sent == known, "the app and analyze-meal have the same nutrients: \(sent.symmetricDifference(known).sorted())")
+        }
 
         // gohealth_sync_health_v3: what the app sends
         let heart = ClinicalPortalMetadata(title: "Puls", display_unit: "slag/min", healthkit_type: "HKQuantityTypeIdentifierHeartRate",

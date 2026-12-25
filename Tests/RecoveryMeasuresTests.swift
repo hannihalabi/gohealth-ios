@@ -78,7 +78,7 @@ enum RecoveryMeasuresTests {
         check(RecoveryMeasure.shown([.hrv: hrv, .calm: calm]).last == .hrv && RecoveryMeasure.shown([.calm: calm]).last == .calm, "LPₘ in HRV's place")
         check(RecoveryMeasure.shown([:]).last == .hrv && RecoveryMeasure.shown([:]).count == 6, "six labels without any values")
         check(RecoveryMeasure.sleep.format(432 * 60) == "7 t 12 min" && RecoveryMeasure.breathing.format(14.23) == "14,2 andetag/min"
-              && RecoveryMeasure.restingPulse.format(56.4) == "56 slag/min" && RecoveryMeasure.calm.format(750) == "750 min", "in words")
+              && RecoveryMeasure.restingPulse.format(56.4) == "56 slag/min" && RecoveryMeasure.restingPulse.title == "Vp(natt)" && RecoveryMeasure.calm.format(750) == "750 min", "in words")
         check(RecoveryMeasure.hrv.goal(hrv) == "Ditt normala: 50 ms" && RecoveryMeasure.deep.goal(deep).hasSuffix("19 %"), "and what it is judged against")
 
         // The picture: the parts inside the head, dots for each, and labels that do not overlap.

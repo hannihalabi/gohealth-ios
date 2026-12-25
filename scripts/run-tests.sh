@@ -27,6 +27,8 @@ run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
 run training GoHealth/Training.swift Tests/TrainingTests.swift
 run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
 run pulse-minutes GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
+run resting-pulse -O GoHealth/PulseMinutes.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RestingPulse.swift Tests/RestingPulseTests.swift
+run meal-nights GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/PulseMinutes.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RestingPulse.swift GoHealth/MealNights.swift Tests/MealNightsTests.swift
 run recovery-goals GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift Tests/RecoveryGoalsTests.swift
 run grounding GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift GoHealth/GroundingPulse.swift GoHealth/QuietRoom.swift Tests/GroundingTests.swift
 run brain-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Tests/BrainModelTests.swift

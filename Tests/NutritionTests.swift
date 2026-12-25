@@ -114,6 +114,39 @@ enum NutritionTests {
 
         // The function's statuses.
         check(MealAnalysisError(status: 429) == .quotaExceeded && MealAnalysisError(status: 404) == .unavailable, "statuses")
+        check(MealAnalysisError(status: 504) == .tooSlow && MealAnalysisError(status: 503) == .busy && MealAnalysisError(status: 502) == .unavailable,
+              "too slow, busy and failed are told apart")
+        check(MealAnalysisError(status: 401) == .signedOut && MealAnalysisError(status: 400) == .rejectedImage
+              && MealAnalysisError(status: 413) == .rejectedImage && MealAnalysisError(status: 422) == .declined, "and what the patient can do something about")
+        check(MealAnalysisError(URLError(.timedOut)) == .tooSlow && MealAnalysisError(URLError(.notConnectedToInternet)) == .offline
+              && MealAnalysisError(URLError(.userAuthenticationRequired)) == .signedOut && MealAnalysisError(MealAnalysisError.busy) == .busy, "errors on the phone")
+        check(MealAnalysisError(CancellationError()) == nil && MealAnalysisError(URLError(.cancelled)) == nil, "calling it off is no error")
+        check(MealAnalysisError(CocoaError(.fileReadUnknown)) == .unavailable, "anything else")
+        let every: [MealAnalysisError] = [.notFood(""), .quotaExceeded, .declined, .busy, .tooSlow, .rejectedImage, .missingPhoto, .signedOut, .offline, .unavailable]
+        check(every.allSatisfy { $0.errorDescription?.isEmpty == false }, "every error says something")
+        check(every.filter(\.describingHelps) == [.notFood("")] && !MealAnalysisError.quotaExceeded.isWorthRetrying && MealAnalysisError.tooSlow.isWorthRetrying,
+              "words help when the photo shows no food, and waiting when it was slow")
+
+        // Alcohol and caffeine: read from the answer, kept with the meal, and no part of the score or the wheel.
+        let wine = try MealAnalysis.decode(Data(#"""
+        {"is_food":true,"meal_title":"Vin","confidence":"high","notes":"","items":[{"name":"Rödvin","portion":"1 glas","grams":150,"food_group":"drinks",
+         "nutrients":{"energy_kcal":125,"alcohol_g":15,"caffeine_mg":2}}]}
+        """#.utf8))
+        check(wine.items[0].nutrients[.alcohol] == 15 && wine.items[0].nutrients[.caffeine] == 2, "alcohol and caffeine are read")
+        let kept = try JSONDecoder().decode(NutrientAmounts.self, from: JSONEncoder().encode(wine.items[0].nutrients))
+        check(kept[.alcohol] == 15, "and kept")
+        check(!NutrientKind.essentials.contains(.alcohol) && !NutrientKind.limits.contains(.alcohol)
+              && !NutrientKind.essentials.contains(.caffeine) && !NutrientKind.limits.contains(.caffeine), "outside the wheel, the limits and the score")
+
+        // When the photo was taken.
+        let stockholm = calendar.timeZone
+        func taken(_ text: String?, _ offset: String? = nil) -> Date? { MealPhotoTime.parse(text, offset: offset, now: now, timeZone: stockholm) }
+        check(taken("2026:12:04 18:32:10") == at(4, 18, 32).addingTimeInterval(10), "the camera's own time")
+        check(taken("2026:12:04 18:32:10", "+01:00") == taken("2026:12:04 18:32:10"), "with its offset")
+        check(taken("2026:12:04 18:32:10", "+00:00") == at(4, 19, 32).addingTimeInterval(10), "taken in London")
+        check(taken("2026:12:04 18:32:10", "nonsense") == taken("2026:12:04 18:32:10"), "an odd offset is left out")
+        check(taken(nil) == nil && taken("") == nil && taken("0000:00:00 00:00:00") == nil, "no time")
+        check(taken("2027:01:01 12:00:00") == nil && taken("2019:01:01 12:00:00") == nil, "a camera that was never set")
 
         print(failures == 0 ? "All nutrition tests passed" : "\(failures) failed")
         if failures > 0 { exit(1) }

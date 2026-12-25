@@ -145,7 +145,8 @@ extension BodyOrgan {
                 .init(id: "apob", title: "Apolipoprotein B", source: "Blodprov", unit: "mg/dL", samples: [102, 99, 100, 97, 94], demoStatus: .normal, sampledAt: Self.demoBloodSampleDate, specimen: .blood),
                 .init(id: "total-cholesterol", title: "Totalkolesterol", source: "Blodprov", unit: "mg/dL", samples: [202, 214, 220, 218, 238], demoStatus: .outside, sampledAt: Self.demoBloodSampleDate, specimen: .blood),
                 .init(id: "ldl", title: "LDL-kolesterol", source: "Blodprov", unit: "mg/dL", samples: [120, 117, 109, 112, 105], demoStatus: .normal, sampledAt: Self.demoBloodSampleDate, specimen: .blood),
-                .init(id: "resting-heart-rate", title: "Vilopuls", source: "Senaste mätning", unit: "slag/min", samples: [63, 62, 64, 60, 59], demoStatus: .optimal)
+                .init(id: "resting-pulse-night", title: "Vp(natt)", source: "Snittpuls under sömnen", unit: "slag/min", samples: [56, 55, 57, 54, 53], demoStatus: .optimal),
+                .init(id: "resting-pulse-day", title: "Vp(dag)", source: "Lugnaste halvtimmen vaken", unit: "slag/min", samples: [64, 63, 65, 62, 61], demoStatus: .optimal)
             ]
         case .liver:
             [

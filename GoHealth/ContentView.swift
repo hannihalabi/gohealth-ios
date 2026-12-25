@@ -1676,10 +1676,10 @@ struct ContentView: View {
                 if healthLinked {
                     metrics[index].samples = health.heartRateHistory.prefix(7).reversed().map(\.beatsPerMinute)
                 }
-            case "resting-heart-rate":
-                metrics[index].source = "Senaste mätning · Apple Hälsa"
+            case "resting-pulse-night", "resting-pulse-day":
+                let kind: RestingPulse = metrics[index].id == "resting-pulse-night" ? .night : .day
                 if healthLinked {
-                    metrics[index].samples = health.restingHeartRateHistory.prefix(7).reversed().map(\.beatsPerMinute)
+                    metrics[index].samples = health.restingPulse()[kind].sorted { $0.key < $1.key }.suffix(7).map(\.value)
                 }
             case "hrv", "respiratory-rate", "oxygen", "vo2-max", "fev1", "fvc", "fev1-fvc", "pef":
                 let id = metrics[index].id
@@ -1792,6 +1792,7 @@ struct ContentView: View {
             profileHeader
             IntakeDashboard(
                 meals: meals, supplements: supplements, glucose: glucose, reference: nutritionReference,
+                nights: health.sleepNights, nightPulse: health.restingPulse().night,
                 personalReference: healthProfile?.age != nil
                     && (healthProfile?.biologicalSex == .female || healthProfile?.biologicalSex == .male),
                 isBeta: isBeta, hasAIConsent: $mealAIConsent, analyze: analyzeMeal
@@ -1807,7 +1808,7 @@ struct ContentView: View {
                 historyView(for: reading)
             } label: {
                 Label {
-                    Text(reading.title)
+                    Text(reading.id == "resting-heart-rate" ? "Vp(natt) och Vp(dag)" : reading.title)
                 } icon: {
                     Image(systemName: reading.icon)
                         .foregroundStyle(metricColor(reading))
@@ -2057,8 +2058,10 @@ struct ContentView: View {
             StepHistoryView(health: health)
         } else if reading.id == "sleep" {
             SleepDetailView(health: health, isBeta: isBeta)
-        } else if reading.id == "heart-rate" || reading.id == "resting-heart-rate" {
-            HeartRateHistoryView(health: health, isResting: reading.id == "resting-heart-rate")
+        } else if reading.id == "resting-heart-rate" {
+            RestingPulseView(health: health)
+        } else if reading.id == "heart-rate" {
+            HeartRateHistoryView(health: health)
         } else {
             MetricHistoryView(health: health, reading: reading)
         }
@@ -2637,7 +2640,7 @@ struct HeartRateHistoryView: View {
             Section {
                 Text(health.isBeta
                      ? "Betaprofilens testmätningar, med senaste mätningen först."
-                     : (isResting ? "Alla tillgängliga vilopulsmätningar från alla läsbara källor i Apple Hälsa, med senaste mätningen först." : "Alla tillgängliga pulsmätningar från alla läsbara källor i Apple Hälsa, med senaste mätningen först."))
+                     : (isResting ? "Vilopulsen som klockan själv räknar ut och skriver till Apple Hälsa, ett värde per dag. Klockor räknar olika, så den kan skilja sig från Vp(natt) och Vp(dag)." : "Alla tillgängliga pulsmätningar från alla läsbara källor i Apple Hälsa, med senaste mätningen först."))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("\(history.count.formatted()) mätningar")
                     .font(.caption).foregroundStyle(.secondary)
