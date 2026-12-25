@@ -44,6 +44,7 @@
 		EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCD000000000000000002 /* PulseDayPanel.swift */; };
 		EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCE000000000000000002 /* PulseSessionChart.swift */; };
 		EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCF000000000000000002 /* RecoveryGoals.swift */; };
+		B1999F50F843AF961E1ACB01 /* LemeTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1999F50F843AF961E1ACB02 /* LemeTimeline.swift */; };
 		B15AB35408A09BC69EE80C01 /* LemePortrait.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15AB35408A09BC69EE80C02 /* LemePortrait.swift */; };
 		B1EC7209FADA0100FB988601 /* LemeChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EC7209FADA0100FB988602 /* LemeChatView.swift */; };
 		B13C7BE29024661FE7E90F01 /* LemeAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */; };
@@ -150,6 +151,7 @@
 		EBFFCD000000000000000002 /* PulseDayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseDayPanel.swift; sourceTree = "<group>"; };
 		EBFFCE000000000000000002 /* PulseSessionChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseSessionChart.swift; sourceTree = "<group>"; };
 		EBFFCF000000000000000002 /* RecoveryGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryGoals.swift; sourceTree = "<group>"; };
+		B1999F50F843AF961E1ACB02 /* LemeTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemeTimeline.swift; sourceTree = "<group>"; };
 		B15AB35408A09BC69EE80C02 /* LemePortrait.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemePortrait.swift; sourceTree = "<group>"; };
 		B1EC7209FADA0100FB988602 /* LemeChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemeChatView.swift; sourceTree = "<group>"; };
 		B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemeAvatar.swift; sourceTree = "<group>"; };
@@ -282,6 +284,7 @@
 				EBFFCD000000000000000002 /* PulseDayPanel.swift */,
 				EBFFCE000000000000000002 /* PulseSessionChart.swift */,
 				EBFFCF000000000000000002 /* RecoveryGoals.swift */,
+				B1999F50F843AF961E1ACB02 /* LemeTimeline.swift */,
 				B15AB35408A09BC69EE80C02 /* LemePortrait.swift */,
 				B1EC7209FADA0100FB988602 /* LemeChatView.swift */,
 				B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */,
@@ -514,6 +517,7 @@
 				EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */,
 				EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */,
 				EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */,
+				B1999F50F843AF961E1ACB01 /* LemeTimeline.swift in Sources */,
 				B15AB35408A09BC69EE80C01 /* LemePortrait.swift in Sources */,
 				B1EC7209FADA0100FB988601 /* LemeChatView.swift in Sources */,
 				B13C7BE29024661FE7E90F01 /* LemeAvatar.swift in Sources */,
@@ -639,7 +643,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 53;
+				CURRENT_PROJECT_VERSION = 54;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -719,7 +723,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 53;
+				CURRENT_PROJECT_VERSION = 54;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

@@ -45,6 +45,7 @@ run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swi
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift
 run image-archive GoHealth/ClinicalImageArchive.swift GoHealth/ImagingFrameBuffer.swift Tests/ClinicalImageArchiveTests.swift
 RUN_ARGS="$backend"
+run leme-timeline GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/PulseMinutes.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RestingPulse.swift GoHealth/MealNights.swift GoHealth/Leme.swift GoHealth/LemeTimeline.swift Tests/LemeTimelineTests.swift
 run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/HealthAnalysis.swift GoHealth/Leme.swift Tests/BackendContractTests.swift
 if [ -f GoHealth/RadiologyDemo/manifest.json ]; then
     RUN_ARGS="GoHealth/RadiologyDemo"
