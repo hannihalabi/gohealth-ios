@@ -49,7 +49,7 @@ struct ActivityDashboard<History: View>: View {
     @State private var grown: CGFloat = 0
     /// The part chosen in each hologram.
     @State private var circulationPart: CirculationMeasure?
-    @State private var brainPart: BrainRegion?
+    @State private var recoveryPart: RecoveryMeasure?
     /// Återhämtning's month and year: the month and day in the calendar, and the year and month in the wheel.
     @State private var recoveryMonth: Date?
     @State private var recoveryDay: Date?
@@ -75,7 +75,7 @@ struct ActivityDashboard<History: View>: View {
                             yearPanel(log)
                         }
                     case .recovery:
-                        brainHero(log)
+                        recoveryHero(log)
                         goalsPanel(DailyGoal.recovery)
                         if settled == segment {
                             let results = recoveryResults(log)
@@ -374,38 +374,111 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityLabel("\(Int(total.rounded())) procent av dagens mål")
     }
 
-    /// First on Återhämtning: Grounding's brain, lit by today's sound, and in its corner this morning's recovery as a
-    /// gauge. The sound itself is behind Grounding's column in today's goals.
-    private func brainHero(_ log: BalanceLog) -> some View {
-        let progress = min(grounding.log.value(on: .now, calendar: calendar), 1)
+    /// First on Återhämtning: the brain with what the watch has measured of sleep and body, and in its corner this
+    /// morning's recovery as a gauge. Grounding's own brain is behind its column in today's goals.
+    private func recoveryHero(_ log: BalanceLog) -> some View {
+        let values = health.keep("recovery picture") { recoveryValues(log) }
         return VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 RadialGradient(colors: [GroundingPalette.accent.opacity(0.10), GroundingPalette.accent.opacity(0)],
                                center: .center, startRadius: 0, endRadius: 200)
-                BrainHologram(progress: progress, selected: $brainPart, crop: .head)
+                RecoveryHologram(values: values, selected: $recoveryPart)
                 recoveryGauge(log)
                     .padding(.trailing, 4)
             }
             .frame(height: 300)
             .padding(.horizontal, -6)
             .padding(.vertical, -6)
-            if let part = brainPart {
-                HStack(alignment: .top, spacing: 10) {
-                    Circle().fill(BrainRenderer.color(part.rgb)).frame(width: 8, height: 8).padding(.top, 5)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(part.title) · \(part.role)")
-                            .font(.footnote.weight(.semibold))
-                        Text(part.text)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            if let part = recoveryPart {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(part.text)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    recoveryLink(part) { recoveryDetail(part, value: values[part]) }
                 }
-                .transition(.opacity)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else {
+                Text("Sömn: snitt hittills i år · Kropp: snitt 7 dagar")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: brainPart)
+        .animation(.easeInOut(duration: 0.25), value: recoveryPart)
         .goalPanel()
+    }
+
+    /// The year's sleep and the last seven days of the body, for the hologram.
+    private func recoveryValues(_ log: BalanceLog) -> [RecoveryMeasure: RecoveryValue] {
+        func days(_ key: KeyPath<BalanceDay, Double?>) -> [Date: Double] {
+            Dictionary(log.days.compactMap { day in day[keyPath: key].map { (day.date, $0) } }, uniquingKeysWith: { first, _ in first })
+        }
+        let breaths = (health.metricHistory["respiratory-rate"] ?? []).compactMap { entry in entry.numericValue.map { (entry.date, $0) } }
+        var values = RecoveryValues.sleep(health.sleepNights, now: .now, calendar: calendar)
+        values[.hrv] = RecoveryValues.body(.hrv, days(\.hrv), now: .now, calendar: calendar)
+        values[.restingPulse] = RecoveryValues.body(.restingPulse, days(\.restingHeartRate), now: .now, calendar: calendar)
+        // The mean of each day with readings, as for HRV.
+        values[.breathing] = RecoveryValues.body(.breathing, HRVGoal.days(breaths, calendar: calendar), now: .now, calendar: calendar)
+        values[.calm] = RecoveryValues.calm(health.calmHoursByDay(), now: .now, calendar: calendar)
+        return values
+    }
+
+    /// A chosen value under the hologram, with what it is judged against, and the way to its page.
+    private func recoveryDetail(_ measure: RecoveryMeasure, value: RecoveryValue?) -> some View {
+        let color = RecoveryRenderer.color(value?.state)
+        let symbol = switch measure {
+        case .deep, .sleep, .rem: "moon.fill"
+        case .breathing: "lungs.fill"
+        case .restingPulse, .calm: "heart.fill"
+        case .hrv: "waveform.path.ecg"
+        }
+        return HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(measure.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(GoalStyle.ink)
+                if let value {
+                    Text("\(measure.format(value.value)) · \(measure.basis(value))")
+                    Text(measure.goal(value))
+                    if let week = value.week {
+                        Text("Senaste 7 dagarna: \(measure.format(week))")
+                    }
+                } else {
+                    Text("Ingen mätning ännu")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(10)
+        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Where a value in the brain leads: sleep to the nights, HRV and LPₘ to their goals' pages, the others to their
+    /// history.
+    @ViewBuilder
+    private func recoveryLink<Label: View>(_ measure: RecoveryMeasure, @ViewBuilder label: () -> Label) -> some View {
+        switch measure {
+        case .deep, .sleep, .rem: link(.sleep, label: label)
+        case .hrv: link(.hrv, label: label)
+        case .calm: link(.calm, label: label)
+        case .restingPulse: measureLink(.restingPulse, label: label)
+        case .breathing: measureLink(.breathing, label: label)
+        }
     }
 
     /// This morning's recovery as a small gauge, coloured from low to high as the large one: a tap opens HRV, resting
@@ -429,7 +502,7 @@ struct ActivityDashboard<History: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(score.map { "Återhämtning idag, \(Int($0.total.rounded())) av 100" }
                             ?? "Återhämtning idag, ingen mätning")
-        .accessibilityHint("Visar HRV, lugn puls och sömn")
+        .accessibilityHint("Visar HRV, låg puls och sömn")
         .accessibilityAddTraits(.isButton)
     }
 
@@ -977,7 +1050,7 @@ struct ActivityDashboard<History: View>: View {
                 .accessibilityElement(children: .combine)
                 verdict(score, log: log)
             } else {
-                Text("Återhämtningen visas när klockan har mätt HRV, lugn puls eller sömn med stadier.")
+                Text("Återhämtningen visas när klockan har mätt HRV, puls eller sömn med stadier.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -1001,8 +1074,8 @@ struct ActivityDashboard<History: View>: View {
                 return "\(hrv.isYesterday ? "igår · " : "")\(change >= 0 ? "+" : "−")\(abs(change)) % mot normalt"
             } ?? "ingen mätning"
         case .restingHeartRate:
-            value = today.calmHours.map { SleepNights.duration($0 * 3600) } ?? "—"
-            detail = today.calmHours == nil ? "ingen mätning" : "40–70 slag/min · mål 12 tim"
+            value = today.calmHours.map { DailyGoalPage.calm.quantity($0 * 60) } ?? "—"
+            detail = today.calmHours == nil ? "ingen mätning" : "puls 40–70 · mål \(DailyGoalPage.calm.quantity(CalmPulse.goalMinutes))"
         case .sleep:
             value = today.sleep.map { SleepNights.duration($0 * 3600) } ?? "—"
             detail = today.sleepPoints.map { "\($0) av 100 poäng" }
@@ -1041,7 +1114,7 @@ struct ActivityDashboard<History: View>: View {
         case .hrv?:
             (text, symbol) = ("HRV är lägre än ditt normala och drar ner återhämtningen idag.", "waveform.path.ecg")
         case .restingHeartRate?:
-            (text, symbol) = ("Dagens tid med puls 40–70 slag/min är ännu under målet på 12 timmar.", "heart")
+            (text, symbol) = ("Dagens tid med puls 40–70 slag/min är ännu under målet på 720 minuter.", "heart")
         case .sleep?:
             (text, symbol) = ("Sömnen drar ner indexet idag. Se sömnens tre målfaktorer.", "moon.zzz")
         case nil:
@@ -1393,8 +1466,8 @@ struct ActivityDashboard<History: View>: View {
             : health.keep("goal \(goal.rawValue) \(age ?? 0)") { value(goal, on: .now) }
     }
 
-    /// The goal's value for a day: the day's total, training minutes from the workouts, the pulse minutes or calm hours
-    /// from the watch's pulse, the day's HRV, how much of Grounding's sound was heard, or the night that ended that morning. nil where
+    /// The goal's value for a day: the day's total, training minutes from the workouts, the minutes with a high or a calm
+    /// pulse, the day's HRV, how much of Grounding's sound was heard, or the night that ended that morning. nil where
     /// nothing was recorded.
     private func value(_ goal: DailyGoal, on day: Date) -> Double? {
         switch goal {
@@ -1404,7 +1477,7 @@ struct ActivityDashboard<History: View>: View {
             return health.sleepNights.first { calendar.isDate($0.wakeDay, inSameDayAs: day) }
                 .flatMap(SleepScore.make).map { Double($0.total) }
         case .calm:
-            return health.calmHoursByDay()[calendar.startOfDay(for: day)]
+            return health.calmHoursByDay()[calendar.startOfDay(for: day)].map { $0 * 60 }
         case .hrv:
             return DailyGoalPage.hrvDays(health)[calendar.startOfDay(for: day)]
         case .pulse:
@@ -1441,13 +1514,15 @@ struct BalanceAboutView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let items: [(String, String)] = [
-        ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (PPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
-        ("Återhämtningsindex", "Index från 0 till 100. HRV ger 40 poäng mot ditt eget normala, lugn puls 25 utifrån dagens uppmätta timmar och nattens sömn 35. Om dagens HRV inte är mätt används gårdagens."),
+        ("Aktivitetsindex", "Hur nära du kommer dagens fem mål för fysisk aktivitet, från 0 till 100: 10 000 steg, 500 kcal, 8 km, 10 minuter med puls över 130 (HPₘ) och 30 minuters träning. Varje mål ger upp till 20 poäng, som i Dagens mål. Ett mål utan mätning ger inga poäng. För en vecka eller månad är det snittet av hela dagar; dagen som pågår räknas inte."),
+        ("Återhämtningsindex", "Index från 0 till 100. HRV ger 40 poäng mot ditt eget normala, LPₘ 25 utifrån dagens uppmätta minuter och nattens sömn 35. Om dagens HRV inte är mätt används gårdagens."),
+        ("Hjärnbilden", "Sömn i snitt, REMavg och djupsömn är snitt för årets nätter. Grönt är minst 7 timmar, minst 1 timme och 30 minuter REM och minst 16 % djupsömn. HRV, vilopuls och andning är snitt för de senaste sju dagarna mot ditt eget normala, de 30 dagarna före. Orange är HRV som är lägre, eller vilopuls och andning som är högre, än din vanliga variation. Skriver klockan ingen HRV till Apple Hälsa visas LPₘ i stället."),
         ("Ditt normala", "Snittet av upp till 30 dagar före. Finns färre än fyra mätningar används alla dagar som finns."),
         ("HRV", "Variationen i tid mellan hjärtslagen (SDNN). Högre än normalt tyder på god återhämtning; lägre kan komma av hård träning, stress, alkohol eller en begynnande infektion. 20 % över det normala ger full poäng."),
-        ("Lugn puls", "Sammanlagd tid per dag med puls mellan 40 och 70 slag/min. 12 timmar ger full poäng."),
+        ("LPₘ", "Low Pulse/minute: minuter per dag med låg, lugn puls, mellan 40 och 70 slag/min. 720 minuter, alltså 12 timmar, ger full poäng."),
+        ("HPₘ", "High Pulse/minute: minuter per dag med hög puls, över 130 slag/min. Målet är minst 10 minuter."),
         ("Sömn", "Full poäng kräver minst 7 timmars sömn, minst 2 timmar REM och mindre än 30 minuter vaken tid. Tre lika viktade faktorer. Utan sömnstadier saknas sömnpoäng."),
-        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: minst 7 timmar, minst 2 timmar REM och under 30 minuter vaken. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. Lugn puls: 12 timmar med puls mellan 40 och 70. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett mål utan mätning räknas inte med."),
+        ("Dagens mål för återhämtning", "Fyra mål för det autonoma nervsystemet. Sömn: minst 7 timmar, minst 2 timmar REM och under 30 minuter vaken. Grounding: dagens ljud, ett kapitel eller white noise, från början till slut. LPₘ: 720 minuter med puls mellan 40 och 70. HRV: minst ditt normala, snittet de senaste 30 dagarna minus en halv standardavvikelse, efter fyra dagar med mätning. Ett mål utan mätning räknas inte med."),
         ("Balans", "Varje dag placeras efter aktivitet och återhämtning, delat vid 60: Redo för mer, I balans, Hög belastning och Ladda om."),
         ("Inte en medicinsk bedömning", "Indexen är en vägledning från klockans och telefonens mätningar, inte en diagnos. Kontakta vården om du mår dåligt.")
     ]
@@ -1488,11 +1563,11 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .steps: "Steg"
         case .energy: "Energi"
         case .distance: "Distans"
-        case .pulse: "PPₘ"
+        case .pulse: "HPₘ"
         case .training: "Träning"
         case .sleep: "Sömn"
         case .grounding: "Grounding"
-        case .calm: "Lugn puls"
+        case .calm: "LPₘ"
         case .hrv: "HRV"
         }
     }
@@ -1506,7 +1581,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         case .training: "min"
         case .grounding: "ljud"
         case .sleep: "poäng"
-        case .calm: "tim"
+        case .calm: "min"
         case .hrv: "ms"
         }
     }
@@ -1530,7 +1605,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
         if let part { return part.goal }
         return switch self {
         case .sleep: 100
-        case .calm: CalmPulse.goal
+        case .calm: CalmPulse.goalMinutes
         case .hrv: 50
         default: 1
         }
@@ -1564,7 +1639,13 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
     }
 
     /// What VoiceOver says.
-    var spoken: String { self == .pulse ? "Pulsminuter" : title }
+    var spoken: String {
+        switch self {
+        case .pulse: "Minuter med hög puls"
+        case .calm: "Minuter med låg puls"
+        default: title
+        }
+    }
 
     /// The page of its own a goal opens, where it has one.
     var page: DailyGoalPage? {
@@ -1594,7 +1675,7 @@ private enum DailyGoal: String, CaseIterable, Identifiable {
 
     func format(_ value: Double) -> String {
         switch self {
-        case .distance, .calm: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
+        case .distance: value.formatted(.number.precision(.fractionLength(1)).locale(.swedish))
         case .grounding: value.formatted(.number.precision(.fractionLength(0...1)).locale(.swedish))
         default: Int(value.rounded()).formatted(.number.locale(.swedish))
         }

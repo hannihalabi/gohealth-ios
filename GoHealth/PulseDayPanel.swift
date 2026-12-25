@@ -101,7 +101,7 @@ struct PulseDayPanel: View {
                     stat((open == nil ? resting : detail.mean).map { "\(Int($0.rounded()))" } ?? "–", "slag/min",
                          open == nil ? "Vilo" : "Snitt")
                     stat(detail.peak.map { "\(Int($0.rounded()))" } ?? "–", "slag/min", "Hög")
-                    stat("\(Int(detail.pulseMinutes.rounded()))", "min", "PPₘ", color: DailyGoalPage.pulse.main)
+                    stat("\(Int(detail.pulseMinutes.rounded()))", "min", "HPₘ", color: DailyGoalPage.pulse.main)
                 }
                 // Move as one while the chart grows, their numbers rolling in place.
                 .contentTransition(.numericText())
@@ -146,7 +146,7 @@ struct PulseDayPanel: View {
     private var kilometerPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                PanelLabel("PPₘ/km")
+                PanelLabel("Puls/km")
                 Spacer()
                 Text(PulseDistanceLog.average(kilometerPulse).map { "\(Int($0.rounded())) slag/min" } ?? "—")
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
@@ -177,7 +177,7 @@ struct PulseDayPanel: View {
                 }
                 .font(.footnote)
             }
-            Text("Uppskattad medelpuls under hela kilometrar gång/löpning, från tidsmatchad puls och distans. Påverkar inte PPₘ-målet.")
+            Text("Uppskattad medelpuls under hela kilometrar gång/löpning, från tidsmatchad puls och distans. Påverkar inte HPₘ-målet.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -443,8 +443,8 @@ struct PulseDayPanel: View {
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                     }
-                    Text("+\(Int(session.pulseMinutes.rounded())) PPₘ")
-                        .accessibilityLabel("\(Int(session.pulseMinutes.rounded())) pulsminuter")
+                    Text("+\(Int(session.pulseMinutes.rounded())) HPₘ")
+                        .accessibilityLabel("\(Int(session.pulseMinutes.rounded())) minuter med hög puls")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(DailyGoalPage.pulse.main)
                 }

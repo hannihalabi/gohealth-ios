@@ -11,7 +11,6 @@ struct BrainHologram: View {
     /// Today's share of the goal, 0 to 1.
     let progress: Double
     @Binding var selected: BrainRegion?
-    var crop = BrainCrop.bust
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var onScreen = false
@@ -21,12 +20,12 @@ struct BrainHologram: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let pose = selected?.pose ?? crop.resting
-            BrainLayers(pose: pose, crop: crop, lit: BrainRegion.allCases.map { $0.activation(progress) >= 1 }, selected: selected,
+            let pose = selected?.pose ?? BrainCrop.bust.resting
+            BrainLayers(pose: pose, lit: BrainRegion.allCases.map { $0.activation(progress) >= 1 }, selected: selected,
                         widths: widths, moves: !reduceMotion, runs: onScreen && !reduceMotion)
                 .animation(reduceMotion ? nil : HologramPose.turn, value: pose)
             ForEach(BrainRegion.allCases) { region in
-                let slot = BrainRenderer.slot(region, in: size, crop)
+                let slot = BrainRenderer.slot(region, in: size)
                 let left = slot.minX < size.width / 2
                 label(region, alignment: left ? .leading : .trailing)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[region] = $0 }
@@ -54,7 +53,6 @@ struct BrainHologram: View {
 /// The hologram's two layers, with the camera's way from one pose to the next.
 private struct BrainLayers: View, Animatable {
     var pose: HologramPose
-    let crop: BrainCrop
     /// Which regions are lit, in their own order.
     let lit: [Bool]
     let selected: BrainRegion?
@@ -71,9 +69,9 @@ private struct BrainLayers: View, Animatable {
     }
 
     var body: some View {
-        let cache = cache, pose = pose, crop = crop, lit = lit, selected = selected, widths = widths, moves = moves
+        let cache = cache, pose = pose, lit = lit, selected = selected, widths = widths, moves = moves
         func picture(_ size: CGSize) -> BrainPicture {
-            let key = BrainPicture.Key(size: size, pose: pose, crop: crop, lit: lit, selected: selected)
+            let key = BrainPicture.Key(size: size, pose: pose, lit: lit, selected: selected)
             return cache.picture(key) { BrainRenderer.picture(key) }
         }
         return ZStack {
@@ -95,7 +93,6 @@ struct BrainPicture {
     struct Key: Equatable {
         var size: CGSize
         var pose: HologramPose
-        var crop: BrainCrop
         /// Which regions are lit, in their own order.
         var lit: [Bool]
         var selected: BrainRegion?
@@ -133,13 +130,12 @@ enum BrainRenderer {
 
     /// Where each label sits: the prefrontal cortex and the amygdala on the left, the insula and the vagus nerve on
     /// the right.
-    static func slot(_ region: BrainRegion, in size: CGSize, _ crop: BrainCrop) -> CGRect {
-        let head = crop == .head
-        return switch region {
-        case .prefrontal: HologramLabel.slot(left: true, at: head ? 0.20 : 0.13, in: size)
-        case .amygdala: HologramLabel.slot(left: true, at: head ? 0.52 : 0.42, in: size)
-        case .insula: HologramLabel.slot(left: false, at: head ? 0.38 : 0.30, in: size)
-        case .vagus: HologramLabel.slot(left: false, at: head ? 0.80 : 0.62, in: size)
+    static func slot(_ region: BrainRegion, in size: CGSize) -> CGRect {
+        switch region {
+        case .prefrontal: HologramLabel.slot(left: true, at: 0.13, in: size)
+        case .amygdala: HologramLabel.slot(left: true, at: 0.42, in: size)
+        case .insula: HologramLabel.slot(left: false, at: 0.30, in: size)
+        case .vagus: HologramLabel.slot(left: false, at: 0.62, in: size)
         }
     }
 
@@ -152,12 +148,11 @@ enum BrainRenderer {
 
     static func picture(_ key: BrainPicture.Key) -> BrainPicture {
         // A little from above, so the top of the head shows.
-        let camera = HologramCamera(size: key.size, height: key.crop.height, distance: distance,
+        let camera = HologramCamera(size: key.size, height: BrainCrop.bust.height, distance: distance,
                                     pose: key.pose, pitch: 0.14)
         let unit = unit(key)
-        // Where the neck or the shoulders have faded out: further down as the camera comes closer, for the vagus nerve.
-        let floor = max(key.crop.bottom - (key.pose.zoom - 1) * 2, BrainModel.bottom)
-        func fade(_ y: Float) -> Float { min(max((y - floor) / 0.37, 0), 1) }
+        // The shoulders fade out at the bottom.
+        func fade(_ y: Float) -> Float { min(max((y - BrainModel.bottom) / 0.37, 0), 1) }
         let light = simd_normalize(SIMD3<Float>(-0.45, 0.65, 0.62))
         // Colours by index: grey skin, magenta edge, tissue, then the four regions.
         let palette = [HologramPalette.grey, HologramPalette.accent, tissue] + BrainRegion.allCases.map { tint($0, key) }
@@ -201,14 +196,13 @@ enum BrainRenderer {
             } else {
                 alpha *= dim
             }
-            if key.crop == .head { alpha *= fade(point.position.y) }
             still.add(screen, color: point.region.map { 3 + $0.rawValue } ?? 2, alpha: min(alpha, 1) * visible,
                       size: point.part == .core ? 3 : point.part == .nerve ? 2 : 1)
         }
 
         var rings = Path()
         let radius = CGFloat(0.8 * unit)
-        for ring: Float in key.crop == .bust ? [1.12, 1.32] : [] {
+        for ring: Float in [1.12, 1.32] {
             for step in 0..<72 where step % 3 != 0 || ring > 1.2 {
                 let angle = Float(step) / 72 * 2 * .pi
                 let (point, _) = camera.project([cos(angle) * ring, BrainModel.bottom + 0.06, sin(angle) * ring * 0.55])
@@ -221,7 +215,7 @@ enum BrainRenderer {
 
     /// The size of the dots: 1 for a whole bust 380 points high.
     private static func unit(_ key: BrainPicture.Key) -> Float {
-        Float(key.size.height) / 380 * BrainCrop.bust.height / key.crop.height
+        Float(key.size.height) / 380
     }
 
     /// The glow behind a lit region's parts.
@@ -276,7 +270,7 @@ enum BrainRenderer {
                   let (target, r) = anchors.map({ picture.camera.project($0) }).max(by: { $0.1.z < $1.1.z }) else { continue }
             let active = key.isLit(region) || region == .amygdala
             let chosen = key.selected == region
-            var slot = slot(region, in: key.size, key.crop)
+            var slot = slot(region, in: key.size)
             if let width = widths[region] {
                 slot = CGRect(x: slot.minX < key.size.width / 2 ? slot.minX : slot.maxX - width, y: slot.minY, width: width, height: slot.height)
             }

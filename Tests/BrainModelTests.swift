@@ -29,8 +29,8 @@ enum BrainModelTests {
             check(model.anchors[region]?.allSatisfy(insideHead) == true, "\(region.title)'s labels point inside the head")
         }
         // A chosen region comes to the middle of the picture, closer than at rest, with its label's point facing the viewer.
-        // So on Grounding's page, with the whole bust, and on Återhämtning, with the head in a lower picture.
-        for (crop, size) in [(BrainCrop.bust, CGSize(width: 350, height: 390)), (.head, CGSize(width: 350, height: 300))] {
+        // So on Grounding's page, with the whole bust.
+        for (crop, size) in [(BrainCrop.bust, CGSize(width: 350, height: 390))] {
             func camera(_ pose: HologramPose) -> HologramCamera {
                 HologramCamera(size: size, height: crop.height, distance: 7.5, pose: pose, pitch: 0.14)
             }

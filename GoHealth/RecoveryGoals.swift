@@ -2,7 +2,7 @@ import Foundation
 
 /**
  Dagens mål under Återhämtning, for the autonomic nervous system: Sömn as before, Grounding as the day's sound heard to
- the end, Lugn puls as hours with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
+ the end, LPₘ as the minutes with a calm pulse and HRV against the person's own normal. Foundation only, so the tests can run
  it with swiftc (together with PulseMinutes.swift for the pulse readings).
  */
 
@@ -64,12 +64,15 @@ struct RecoveryResult {
     }
 }
 
-// MARK: - Lugn puls
+// MARK: - LPₘ
 
-/// Accumulated time with pulse 40–70 bpm (inclusive), split at midnight.
+/// "Low Pulse/minute", shown as LPₘ: the time with a pulse of 40–70 bpm (inclusive), split at midnight. Counted in hours
+/// here and shown in minutes, as HPₘ.
 enum CalmPulse {
     static let range: ClosedRange<Double> = 40...70
     static let goal = 12.0
+    /// The goal as it is shown.
+    static let goalMinutes = goal * 60
 
     /// Each reading holds until the next, at most ten minutes, with one minute for the last reading.
     static func days(_ samples: [PulseSample], calendar: Calendar) -> [Date: Double] {

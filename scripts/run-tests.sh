@@ -35,6 +35,7 @@ run listener-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift Go
 run rem-sleep GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RemSleep.swift Tests/RemSleepTests.swift
 run journeys -DDEBUG -O GoHealth/Journeys.swift GoHealth/RouteDemo.swift Tests/JourneysTests.swift
 run sleep-model -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepModel.swift Tests/SleepModelTests.swift
+run recovery-measures -O GoHealth/HologramCamera.swift GoHealth/BrainModel.swift GoHealth/ListenerModel.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepModel.swift GoHealth/RemSleep.swift GoHealth/PulseMinutes.swift GoHealth/RecoveryGoals.swift GoHealth/RecoveryMeasures.swift Tests/RecoveryMeasuresTests.swift
 run frame-buffer -O GoHealth/ImagingFrameBuffer.swift Tests/ImagingFrameBufferTests.swift
 run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swift Tests/RadiologyPlaybackTests.swift
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift

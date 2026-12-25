@@ -14,6 +14,12 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 48, date: "2026-12-25", title: "Mätvärden i hjärnan", changes: [
+            "Hjärnan på Återhämtning visar nu bara det klockan har mätt: sömn i snitt, REMavg och djupsömn hittills i år, och HRV, vilopuls och andning de senaste sju dagarna.",
+            "Grönt är bra eller normalt för dig, orange avviker och grått är inte mätt. Tryck på ett värde för att se vad det jämförs med.",
+            "Lugn puls heter nu LPₘ, Low Pulse/minute, och visas i minuter. Målet är detsamma: 720 minuter är 12 timmar.",
+            "PPₘ heter nu HPₘ, High Pulse/minute. Pulsen per kilometer heter Puls/km.",
+        ]),
         AppRelease(build: 47, date: "2026-12-24", title: "Din karta", changes: [
             "Distans öppnar med en karta där dagens väg ritar upp sig själv. En ring visar hur långt du behöver gå: dit och hem igen når du målet.",
             "Appen känner igen när du går, cyklar eller åker buss, tåg och bil. Blev det fel trycker du på resan och väljer rätt.",

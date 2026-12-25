@@ -2,8 +2,8 @@ import SwiftUI
 import simd
 
 /**
- What the two holograms on Aktivitet share: the heart and the lungs under Fysisk aktivitet and the brain under
- Återhämtning and Grounding. Thousands of dots drawn as a few dozen fills; a picture of the model that is worked out once
+ What the holograms on Aktivitet share: the heart and the lungs under Fysisk aktivitet, the brain under
+ Återhämtning and the one on Grounding's page. Thousands of dots drawn as a few dozen fills; a picture of the model that is worked out once
  for each pose; the labels beside it; and a rest while the hologram is out of sight.
 
  What does not move by itself is worked out again only while the pose changes. Frame by frame only the heartbeat, the
@@ -20,12 +20,13 @@ enum HologramPalette {
     }
 }
 
-/// Builds both models off the main thread, so neither is built when its tab is opened.
+/// Builds the models off the main thread, so none is built when its tab is opened.
 enum HologramModels {
     static func prepare() async {
         await Task.detached(priority: .utility) {
             _ = HeartModel.shared
             _ = BrainModel.shared
+            _ = RecoveryModel.shared
         }.value
     }
 }

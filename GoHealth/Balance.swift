@@ -164,7 +164,7 @@ struct RecoveryScore: Equatable {
         case hrv, restingHeartRate, sleep
 
         var id: Self { self }
-        var title: String { ["hrv": "HRV", "restingHeartRate": "Lugn puls", "sleep": "Sömn"][rawValue]! }
+        var title: String { ["hrv": "HRV", "restingHeartRate": "LPₘ", "sleep": "Sömn"][rawValue]! }
         var weight: Double { [Part.hrv: 40, .restingHeartRate: 25, .sleep: 35][self]! }
     }
 

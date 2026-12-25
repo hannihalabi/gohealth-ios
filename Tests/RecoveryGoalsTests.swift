@@ -34,9 +34,9 @@ enum RecoveryGoalsTests {
         check(near(RecoveryResult.average(1, [full, poor]), 0.25) && near(RecoveryResult.average(2, [full, poor]), 1), "over the days it was measured, at most 1")
         check(RecoveryResult.average(3, [full, poor]) == nil && RecoveryResult.mean([]) == nil, "never measured, no number")
 
-        // Lugn puls: fixed inclusive range, twelve hours per calendar day.
+        // LPₘ: fixed inclusive range, twelve hours per calendar day.
         check([39, 40, 55, 70, 71].map(CalmPulse.range.contains) == [false, true, true, true, false], "the calm range")
-        check(CalmPulse.goal == 12, "twelve hours")
+        check(CalmPulse.goal == 12 && CalmPulse.goalMinutes == 720, "twelve hours, shown as 720 minutes")
         var twelve: [PulseSample] = []
         for i in 0..<145 {
             let time = at(9, 0).addingTimeInterval(Double(i * 300))
