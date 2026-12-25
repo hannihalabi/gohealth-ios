@@ -28,15 +28,6 @@ enum KostPalette {
         }
     }
 
-    static func occasion(_ occasion: MealOccasion) -> Color {
-        switch occasion {
-        case .breakfast: Color(red: 0.89, green: 0.62, blue: 0.25)
-        case .lunch: Color(red: 0.15, green: 0.53, blue: 0.50)
-        case .dinner: Color(red: 0.30, green: 0.32, blue: 0.62)
-        case .snack: Color(red: 0.78, green: 0.38, blue: 0.50)
-        }
-    }
-
     static func plate(_ part: FoodGroup.PlatePart) -> Color {
         switch part {
         case .vegetables: Color(red: 0.30, green: 0.60, blue: 0.33)
@@ -286,7 +277,7 @@ struct MacroRangeRow: View {
     }
 }
 
-/// The day's energy as one bar: a segment per meal in the meal's colour, against the reference intake.
+/// The day's energy as one bar: a segment per meal, against the reference intake.
 struct MealEnergyBar: View {
     let meals: [Meal]
     let reference: Double
@@ -302,7 +293,7 @@ struct MealEnergyBar: View {
                 HStack(spacing: 1.5) {
                     ForEach(meals) { meal in
                         Rectangle()
-                            .fill(KostPalette.occasion(meal.occasion))
+                            .fill(KostPalette.good)
                             .frame(width: max(2, width * CGFloat(meal.totals[.energy] / scale) * grown - 1.5))
                     }
                 }

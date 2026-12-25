@@ -98,7 +98,7 @@ enum NutritionTests {
         check(NutritionScore.make(doubled, reference: woman)?.total == thisScore.total, "the score is per energy")
 
         let snapshot = NutritionGradeSnapshot.make(log, reference: woman, now: now)
-        check(snapshot != nil && snapshot!.trend.count >= 6, "Hälsobetyg gets a score and a trend")
+        check(snapshot != nil && snapshot!.trend.count >= 6, "the week has a score and a trend")
 
         // The store keeps the test profile's meals in memory.
         let store = MealStore(accountID: UUID(), isBeta: true, now: now)

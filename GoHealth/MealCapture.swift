@@ -13,65 +13,40 @@ enum MealCaptureSource {
 
 // MARK: - The capture card
 
-/// The start of every meal: a viewfinder to tap, with the camera and the photo library beside it.
+/// The start of every meal, and the only tap it takes: the viewfinder opens the camera, the photo goes to the analysis by
+/// itself and the meal is saved by itself. A photo already taken is chosen from inside the camera.
 struct MealCaptureCard: View {
     var isBeta = false
     let start: (MealCaptureSource) -> Void
 
-    private var hasCamera: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
-
     var body: some View {
-        VStack(spacing: 14) {
-            Button { start(hasCamera ? .camera : .library) } label: {
-                ZStack {
-                    ViewfinderCorners(length: 18)
-                        .stroke(GoalStyle.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                    VStack(spacing: 6) {
-                        Image(systemName: "fork.knife")
-                            .font(.system(size: 26, weight: .regular))
-                        Text("Fotografera din måltid")
-                            .font(.headline)
-                        Text("AI uppskattar innehåll, portioner och näring")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(GoalStyle.ink)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+        Button {
+            // The simulator has no camera: the test profile shows its example there, an account the photo library.
+            start(UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : isBeta ? .example : .library)
+        } label: {
+            ZStack {
+                ViewfinderCorners(length: 22)
+                    .stroke(GoalStyle.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                VStack(spacing: 8) {
+                    Image(systemName: "camera")
+                        .font(.system(size: 30, weight: .regular))
+                    Text("Fotografera din måltid")
+                        .font(.title3.weight(.semibold))
+                    Text("AI uppskattar innehåll, portioner och näring")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 128)
-                .contentShape(Rectangle())
+                .foregroundStyle(GoalStyle.ink)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Fotografera din måltid")
-            .accessibilityHint("AI uppskattar innehåll, portioner och näring")
-
-            HStack(spacing: 8) {
-                if hasCamera {
-                    sourceButton("Kamera", symbol: "camera", prominent: true) { start(.camera) }
-                }
-                sourceButton("Välj bild", symbol: "photo.on.rectangle", prominent: !hasCamera) { start(.library) }
-                if isBeta {
-                    sourceButton("Exempel", symbol: "sparkles", prominent: false) { start(.example) }
-                }
-            }
-        }
-        .goalPanel()
-    }
-
-    private func sourceButton(_ title: String, symbol: String, prominent: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(prominent ? .white : GoalStyle.ink)
-                .background(prominent ? GoalStyle.ink : GoalStyle.page,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 176)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Fotografera din måltid")
+        .accessibilityHint("AI uppskattar innehåll, portioner och näring, och måltiden sparas av sig själv")
+        .goalPanel()
     }
 }
 
@@ -204,12 +179,15 @@ private struct MealCaptureFlow: ViewModifier {
     let isBeta: Bool
     @Binding var hasAIConsent: Bool
     let analyze: (Data, String?) async throws -> MealAnalysis
+    let saved: (UUID) -> Void
 
     @Environment(\.openURL) private var openURL
     @State private var awaitingConsent: MealCaptureSource?
     @State private var showsConsent = false
     @State private var showsCamera = false
     @State private var showsLibrary = false
+    /// The library was chosen in the camera, and opens once the camera has gone.
+    @State private var wantsLibrary = false
     /// The photo chosen, until the camera or the library has gone and the analysis can take its place.
     @State private var picked: MealAnalysisJob.Photo?
     @State private var job: MealAnalysisJob?
@@ -240,12 +218,19 @@ private struct MealCaptureFlow: ViewModifier {
                     showsConsent = false
                 }
             }
-            .fullScreenCover(isPresented: $showsCamera, onDismiss: analyzePicked) {
-                CameraPicker { image in
-                    picked = image.map { .camera($0) }
+            .fullScreenCover(isPresented: $showsCamera, onDismiss: {
+                if wantsLibrary { showsLibrary = true } else { analyzePicked() }
+                wantsLibrary = false
+            }) {
+                MealCameraView { image in
+                    picked = .camera(image)
+                    showsCamera = false
+                } library: {
+                    wantsLibrary = true
+                    showsCamera = false
+                } cancel: {
                     showsCamera = false
                 }
-                .ignoresSafeArea()
             }
             .sheet(isPresented: $showsLibrary, onDismiss: analyzePicked) {
                 PhotoLibraryPicker { provider in
@@ -255,7 +240,7 @@ private struct MealCaptureFlow: ViewModifier {
                 .ignoresSafeArea()
             }
             .sheet(item: $job) { job in
-                MealAnalysisSheet(job: job, store: store, analyze: analyze)
+                MealAnalysisSheet(job: job, store: store, analyze: analyze, saved: saved)
             }
             .alert("GoHealth får inte använda kameran", isPresented: $showsCameraDenied) {
                 Button("Öppna Inställningar") {
@@ -292,20 +277,104 @@ private struct MealCaptureFlow: ViewModifier {
 
 extension View {
     func mealCapture(source: Binding<MealCaptureSource?>, store: MealStore, isBeta: Bool, hasAIConsent: Binding<Bool>,
-                     analyze: @escaping (Data, String?) async throws -> MealAnalysis) -> some View {
-        modifier(MealCaptureFlow(source: source, store: store, isBeta: isBeta, hasAIConsent: hasAIConsent, analyze: analyze))
+                     analyze: @escaping (Data, String?) async throws -> MealAnalysis,
+                     saved: @escaping (UUID) -> Void) -> some View {
+        modifier(MealCaptureFlow(source: source, store: store, isBeta: isBeta, hasAIConsent: hasAIConsent,
+                                 analyze: analyze, saved: saved))
     }
 }
 
-/// The system camera, for one photo.
-struct CameraPicker: UIViewControllerRepresentable {
+/// The camera for a meal: one tap takes the photo and it goes straight to the analysis, without asking whether to use it.
+struct MealCameraView: View {
+    let take: (UIImage) -> Void
+    let library: () -> Void
+    let cancel: () -> Void
+
+    @StateObject private var shutter = MealShutter()
+    @State private var isTaken = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            CameraPreview(shutter: shutter) { image in
+                if let image { take(image) } else { cancel() }
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            // A blink says that the photo is taken.
+            Color.black.ignoresSafeArea()
+                .opacity(isTaken ? 0.55 : 0)
+                .allowsHitTesting(false)
+            VStack {
+                HStack {
+                    round("xmark", "Avbryt", cancel)
+                    Spacer()
+                }
+                Spacer()
+                HStack {
+                    round("photo.on.rectangle", "Välj en bild du redan har", library)
+                    Spacer()
+                    Button {
+                        withAnimation(.easeOut(duration: 0.12)) { isTaken = true }
+                        shutter.fire()
+                    } label: {
+                        ZStack {
+                            Circle().strokeBorder(.white, lineWidth: 4).frame(width: 80, height: 80)
+                            Circle().fill(.white).frame(width: 64, height: 64)
+                        }
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ta bilden")
+                    Spacer()
+                    // As wide as the library, so the shutter stands in the middle.
+                    Color.clear.frame(width: 50, height: 50).accessibilityHidden(true)
+                }
+            }
+            .padding(24)
+            .disabled(isTaken)
+        }
+        .sensoryFeedback(.impact, trigger: isTaken)
+        .statusBarHidden()
+    }
+
+    private func round(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 50)
+                .background(.black.opacity(0.45), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The shutter button's way to the camera.
+@MainActor
+final class MealShutter: ObservableObject {
+    fileprivate weak var camera: UIImagePickerController?
+    func fire() { camera?.takePicture() }
+}
+
+/// The system camera without its own buttons, which would ask "Använd bild" after every photo.
+private struct CameraPreview: UIViewControllerRepresentable {
+    let shutter: MealShutter
     let finish: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
         picker.cameraCaptureMode = .photo
+        picker.showsCameraControls = false
         picker.delegate = context.coordinator
+        // Without its buttons the 3:4 picture lies at the top; it belongs in the middle.
+        let screen = UIScreen.main.bounds.size
+        let height = screen.width * 4 / 3
+        picker.cameraViewTransform = CGAffineTransform(translationX: 0, y: max(0, (screen.height - height) / 2))
+        shutter.camera = picker
         return picker
     }
 
@@ -444,23 +513,26 @@ struct MealAIConsentView: View {
 
 // MARK: - The analysis
 
+/// From the photo to the saved meal without a tap: it is read, analysed and saved, says so for a moment and goes away. Only
+/// when something fails does it wait for the patient.
 struct MealAnalysisSheet: View {
     let job: MealAnalysisJob
     @ObservedObject var store: MealStore
     let analyze: (Data, String?) async throws -> MealAnalysis
+    let saved: (UUID) -> Void
 
     private enum Phase: Equatable {
         case loading
         case analyzing
         case failed(MealAnalysisError)
-        case review
+        case saved
     }
 
     @Environment(\.dismiss) private var dismiss
     @State private var phase = Phase.loading
     /// Kept through every new try, so the patient never has to take the photo again.
     @State private var photo: PreparedMealPhoto?
-    @State private var draft: Meal?
+    @State private var meal: Meal?
     @State private var hint = ""
     @State private var attempt = 0
     @State private var showsSaveError = false
@@ -473,33 +545,27 @@ struct MealAnalysisSheet: View {
                     MealAnalyzingView(photo: photo?.kept, isLoading: phase == .loading)
                 case .failed(let error):
                     failure(error)
-                case .review:
-                    if let binding = Binding($draft) {
-                        MealReviewForm(draft: binding, photo: photo?.kept, photoTime: photo?.takenAt, hint: $hint) { attempt += 1 }
-                    }
+                case .saved:
+                    if let meal { MealSavedView(meal: meal, photo: photo?.kept) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(GoalStyle.page.ignoresSafeArea())
-            .navigationTitle(phase == .review ? "Granska måltiden" : "Analys")
+            .navigationTitle(phase == .saved ? "Sparad" : "Analys")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Avbryt") { dismiss() }
-                }
-                if phase == .review {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Spara", action: save)
-                            .fontWeight(.semibold)
-                    }
+                    if phase != .saved { Button("Avbryt") { dismiss() } }
                 }
             }
         }
         .task(id: attempt) { await run() }
+        .sensoryFeedback(.success, trigger: phase) { _, phase in phase == .saved }
         // A finger that slips must not throw the photo away; Avbryt does.
         .interactiveDismissDisabled()
         .alert("Måltiden kunde inte sparas", isPresented: $showsSaveError) {
-            Button("OK", role: .cancel) {}
+            Button("Försök igen") { Task { await save() } }
+            Button("Avbryt", role: .cancel) { dismiss() }
         }
     }
 
@@ -532,8 +598,10 @@ struct MealAnalysisSheet: View {
                 analysis = NutritionSamples.analysis(at: job.startedAt)
             }
             guard analysis.isFood, !analysis.items.isEmpty else { throw MealAnalysisError.notFood(analysis.notes) }
-            draft = analysis.meal(at: draft?.date ?? photo?.takenAt ?? job.startedAt, id: draft?.id ?? UUID(), hasPhoto: photo != nil)
-            withAnimation(.easeInOut(duration: 0.3)) { phase = .review }
+            // Avbryt in the same moment as the answer: nothing is saved.
+            try Task.checkCancellation()
+            meal = analysis.meal(at: photo?.takenAt ?? job.startedAt, id: UUID(), hasPhoto: photo != nil)
+            await save()
         } catch {
             // nil when the patient has left the page.
             guard !Task.isCancelled, let failure = MealAnalysisError(error) else { return }
@@ -586,16 +654,19 @@ struct MealAnalysisSheet: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private func save() {
-        guard var meal = draft else { return }
-        meal.title = meal.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if meal.title.isEmpty { meal.title = meal.occasion.title }
+    private func save() async {
+        guard let meal else { return }
         do {
             try store.save(meal, photo: photo?.kept)
-            dismiss()
         } catch {
             showsSaveError = true
+            return
         }
+        saved(meal.id)
+        withAnimation(.easeInOut(duration: 0.3)) { phase = .saved }
+        // Long enough to read; with VoiceOver, to hear.
+        try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 5 : 1.8))
+        dismiss()
     }
 }
 
@@ -691,99 +762,51 @@ struct MealAnalyzingView: View {
     }
 }
 
-// MARK: - Review
+// MARK: - Saved
 
-/// The estimate before it is saved: the patient renames it, adjusts portions, removes what is wrong and can describe
-/// the meal for a new analysis.
-struct MealReviewForm: View {
-    @Binding var draft: Meal
+/// What was found, for a moment before the page goes away by itself.
+private struct MealSavedView: View {
+    let meal: Meal
     let photo: Data?
-    /// When the photo says it was taken.
-    var photoTime: Date? = nil
-    @Binding var hint: String
-    let reanalyze: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShown = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 20) {
+            ZStack {
                 if let photo, let image = UIImage(data: photo) {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(height: 200)
+                        .frame(height: 300)
                         .frame(maxWidth: .infinity)
+                        .overlay(Color.black.opacity(0.18))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(alignment: .bottomLeading) { confidenceChip.padding(10) }
-                        .accessibilityHidden(true)
-                } else {
-                    confidenceChip
                 }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    TextField("Namn på måltiden", text: $draft.title)
-                        .font(.title3.weight(.semibold))
-                    DatePicker("Tid", selection: $draft.date, in: ...Date.now.addingTimeInterval(3600))
-                        .font(.subheadline)
-                        .environment(\.locale, kostLocale)
-                    if photoTime == draft.date {
-                        Text("Tiden kommer från bilden.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    MealTotals(meal: draft)
-                }
-                .goalPanel()
-
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline) {
-                        KostSectionLabel("Innehåll")
-                        Spacer()
-                        Text("Justera portionerna")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(draft.items) { item in
-                        MealItemEditor(item: binding(item), canRemove: draft.items.count > 1) {
-                            draft.items.removeAll { $0.id == item.id }
-                        }
-                        if item.id != draft.items.last?.id { Divider() }
-                    }
-                }
-                .goalPanel()
-
-                if !draft.notes.isEmpty {
-                    Label(draft.notes, systemImage: "sparkles")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    KostSectionLabel("Stämmer något inte?")
-                    MealHintField(hint: $hint, prompt: "Till exempel: havredryck, inte mjölk. Eller: ett glas vin till", submit: reanalyze)
-                }
-                .goalPanel()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 84, height: 84)
+                    .background(KostPalette.good, in: Circle())
+                    .scaleEffect(isShown || reduceMotion ? 1 : 0.4)
+                    .opacity(isShown ? 1 : 0)
             }
-            .padding(16)
+            .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text(meal.title)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                Text("\(kostNumber(meal.totals[.energy])) kcal · sparad")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
         }
-        .scrollDismissesKeyboard(.interactively)
-    }
-
-    /// By the item's ID rather than its place, so removing one never leaves a binding pointing past the end.
-    private func binding(_ item: MealItem) -> Binding<MealItem> {
-        Binding {
-            draft.items.first { $0.id == item.id } ?? item
-        } set: { updated in
-            if let index = draft.items.firstIndex(where: { $0.id == item.id }) { draft.items[index] = updated }
-        }
-    }
-
-    private var confidenceChip: some View {
-        Label(draft.confidence.title, systemImage: draft.confidence == .high ? "checkmark.seal" : "questionmark.circle")
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.ultraThinMaterial, in: Capsule())
+        .padding(20)
+        .accessibilityElement(children: .combine)
+        .onAppear { withAnimation(.spring(duration: 0.4, bounce: 0.35)) { isShown = true } }
     }
 }
 

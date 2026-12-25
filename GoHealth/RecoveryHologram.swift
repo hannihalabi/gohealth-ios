@@ -3,10 +3,10 @@ import simd
 
 /**
  Återhämtning's brain as a hologram, in the same dots as the heart on Fysisk aktivitet: the head from Grounding, see-through,
- with six measured values around it. Sleep on the left points at the parts that make it, the body on the right at the
- brainstem and the vagus nerve. A part is green when its value is good or normal for the person, orange when it is off
- and grey when it is not measured. The brainstem beats at the resting pulse and breathes at the breathing rate, and
- signals run down the vagus nerve. It stands still until a label is chosen: then it turns to that part, and back when the
+ with six values around it. Sleep on the left points at the parts that make it, the body on the right at the hippocampus,
+ the brainstem and the vagus nerve. A part is green when its value is good or normal for the person, orange when it is off
+ and grey when it is not measured. The brainstem beats at the resting pulse, signals run down the vagus nerve, and once
+ today's HPₘ are reached BDNF rises from the hippocampi. It stands still until a label is chosen: then it turns to that part, and back when the
  label is tapped again.
  */
 struct RecoveryHologram: View {
@@ -41,7 +41,7 @@ struct RecoveryHologram: View {
 
     private func label(_ measure: RecoveryMeasure) -> some View {
         let value = values[measure], chosen = selected == measure
-        return HologramTag(title: measure.title, status: value.map { measure.format($0.value) + $0.arrow } ?? "—",
+        return HologramTag(title: measure.title, status: value.map(measure.status) ?? "—",
                            color: RecoveryRenderer.color(value?.state), active: value != nil, chosen: chosen,
                            alignment: measure.isSleep ? .leading : .trailing) {
             withAnimation(.easeInOut(duration: 0.25)) { selected = chosen ? nil : measure }
@@ -51,6 +51,7 @@ struct RecoveryHologram: View {
 
     private static func spoken(_ measure: RecoveryMeasure, _ value: RecoveryValue?) -> String {
         guard let value else { return "ingen mätning" }
+        if measure == .bdnf { return value.state == .good ? "stiger, dagens HPₘ är nått" : measure.format(value.value) }
         let judged = switch value.state {
         case .good: measure.isSleep || measure == .calm ? ", bra" : ", normalt för dig"
         case .low: measure == .hrv ? ", under ditt normala" : ", under målet"
@@ -68,7 +69,7 @@ private struct RecoveryLayers: View, Animatable {
     let shown: [RecoveryMeasure]
     let selected: RecoveryMeasure?
     let widths: [RecoveryMeasure: CGFloat]
-    /// Whether the brainstem beats and breathes: not with Reduce Motion.
+    /// Whether the brainstem beats and the signals run: not with Reduce Motion.
     let moves: Bool
     /// Whether it does so now: not while the hologram is out of sight.
     let runs: Bool
@@ -146,7 +147,7 @@ enum RecoveryRenderer {
 
     // MARK: Once for each pose
 
-    private static let places: [RecoveryMeasure] = [.deep, .sleep, .rem, .breathing, .restingPulse, .hrv]
+    private static let places: [RecoveryMeasure] = [.deep, .sleep, .rem, .bdnf, .restingPulse, .hrv]
 
     static func picture(_ key: RecoveryPicture.Key) -> RecoveryPicture {
         // A little from above, so the top of the head shows.
@@ -204,16 +205,35 @@ enum RecoveryRenderer {
         let key = picture.key, unit = unit(key.size) * key.pose.zoom
         func focus(_ place: RecoveryMeasure) -> Double { key.selected == nil || key.selected == place ? 1 : 0.35 }
 
-        // Each measured part glows; the pulse's centre with each beat and the breath's with each breath.
+        // Each measured part glows; the pulse's centre with each beat.
         for place in places where place != .deep && place != .hrv {
             guard let state = key.states[place] else { continue }
             let swell: Float = switch place {
             case .restingPulse: time.map { HeartRenderer.squeeze($0, rate: min(max(values[.restingPulse]?.value ?? 60, 36), 110) / 60) } ?? 0.5
-            case .breathing: time.map { HeartRenderer.breath($0, rate: min(max(values[.breathing]?.value ?? 14, 6), 30) / 60) } ?? 0.5
             default: 0.5
             }
-            HologramLabel.glow(at: picture.camera.project(place.anchors[0]).0, radius: CGFloat(unit * (17 + 7 * swell)), color: color(state),
-                               strength: Double(0.18 + 0.24 * swell) * focus(place), context: context)
+            for anchor in place.anchors {
+                HologramLabel.glow(at: picture.camera.project(anchor).0, radius: CGFloat(unit * (17 + 7 * swell)), color: color(state),
+                                   strength: Double(0.18 + 0.24 * swell) * focus(place), context: context)
+            }
+        }
+
+        // BDNF rises from both hippocampi once today's HPₘ are reached.
+        if key.states[.bdnf] == .good {
+            let step = CGFloat(unit * 7), width = CGFloat(unit * 5)
+            for anchor in RecoveryMeasure.bdnf.anchors {
+                let base = picture.camera.project(anchor).0
+                for index in 0..<3 {
+                    let along = CGFloat(((time ?? 0.4) * 0.35 + Double(index) / 3).truncatingRemainder(dividingBy: 1))
+                    let tip = CGPoint(x: base.x, y: base.y - step - along * step * 5)
+                    var arrow = Path()
+                    arrow.move(to: CGPoint(x: tip.x - width, y: tip.y + width))
+                    arrow.addLine(to: tip)
+                    arrow.addLine(to: CGPoint(x: tip.x + width, y: tip.y + width))
+                    context.stroke(arrow, with: .color(color(.good).opacity(0.9 * sin(Double(along) * .pi) * focus(.bdnf))),
+                                   style: StrokeStyle(lineWidth: max(1.4, CGFloat(unit) * 1.6), lineCap: .round, lineJoin: .round))
+                }
+            }
         }
 
         // Signals travel down the vagus nerves.

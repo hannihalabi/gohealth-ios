@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Vp(natt) and Vp(dag): the latest of each against the person's own normal, both through the last thirty days, what
+/// Nattpuls and Dagspuls: the latest of each against the person's own normal, both through the last thirty days, what
 /// moves them, and every day's values.
 struct RestingPulseView: View {
     @ObservedObject var health: HealthStore
@@ -101,9 +101,9 @@ struct RestingPulseView: View {
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 12) {
             KostSectionLabel("Vad de säger")
-            row("moon.fill", BalancePalette.pulse(.night), "Vp(natt) visar hur natten blev",
+            row("moon.fill", BalancePalette.pulse(.night), "Nattpulsen visar hur natten blev",
                 "Sen mat, alkohol, stress, hård träning och infektioner höjer den ofta. En tupplur på dagen räknas inte.")
-            row("sun.max.fill", BalancePalette.pulse(.day), "Vp(dag) visar hur du mår i vila",
+            row("sun.max.fill", BalancePalette.pulse(.day), "Dagspulsen visar hur du mår i vila",
                 "Den följer mest konditionen och hur mycket dagen krävde. Kaffe och stress kan höja den.")
             Text("Ligger någon av dem tydligt högre än ditt normala flera dagar i rad och du mår dåligt, kontakta vården.")
                 .font(.footnote)

@@ -30,9 +30,6 @@
 		EBAA08000000000000000001 /* VaccinationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA08000000000000000002 /* VaccinationView.swift */; };
 		EBAA08000000000000000003 /* TravelVaccinationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA08000000000000000004 /* TravelVaccinationView.swift */; };
 		EBAA09000000000000000001 /* CareMessageCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA09000000000000000002 /* CareMessageCenter.swift */; };
-		C1A5A1000000000000000001 /* HealthAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A5A1000000000000000002 /* HealthAssistant.swift */; };
-		EBAA0A000000000000000001 /* HealthSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA0A000000000000000002 /* HealthSummaryView.swift */; };
-		EBAA0B000000000000000001 /* HealthGradePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBAA0B000000000000000002 /* HealthGradePreview.swift */; };
 		EBFF01000000000000000001 /* Spirometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF01000000000000000002 /* Spirometry.swift */; };
 		EBFF02000000000000000001 /* GarminSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF02000000000000000002 /* GarminSteps.swift */; };
 		EBFF03000000000000000001 /* SleepNights.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFF03000000000000000002 /* SleepNights.swift */; };
@@ -47,6 +44,13 @@
 		EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCD000000000000000002 /* PulseDayPanel.swift */; };
 		EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCE000000000000000002 /* PulseSessionChart.swift */; };
 		EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFCF000000000000000002 /* RecoveryGoals.swift */; };
+		B1EC7209FADA0100FB988601 /* LemeChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EC7209FADA0100FB988602 /* LemeChatView.swift */; };
+		B13C7BE29024661FE7E90F01 /* LemeAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */; };
+		B18F138E233969B1C1B75E01 /* Leme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18F138E233969B1C1B75E02 /* Leme.swift */; };
+		B1396C4EE5A470E1461F9301 /* HomeTrainingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1396C4EE5A470E1461F9302 /* HomeTrainingView.swift */; };
+		B196101C6DF29D7C8504FC01 /* TrainingFigure.swift in Sources */ = {isa = PBXBuildFile; fileRef = B196101C6DF29D7C8504FC02 /* TrainingFigure.swift */; };
+		B1D7B384832AFB0305E69F01 /* HomeTraining.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D7B384832AFB0305E69F02 /* HomeTraining.swift */; };
+		B1466D9DA863BB1CDCDC1901 /* SwipePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1466D9DA863BB1CDCDC1902 /* SwipePages.swift */; };
 		EBFFD0000000000000000001 /* GroundingListening.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD0000000000000000002 /* GroundingListening.swift */; };
 		EBFFD2000000000000000001 /* BrainModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD2000000000000000002 /* BrainModel.swift */; };
 		EBFFD8000000000000000001 /* HologramCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBFFD8000000000000000002 /* HologramCamera.swift */; };
@@ -131,9 +135,6 @@
 		EBAA08000000000000000002 /* VaccinationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaccinationView.swift; sourceTree = "<group>"; };
 		EBAA08000000000000000004 /* TravelVaccinationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelVaccinationView.swift; sourceTree = "<group>"; };
 		EBAA09000000000000000002 /* CareMessageCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CareMessageCenter.swift; sourceTree = "<group>"; };
-		C1A5A1000000000000000002 /* HealthAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthAssistant.swift; sourceTree = "<group>"; };
-		EBAA0A000000000000000002 /* HealthSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSummaryView.swift; sourceTree = "<group>"; };
-		EBAA0B000000000000000002 /* HealthGradePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthGradePreview.swift; sourceTree = "<group>"; };
 		EBFF01000000000000000002 /* Spirometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spirometry.swift; sourceTree = "<group>"; };
 		EBFF02000000000000000002 /* GarminSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarminSteps.swift; sourceTree = "<group>"; };
 		EBFF03000000000000000002 /* SleepNights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepNights.swift; sourceTree = "<group>"; };
@@ -148,6 +149,13 @@
 		EBFFCD000000000000000002 /* PulseDayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseDayPanel.swift; sourceTree = "<group>"; };
 		EBFFCE000000000000000002 /* PulseSessionChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseSessionChart.swift; sourceTree = "<group>"; };
 		EBFFCF000000000000000002 /* RecoveryGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryGoals.swift; sourceTree = "<group>"; };
+		B1EC7209FADA0100FB988602 /* LemeChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemeChatView.swift; sourceTree = "<group>"; };
+		B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LemeAvatar.swift; sourceTree = "<group>"; };
+		B18F138E233969B1C1B75E02 /* Leme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Leme.swift; sourceTree = "<group>"; };
+		B1396C4EE5A470E1461F9302 /* HomeTrainingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTrainingView.swift; sourceTree = "<group>"; };
+		B196101C6DF29D7C8504FC02 /* TrainingFigure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingFigure.swift; sourceTree = "<group>"; };
+		B1D7B384832AFB0305E69F02 /* HomeTraining.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTraining.swift; sourceTree = "<group>"; };
+		B1466D9DA863BB1CDCDC1902 /* SwipePages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipePages.swift; sourceTree = "<group>"; };
 		EBFFD0000000000000000002 /* GroundingListening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundingListening.swift; sourceTree = "<group>"; };
 		EBFFD2000000000000000002 /* BrainModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainModel.swift; sourceTree = "<group>"; };
 		EBFFD8000000000000000002 /* HologramCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HologramCamera.swift; sourceTree = "<group>"; };
@@ -258,9 +266,6 @@
 				EBAA08000000000000000002 /* VaccinationView.swift */,
 				EBAA08000000000000000004 /* TravelVaccinationView.swift */,
 				EBAA09000000000000000002 /* CareMessageCenter.swift */,
-				C1A5A1000000000000000002 /* HealthAssistant.swift */,
-				EBAA0A000000000000000002 /* HealthSummaryView.swift */,
-				EBAA0B000000000000000002 /* HealthGradePreview.swift */,
 				EBFF01000000000000000002 /* Spirometry.swift */,
 				EBFF02000000000000000002 /* GarminSteps.swift */,
 				EBFF03000000000000000002 /* SleepNights.swift */,
@@ -275,6 +280,13 @@
 				EBFFCD000000000000000002 /* PulseDayPanel.swift */,
 				EBFFCE000000000000000002 /* PulseSessionChart.swift */,
 				EBFFCF000000000000000002 /* RecoveryGoals.swift */,
+				B1EC7209FADA0100FB988602 /* LemeChatView.swift */,
+				B13C7BE29024661FE7E90F02 /* LemeAvatar.swift */,
+				B18F138E233969B1C1B75E02 /* Leme.swift */,
+				B1396C4EE5A470E1461F9302 /* HomeTrainingView.swift */,
+				B196101C6DF29D7C8504FC02 /* TrainingFigure.swift */,
+				B1D7B384832AFB0305E69F02 /* HomeTraining.swift */,
+				B1466D9DA863BB1CDCDC1902 /* SwipePages.swift */,
 				EBFFD0000000000000000002 /* GroundingListening.swift */,
 				EBFFD2000000000000000002 /* BrainModel.swift */,
 				EC0AB8000000000000000002 /* RecoveryMeasures.swift */,
@@ -485,9 +497,6 @@
 				EBAA08000000000000000001 /* VaccinationView.swift in Sources */,
 				EBAA08000000000000000003 /* TravelVaccinationView.swift in Sources */,
 				EBAA09000000000000000001 /* CareMessageCenter.swift in Sources */,
-				C1A5A1000000000000000001 /* HealthAssistant.swift in Sources */,
-				EBAA0A000000000000000001 /* HealthSummaryView.swift in Sources */,
-				EBAA0B000000000000000001 /* HealthGradePreview.swift in Sources */,
 				EBFF01000000000000000001 /* Spirometry.swift in Sources */,
 				EBFF02000000000000000001 /* GarminSteps.swift in Sources */,
 				EBFF03000000000000000001 /* SleepNights.swift in Sources */,
@@ -502,6 +511,13 @@
 				EBFFCD000000000000000001 /* PulseDayPanel.swift in Sources */,
 				EBFFCE000000000000000001 /* PulseSessionChart.swift in Sources */,
 				EBFFCF000000000000000001 /* RecoveryGoals.swift in Sources */,
+				B1EC7209FADA0100FB988601 /* LemeChatView.swift in Sources */,
+				B13C7BE29024661FE7E90F01 /* LemeAvatar.swift in Sources */,
+				B18F138E233969B1C1B75E01 /* Leme.swift in Sources */,
+				B1396C4EE5A470E1461F9301 /* HomeTrainingView.swift in Sources */,
+				B196101C6DF29D7C8504FC01 /* TrainingFigure.swift in Sources */,
+				B1D7B384832AFB0305E69F01 /* HomeTraining.swift in Sources */,
+				B1466D9DA863BB1CDCDC1901 /* SwipePages.swift in Sources */,
 				EBFFD0000000000000000001 /* GroundingListening.swift in Sources */,
 				EBFFD2000000000000000001 /* BrainModel.swift in Sources */,
 				EC0AB8000000000000000001 /* RecoveryMeasures.swift in Sources */,
@@ -619,7 +635,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = GoHealth/GoHealth.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 52;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "GoHealth/Info-Debug.plist";
@@ -699,7 +715,7 @@
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = "GoHealth/GoHealth-Release.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 51;
+				CURRENT_PROJECT_VERSION = 52;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GoHealth/Info.plist;

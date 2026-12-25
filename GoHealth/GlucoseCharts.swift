@@ -68,11 +68,11 @@ struct GlucoseDayChart: View {
             ForEach(meals) { meal in
                 PointMark(x: .value("Måltid", meal.date), y: .value("mmol/L", top - 0.5))
                     .symbol {
-                        Image(systemName: meal.occasion.symbol)
+                        Image(systemName: "fork.knife")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 17, height: 17)
-                            .background(KostPalette.occasion(meal.occasion), in: Circle())
+                            .background(GoalStyle.ink, in: Circle())
                     }
             }
             if let selected {

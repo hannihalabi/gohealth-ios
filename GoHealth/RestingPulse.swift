@@ -1,8 +1,8 @@
 import Foundation
 
 /**
- Vilopuls as two values, because they answer different questions. Vp(natt) is the mean pulse while asleep in the night
- that ended that morning: a late meal, alcohol, stress and an infection on its way show there. Vp(dag) is the calmest half
+ Vilopuls as two values, because they answer different questions. Nattpuls is the mean pulse while asleep in the night
+ that ended that morning: a late meal, alcohol, stress and an infection on its way show there. Dagspuls is the calmest half
  hour of the day awake: it follows fitness and how much the day asked for. Apple Hälsa has one value a day, and the watches
  make it differently (Garmin from the calmest half hour of the whole day, which is usually asleep), so both are worked
  out here from the pulse itself. Foundation only, so the tests can run it with swiftc.
@@ -12,7 +12,7 @@ enum RestingPulse: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    var title: String { self == .night ? "Vp(natt)" : "Vp(dag)" }
+    var title: String { self == .night ? "Nattpuls" : "Dagspuls" }
 
     /// What VoiceOver says.
     var spoken: String { self == .night ? "Vilopuls på natten" : "Vilopuls på dagen" }
@@ -30,7 +30,7 @@ enum RestingPulse: String, CaseIterable, Identifiable {
     static let leastNight = 5, leastAsleep: TimeInterval = 30 * 60
 }
 
-/// Vp(natt) by the morning the night ended, and Vp(dag) by its day, both keyed by the start of the day.
+/// Nattpuls by the morning the night ended, and Dagspuls by its day, both keyed by the start of the day.
 struct RestingPulseDays: Equatable {
     var night: [Date: Double] = [:]
     var day: [Date: Double] = [:]
@@ -44,7 +44,7 @@ struct RestingPulseDays: Equatable {
         return [today, yesterday].lazy.compactMap { day in self[kind][day].map { ($0, day) } }.first
     }
 
-    /// Vp(dag) of the days that are over. The calmest half hour of a day under way may still be ahead, so in the morning it
+    /// Dagspuls of the days that are over. The calmest half hour of a day under way may still be ahead, so in the morning it
     /// would look high beside whole days.
     func finishedDays(now: Date, calendar: Calendar) -> [Date: Double] {
         let today = calendar.startOfDay(for: now)

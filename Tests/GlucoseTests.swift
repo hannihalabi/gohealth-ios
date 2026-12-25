@@ -141,11 +141,7 @@ enum GlucoseTests {
                          response.minutesBack.map { String(format: "%.0f", $0) } ?? "–", response.area))
         }
         check(sizes[.large] ?? 0 > 0 && sizes[.small] ?? 0 > 0, "the test meals answer differently")
-        if let snapshot = GlucoseGradeSnapshot.make(sampleLog, now: now) {
-            print("Glucose score \(snapshot.score), TIR \(Int(snapshot.timeInRange * 100)) %, trend \(snapshot.trend.map { Int($0) })")
-        } else {
-            check(false, "the test sensor gives a glucose score")
-        }
+        check(sampleLog.stats(in: sampleLog.lastDays(14, now: now)).flatMap(GlucoseScore.make) != nil, "the test sensor gives a glucose score")
 
         // DH4: the tablet adds to the food, and the upper levels are checked.
         let dh4 = SupplementProduct.dh4

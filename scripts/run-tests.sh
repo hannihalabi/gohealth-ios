@@ -25,6 +25,8 @@ run sleep-nights GoHealth/SleepNights.swift Tests/SleepNightsTests.swift
 run sleep-stages GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/SleepYear.swift Tests/SleepStagesTests.swift
 run spirometry GoHealth/Spirometry.swift Tests/SpirometryTests.swift
 run training GoHealth/Training.swift Tests/TrainingTests.swift
+run home-training -O GoHealth/HomeTraining.swift Tests/HomeTrainingTests.swift
+run leme GoHealth/Leme.swift Tests/LemeTests.swift
 run daily-log GoHealth/DailyLog.swift Tests/DailyLogTests.swift
 run pulse-minutes GoHealth/PulseMinutes.swift Tests/PulseMinutesTests.swift
 run resting-pulse -O GoHealth/PulseMinutes.swift GoHealth/SleepNights.swift GoHealth/SleepStages.swift GoHealth/RestingPulse.swift Tests/RestingPulseTests.swift
@@ -43,7 +45,7 @@ run playback -O GoHealth/ImagingFrameBuffer.swift GoHealth/RadiologyPlayback.swi
 run sync-outbox GoHealth/ClinicalSyncOutbox.swift Tests/ClinicalSyncOutboxTests.swift
 run image-archive GoHealth/ClinicalImageArchive.swift GoHealth/ImagingFrameBuffer.swift Tests/ClinicalImageArchiveTests.swift
 RUN_ARGS="$backend"
-run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/HealthAnalysis.swift Tests/BackendContractTests.swift
+run backend-contract GoHealth/BackendContract.swift GoHealth/ClinicalSyncOutbox.swift GoHealth/Nutrition.swift GoHealth/NutritionSamples.swift GoHealth/HealthAnalysis.swift GoHealth/Leme.swift Tests/BackendContractTests.swift
 if [ -f GoHealth/RadiologyDemo/manifest.json ]; then
     RUN_ARGS="GoHealth/RadiologyDemo"
     run bundled-imaging-demo GoHealth/BundledImagingDemo.swift GoHealth/ImagingFrameBuffer.swift Tests/BundledImagingDemoTests.swift

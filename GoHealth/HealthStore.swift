@@ -100,7 +100,7 @@ final class HealthStore: ObservableObject {
         return value
     }
 
-    /// Vp(natt) and Vp(dag) of every day in the last year, worked out from the pulse and the nights.
+    /// Nattpuls and Dagspuls of every day in the last year, worked out from the pulse and the nights.
     func restingPulse() -> RestingPulseDays {
         keep("resting pulse") {
             RestingPulseLog.make(newestFirst: heartRateHistory, nights: sleepNights, now: .now, calendar: .current,

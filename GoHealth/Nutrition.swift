@@ -348,26 +348,9 @@ enum MealConfidence: String, Codable {
     }
 }
 
+/// What a meal most likely was, by the clock. Kept in the data only: the app shows the time, never breakfast or lunch.
 enum MealOccasion: String, CaseIterable {
     case breakfast, lunch, dinner, snack
-
-    var title: String {
-        switch self {
-        case .breakfast: "Frukost"
-        case .lunch: "Lunch"
-        case .dinner: "Middag"
-        case .snack: "Mellanmål"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .breakfast: "sunrise"
-        case .lunch: "sun.max"
-        case .dinner: "moon"
-        case .snack: "cup.and.saucer"
-        }
-    }
 
     /// From the time of day: breakfast until half past ten, lunch until half past two, dinner from five to nine.
     init(date: Date, calendar: Calendar = .current) {
@@ -846,7 +829,7 @@ struct NutritionScore: Equatable {
     }
 }
 
-/// What Hälsobetyg shows for the diet: the score for the last seven days and how it went day by day.
+/// The diet score under Intag: the score for the last seven days and how it went day by day.
 struct NutritionGradeSnapshot: Equatable {
     let score: Int
     /// Day scores over the last seven days, oldest first, for the days with at least two meals.

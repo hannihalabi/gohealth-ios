@@ -74,7 +74,7 @@ private struct MealNightsProgress: View {
                 }
             }
             .frame(height: 5)
-            Text("Fotografera minst två måltider om dagen och sov med klockan på, så jämförs maten med sömnen och Vp(natt).")
+            Text("Fotografera minst två måltider om dagen och sov med klockan på, så jämförs maten med sömnen och nattpulsen.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ private struct MealNightsProgress: View {
     }
 }
 
-/// One night: how long it was slept and Vp(natt), each against the person's own normal, and what stood out in the food.
+/// One night: how long it was slept and Nattpuls, each against the person's own normal, and what stood out in the food.
 private struct MealNightRow: View {
     let night: MealNight
     let title: String

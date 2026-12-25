@@ -60,8 +60,7 @@ enum RecoveryMeasuresTests {
         check(body(.restingPulse, days(52, wide))?.state == .good && body(.restingPulse, days(53, wide))?.state == .high, "a higher resting pulse")
         check(body(.restingPulse, days(40, wide))?.state == .good, "a low resting pulse is not off")
         check(body(.restingPulse, days(52, { _ in 50 }))?.state == .good && body(.restingPulse, days(52.5, { _ in 50 }))?.state == .high, "at least two beats")
-        check(body(.breathing, days(15, { _ in 14 }))?.state == .good && body(.breathing, days(15.2, { _ in 14 }))?.state == .high, "at least one breath")
-        check(body(.breathing, days(15.2, { _ in 14 }))?.arrow == " ↑", "an arrow with it")
+        check(body(.restingPulse, days(53, { _ in 50 })).map(RecoveryMeasure.restingPulse.status) == "53 slag/min ↑", "an arrow with it")
         // New to the app, or without the watch.
         check(body(.hrv, [day(0): 50, day(1): 52])?.state == .unknown, "nothing to compare with yet")
         check(body(.hrv, [day(0): 50, day(9): 60, day(10): 60, day(11): 60, day(12): 60])?.state == .unknown, "one day is not a week")
@@ -73,12 +72,18 @@ enum RecoveryMeasuresTests {
         check(RecoveryValues.calm([day(1): 11.9], now: now, calendar: calendar)?.state == .low, "under twelve hours")
         check(RecoveryValues.calm([day(0): 9], now: now, calendar: calendar) == nil, "only today")
 
+        // BDNF: the arrow rises at ten HPₘ, is level under it and says nothing without a pulse.
+        func bdnf(_ minutes: Double?) -> RecoveryValue? { RecoveryValues.bdnf(pulseMinutes: minutes) }
+        check(bdnf(10)?.state == .good && bdnf(10).map(RecoveryMeasure.bdnf.status) == "↑ stiger", "today's HPₘ reached")
+        check(bdnf(9.9)?.state == .unknown && bdnf(9.9).map(RecoveryMeasure.bdnf.status) == "→ 9 av 10 HPₘ", "not quite there")
+        check(bdnf(nil) == nil && bdnf(0)?.state == .unknown, "no pulse is not zero minutes")
+
         // Six labels; LPₘ stands in for HRV only when there is none.
         let hrv = body(.hrv, days(50, wide))!
         check(RecoveryMeasure.shown([.hrv: hrv, .calm: calm]).last == .hrv && RecoveryMeasure.shown([.calm: calm]).last == .calm, "LPₘ in HRV's place")
         check(RecoveryMeasure.shown([:]).last == .hrv && RecoveryMeasure.shown([:]).count == 6, "six labels without any values")
-        check(RecoveryMeasure.sleep.format(432 * 60) == "7 t 12 min" && RecoveryMeasure.breathing.format(14.23) == "14,2 andetag/min"
-              && RecoveryMeasure.restingPulse.format(56.4) == "56 slag/min" && RecoveryMeasure.restingPulse.title == "Vp(natt)" && RecoveryMeasure.calm.format(750) == "750 min", "in words")
+        check(RecoveryMeasure.sleep.format(432 * 60) == "7 t 12 min" && RecoveryMeasure.hrv.format(51.6) == "52 ms"
+              && RecoveryMeasure.restingPulse.format(56.4) == "56 slag/min" && RecoveryMeasure.restingPulse.title == "Nattpuls" && RecoveryMeasure.calm.format(750) == "750 min", "in words")
         check(RecoveryMeasure.hrv.goal(hrv) == "Ditt normala: 50 ms" && RecoveryMeasure.deep.goal(deep).hasSuffix("19 %"), "and what it is judged against")
 
         // The picture: the parts inside the head, dots for each, and labels that do not overlap.
@@ -105,7 +110,7 @@ enum RecoveryMeasuresTests {
             check(zip(targets, targets.dropFirst()).allSatisfy { $1 - $0 > 12 }, "the lines keep the labels' order: \(targets)")
         }
         // The gauge in the corner, 62 points high, stays clear of the first label under it.
-        check(RecoveryMeasure.breathing.height * size.height - 17 > 70, "room for the gauge")
+        check(RecoveryMeasure.bdnf.height * size.height - 17 > 70, "room for the gauge")
         for measure in RecoveryMeasure.allCases {
             let seen = camera(measure.pose), points = measure.anchors.map { seen.project($0).0 }
             let middle = CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count), y: points.map(\.y).reduce(0, +) / CGFloat(points.count))

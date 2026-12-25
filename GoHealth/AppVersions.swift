@@ -14,6 +14,13 @@ struct AppRelease: Identifiable, Equatable {
 /// the project to the same build. Tests/AppVersionsTests.swift checks that the two agree.
 enum AppVersions {
     static let releases: [AppRelease] = [
+        AppRelease(build: 52, date: "2026-12-25", title: "Leme och träning hemma", changes: [
+            "Hälsobetyg är borta. I stället finns Leme, som du chattar med om träning, sömn, återhämtning och mat. Du väljer själv om dina värden får följa med frågan.",
+            "Fysisk aktivitet har fått Träning: sju pass på 7 till 12 minuter med kroppsvikt, hantlar eller kettlebell, där en figur visar varje övning.",
+            "Svep i sidled mellan Fysisk aktivitet, Återhämtning och Grounding, som nu är en egen del. Återhämtning har inga dagliga mål längre.",
+            "Intag kräver ett enda tryck: fotografera måltiden, så analyseras och sparas den av sig själv.",
+            "Vp(natt) heter nu Nattpuls och Vp(dag) heter Dagspuls. Hjärnan visar BDNF i stället för andning, med en pil uppåt när du har nått dagens HPₘ.",
+        ]),
         AppRelease(build: 51, date: "2026-12-25", title: "Måltidsbilder, Vp(natt) och Vp(dag)", changes: [
             "Analysen av måltidsbilder är ombyggd. Svarar inte den första AI-modellen tar en andra vid, bilden finns kvar om något går fel, och felen säger vad du kan göra.",
             "En bild från biblioteket får den tid då den togs, så gårdagens middag hamnar på gårdagen. Analysen räknar nu också alkohol och koffein.",

@@ -2,7 +2,7 @@ import Foundation
 
 /**
  Kost och natt: whether what was eaten shows in the night after. Each day's photographed meals are put beside the night
- that followed, how long it was slept and Vp(natt), the pulse asleep. For each thing in the food that studies have tied to
+ that followed, how long it was slept and Nattpuls, the pulse asleep. For each thing in the food that studies have tied to
  sleep or the night's pulse, the nights after a day with it are compared with the nights after a day without. A difference
  is only called a pattern when chance alone would rarely make it, and never a cause: weekends, stress and training follow
  food around. All of it is worked out on the phone. Foundation only, so the tests can run it with swiftc.
@@ -93,7 +93,7 @@ enum NightOutcome: String, CaseIterable, Identifiable {
     case pulse, sleep
 
     var id: Self { self }
-    var title: String { self == .pulse ? "Vp(natt)" : "Sömn" }
+    var title: String { self == .pulse ? "Nattpuls" : "Sömn" }
     /// The least difference worth mentioning: a beat a minute, a quarter of an hour.
     var least: Double { self == .pulse ? 1 : 0.25 }
 
@@ -165,10 +165,10 @@ struct DietPattern: Identifiable, Equatable {
     var meanWithout: Double? { MealNights.mean(without) }
     var difference: Double? { meanWith.flatMap { a in meanWithout.map { a - $0 } } }
 
-    /// "Efter dagar med alkohol var Vp(natt) i snitt 58 slag/min, mot 53 slag/min utan."
+    /// "Efter dagar med alkohol var nattpulsen i snitt 58 slag/min, mot 53 slag/min utan."
     var text: String? {
         guard let a = meanWith, let b = meanWithout else { return nil }
-        return "Efter dagar med \(factor.inText) var \(outcome == .pulse ? "Vp(natt)" : "sömnen") i snitt \(outcome.format(a)), mot \(outcome.format(b)) utan."
+        return "Efter dagar med \(factor.inText) var \(outcome == .pulse ? "nattpulsen" : "sömnen") i snitt \(outcome.format(a)), mot \(outcome.format(b)) utan."
     }
 }
 

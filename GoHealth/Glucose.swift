@@ -621,23 +621,6 @@ struct GlucoseScore: Equatable {
     }
 }
 
-/// What Hälsobetyg shows for blood glucose: the last fourteen days.
-struct GlucoseGradeSnapshot: Equatable {
-    let score: Int
-    let timeInRange: Double
-    let mean: Double
-    /// Time in range day by day over the last seven days, oldest first, in percent.
-    let trend: [Double]
-    let readings: Int
-
-    static func make(_ log: GlucoseLog, now: Date) -> GlucoseGradeSnapshot? {
-        guard let stats = log.stats(in: log.lastDays(14, now: now)), let score = GlucoseScore.make(stats) else { return nil }
-        let trend = log.days(7, now: now).compactMap { $0.stats.map { $0.inRange * 100 } }
-        return GlucoseGradeSnapshot(score: score.total, timeInRange: stats.inRange, mean: stats.mean, trend: trend,
-                                    readings: stats.count)
-    }
-}
-
 /// Minutes after local midnight, without a calendar lookup per reading: the page reads thousands of them.
 func glucoseMinuteOfDay(_ date: Date, timeZone: TimeZone = .current) -> Int {
     let seconds = Int(date.timeIntervalSince1970) + timeZone.secondsFromGMT(for: date)

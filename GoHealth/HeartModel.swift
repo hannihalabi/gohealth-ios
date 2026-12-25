@@ -109,7 +109,7 @@ enum CirculationOrgan: Hashable {
 
 /**
  What the circulation hologram shows, each as a label pointing at its part. The heart's on the right, from the ceiling
- to the floor: the highest pulse today, the pulse minutes, HRV and Vp(dag), the resting pulse awake. The lungs' on the left: the
+ to the floor: the highest pulse today, the pulse minutes, HRV and Dagspuls, the resting pulse awake. The lungs' on the left: the
  breathing rate, VO₂ max and the oxygen saturation.
  */
 enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
@@ -122,7 +122,7 @@ enum CirculationMeasure: Int, CaseIterable, Identifiable, Hashable {
         case .maxPulse: "Maxpuls"
         case .pulseMinutes: "HPₘ"
         case .hrv: "HRV"
-        case .restingPulse: "Vp(dag)"
+        case .restingPulse: "Dagspuls"
         case .breathing: "AF i snitt"
         case .vo2Max: "VO₂ max"
         case .oxygen: "SpO₂"
