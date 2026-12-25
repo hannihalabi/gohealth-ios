@@ -155,7 +155,7 @@ struct LemeChatView: View {
             }
             .padding(.horizontal, 12)
             VStack(spacing: 6) {
-                LemeAvatar(mood: mood, size: isWriting ? 76 : isEmpty ? 168 : 104)
+                LemeAvatar(mood: mood, size: isWriting ? 84 : isEmpty ? 200 : 124)
                 if !isWriting {
                     Text("Leme")
                         .font(isEmpty ? .title2.weight(.bold) : .headline)
